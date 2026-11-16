@@ -67,12 +67,20 @@ func TestNativeModelIncompleteStreamNeverRetries(t *testing.T) {
 
 func TestNativeModelReportsRecognizedFailureCodes(t *testing.T) {
 	for code, diagnostic := range map[string]string{
-		"model_step_cancelled":      "cancelled or timed out",
-		"model_quota_exceeded":      "quota exceeded",
-		"model_response_incomplete": "response incomplete",
-		"model_stream_interrupted":  "stream interrupted",
-		"model_transport_error":     "connection failed",
-		"model_upstream_error":      "upstream returned an error",
+		"model_step_cancelled":                 "cancelled or timed out",
+		"model_quota_exceeded":                 "quota exceeded",
+		"model_request_exceeds_quota":          "even without other calls",
+		"model_response_incomplete":            "response incomplete",
+		"model_output_limit_exceeded":          "output token limit reached",
+		"model_stream_interrupted":             "stream interrupted",
+		"model_transport_error":                "connection failed",
+		"model_upstream_error":                 "upstream returned an error",
+		"attachment_input_unavailable":         "attachment could not be loaded",
+		"attachment_image_invalid":             "declared format does not match",
+		"attachment_image_dimensions_exceeded": "64 megapixel source limit",
+		"attachment_vision_unavailable":        "model configured to support image input",
+		"attachment_media_budget_exceeded":     "4 MiB model request budget",
+		"attachment_context_budget_exceeded":   "model context budget",
 	} {
 		t.Run(code, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

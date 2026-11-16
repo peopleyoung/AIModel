@@ -27,6 +27,18 @@ type CallScope struct {
 	Purpose     string
 }
 
+// QuotaError identifies a temporary denial before any upstream HTTP request.
+// RetryAfter is zero when a single request cannot fit the configured limit.
+type QuotaError struct {
+	Reason     string
+	RetryAfter time.Duration
+}
+
+func (e *QuotaError) Error() string { return ErrQuotaExceeded.Error() }
+func (e *QuotaError) Unwrap() error { return ErrQuotaExceeded }
+
+type admissionEventKey struct{}
+
 type scopeContextKey struct{}
 
 func WithCallScope(ctx context.Context, scope CallScope) context.Context {
@@ -94,18 +106,19 @@ func (c *admittedClient) Do(req *http.Request) (*http.Response, error) {
 	}
 	scope, _ := ctx.Value(scopeContextKey{}).(CallScope)
 	attempt, _ := strconv.Atoi(req.Header.Get("X-Stainless-Retry-Count"))
-	call := Call{Scope: scope, Model: c.model, RetryAttempt: max(0, attempt), ReservedTokens: int64(len(raw)) + output}
-	if bytes.Contains(raw, []byte(`"image_url"`)) {
-		if c.contextTokens <= 0 {
-			cancel()
-			return nil, ErrAdmissionUnavailable
-		}
-		call.ReservedTokens = max(call.ReservedTokens, c.contextTokens)
-	}
-	finish, err := c.admission.Acquire(ctx, call)
+	reservation, err := requestTokenReservation(raw, output, c.contextTokens)
 	if err != nil {
 		cancel()
 		return nil, err
+	}
+	call := Call{Scope: scope, Model: c.model, RetryAttempt: max(0, attempt), ReservedTokens: reservation}
+	finish, err := acquireWithWait(ctx, c.admission, call)
+	if err != nil {
+		cancel()
+		// The SDK retries nil-response errors as transport failures. Admission has
+		// already exhausted its own bounded wait policy; this local response stops
+		// that retry loop while the original error remains the returned failure.
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"X-Should-Retry": {"false"}}, Body: http.NoBody, Request: req}, err
 	}
 	started := time.Now()
 	resp, err := c.upstream.Do(req)
@@ -122,24 +135,110 @@ func (c *admittedClient) Do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// acquireWithWait retains the exact request and its durable tool history while
+// admission is denied. No transaction or reservation is held during the wait.
+func acquireWithWait(ctx context.Context, admission Admission, call Call) (func(context.Context, CallResult) error, error) {
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		finish, err := admission.Acquire(ctx, call)
+		if err == nil {
+			return finish, nil
+		}
+		var quota *QuotaError
+		if !errors.As(err, &quota) || quota.RetryAfter <= 0 || !time.Now().Before(deadline) {
+			return nil, err
+		}
+		if emit, ok := ctx.Value(admissionEventKey{}).(func(Event) error); ok && emit != nil {
+			// Use the existing display-only event so installed daemons can read it.
+			if err := emit(Event{Text: "\n[Waiting for shared model quota; completed tools are preserved.]\n"}); err != nil {
+				return nil, err
+			}
+		}
+		timer := time.NewTimer(min(quota.RetryAfter, time.Until(deadline)))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// requestTokenReservation keeps transport bytes out of the vision estimate.
+// Without a provider-specific image tokenizer, 64 Ki tokens per image is a
+// conservative provisional allowance, capped by the configured context window.
+// Finish replaces this reservation with reported input/output token usage.
+func requestTokenReservation(raw []byte, output, contextTokens int64) (int64, error) {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return 0, ErrAdmissionUnavailable
+	}
+	images := int64(0)
+	for _, key := range []string{"messages", "input"} {
+		var messages []map[string]json.RawMessage
+		if json.Unmarshal(envelope[key], &messages) != nil {
+			continue
+		}
+		changed := false
+		for _, message := range messages {
+			var parts []map[string]json.RawMessage
+			if json.Unmarshal(message["content"], &parts) != nil {
+				continue
+			}
+			for _, part := range parts {
+				var kind string
+				_ = json.Unmarshal(part["type"], &kind)
+				if kind != "image_url" && kind != "input_image" {
+					continue
+				}
+				images++
+				delete(part, "image_url")
+				changed = true
+			}
+			if changed {
+				message["content"], _ = json.Marshal(parts)
+			}
+		}
+		if changed {
+			envelope[key], _ = json.Marshal(messages)
+		}
+	}
+	if images == 0 {
+		return int64(len(raw)) + output, nil
+	}
+	if contextTokens <= 0 {
+		return 0, ErrAdmissionUnavailable
+	}
+	text, err := json.Marshal(envelope)
+	if err != nil {
+		return 0, ErrAdmissionUnavailable
+	}
+	return min(contextTokens, int64(len(text))+output+images*(64<<10)), nil
+}
+
 // Usage observation is independent of executable response validation. A model
 // step may fail validation after the upstream has already billed its tokens.
 // Only bounded usage metadata is retained; response text is never logged/stored.
 type admittedBody struct {
 	io.ReadCloser
-	ctx       context.Context
-	cancel    context.CancelFunc
-	finish    func(context.Context, CallResult) error
-	started   time.Time
-	status    int
-	streaming bool
-	responses bool
-	once      sync.Once
-	mu        sync.Mutex
-	buffer    []byte
-	discard   bool
-	eof, done bool
-	usage     *Usage
+	ctx              context.Context
+	cancel           context.CancelFunc
+	finish           func(context.Context, CallResult) error
+	started          time.Time
+	status           int
+	streaming        bool
+	responses        bool
+	once             sync.Once
+	mu               sync.Mutex
+	buffer           []byte
+	discard          bool
+	eof              bool
+	usage            *Usage
+	failedTerminal   bool
+	terminalObserved bool
 }
 
 func (b *admittedBody) Read(p []byte) (int, error) {
@@ -163,7 +262,6 @@ func (b *admittedBody) Read(p []byte) (int, error) {
 					line := bytes.TrimSpace(b.buffer)
 					if bytes.HasPrefix(line, []byte("data:")) {
 						payload := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
-						b.done = b.done || bytes.Equal(payload, []byte("[DONE]"))
 						b.observeUsage(payload)
 					}
 					b.buffer, b.discard = nil, false
@@ -193,17 +291,26 @@ func (b *admittedBody) observeUsage(raw []byte) {
 	var response struct {
 		Type     string `json:"type"`
 		Response *struct {
-			Usage *responsesUsage `json:"usage"`
+			Usage  *responsesUsage `json:"usage"`
+			Status string          `json:"status"`
+			Error  struct {
+				Code string `json:"code"`
+			} `json:"error"`
 		} `json:"response"`
 	}
-	if json.Unmarshal(raw, &response) == nil && response.Type == "response.completed" && response.Response != nil {
-		b.done = true
+	if json.Unmarshal(raw, &response) == nil && (response.Type == "response.completed" || response.Type == "response.incomplete" || response.Type == "response.failed") && response.Response != nil {
+		b.terminalObserved = true
+		b.failedTerminal = response.Type != "response.completed" || response.Response.Status != "completed" || response.Response.Error.Code != ""
 		if u := response.Response.Usage; u != nil && u.Input != nil && u.Output != nil && *u.Input >= 0 && *u.Output >= 0 && u.Details.Cached >= 0 && u.Details.Cached <= *u.Input && *u.Input <= 1_000_000_000 && *u.Output <= 1_000_000_000 {
 			b.usage = &Usage{InputTokens: *u.Input, OutputTokens: *u.Output, CachedTokens: u.Details.Cached}
 		}
 		return
 	}
 	var frame struct {
+		Choices []struct {
+			Finish string `json:"finish_reason"`
+		} `json:"choices"`
+		Error json.RawMessage `json:"error"`
 		Usage *struct {
 			Input   *int64 `json:"prompt_tokens"`
 			Output  *int64 `json:"completion_tokens"`
@@ -212,7 +319,21 @@ func (b *admittedBody) observeUsage(raw []byte) {
 			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(raw, &frame) != nil || frame.Usage == nil {
+	if json.Unmarshal(raw, &frame) != nil {
+		return
+	}
+	if len(frame.Error) > 0 && string(frame.Error) != "null" {
+		b.failedTerminal = true
+	}
+	for _, choice := range frame.Choices {
+		if choice.Finish != "" {
+			b.terminalObserved = true
+			if choice.Finish != "stop" && choice.Finish != "tool_calls" {
+				b.failedTerminal = true
+			}
+		}
+	}
+	if frame.Usage == nil {
 		return
 	}
 	u := frame.Usage
@@ -232,7 +353,7 @@ func (b *admittedBody) Close() error {
 			b.observeUsage(b.buffer)
 		}
 		outcome := "failed"
-		if b.status >= 200 && b.status < 300 && (b.eof || b.done || b.usage != nil) {
+		if b.status >= 200 && b.status < 300 && !b.failedTerminal && ((!b.streaming && b.eof) || (b.streaming && b.terminalObserved)) {
 			outcome = "completed"
 		} else if b.ctx.Err() != nil {
 			outcome = "cancelled"

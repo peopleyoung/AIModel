@@ -32,15 +32,109 @@ type ToolHost interface {
 	Execute(context.Context, llm.ToolCall) (string, error)
 	IsReadOnly(llm.ToolCall) bool
 }
+type ImageResolver interface {
+	ResolveImage(context.Context, llm.ImageRef) (llm.ImageInput, error)
+}
 
 type Config struct {
-	Model              string
-	TaskID             string
-	Capabilities       llm.Capabilities
-	MaxSteps           int
-	SystemInstructions string
-	InputContext       string
-	InputAttachments   []llm.AttachmentRef
+	ContextKey           string
+	Model                string
+	TaskID               string
+	Capabilities         llm.Capabilities
+	MaxSteps             int
+	SystemInstructions   string
+	InputContext         string
+	InputAttachments     []llm.AttachmentRef
+	ImageAttachments     []llm.AttachmentRef
+	ImageAttachmentSizes []int64
+}
+
+const maxImageBatchBytes = 4 << 20
+
+func imageBatchPrompt(batch, batches, count int) string {
+	return fmt.Sprintf("Analyze image batch %d of %d (%d images). Report observations grounded only in these images; the task will continue with later batches.", batch, batches, count)
+}
+
+func (b *Backend) nextImageOffset(messages []llm.ModelMessage) int {
+	completed := make(map[string]bool)
+	var current []llm.AttachmentRef
+	for _, message := range messages {
+		if strings.HasPrefix(message.Content, "Analyze image batch ") {
+			current = message.Attachments
+		}
+		if message.Role == "assistant" && len(message.ToolCalls) == 0 {
+			for _, ref := range current {
+				completed[ref.ID] = true
+			}
+			current = nil
+		}
+	}
+	// Scheduling a batch is not evidence that its inference succeeded. A retry
+	// must revisit images whose request failed before a durable final response.
+	for i, ref := range b.cfg.ImageAttachments {
+		if !completed[ref.ID] {
+			return i
+		}
+	}
+	return len(b.cfg.ImageAttachments)
+}
+
+func (b *Backend) hasNextImageBatch(messages []llm.ModelMessage) bool {
+	return b.nextImageOffset(messages) < len(b.cfg.ImageAttachments)
+}
+
+func (b *Backend) appendNextImageBatch(messages *[]llm.ModelMessage) error {
+	start := b.nextImageOffset(*messages)
+	if start >= len(b.cfg.ImageAttachments) {
+		return nil
+	}
+	end, err := b.imageBatchEnd(start)
+	if err != nil {
+		return err
+	}
+	batch := 1
+	for _, message := range *messages {
+		if strings.HasPrefix(message.Content, "Analyze image batch ") {
+			batch++
+		}
+	}
+	*messages = append(*messages, llm.ModelMessage{Role: "user", Content: imageBatchPrompt(batch, b.imageBatchCount(), end-start), Attachments: append([]llm.AttachmentRef(nil), b.cfg.ImageAttachments[start:end]...)})
+	return nil
+}
+
+func (b *Backend) imageBatchEnd(start int) (int, error) {
+	end, totalBytes := start, 0
+	for end < len(b.cfg.ImageAttachments) && end-start < 4 {
+		size := int64(maxImageBatchBytes)
+		if end < len(b.cfg.ImageAttachmentSizes) && b.cfg.ImageAttachmentSizes[end] > 0 {
+			size = b.cfg.ImageAttachmentSizes[end]
+		}
+		if size > maxImageBatchBytes {
+			return start, fmt.Errorf("image attachment %d is %d bytes; one model request supports at most %d bytes per image", end+1, size, maxImageBatchBytes)
+		}
+		if end > start && int64(totalBytes)+size > maxImageBatchBytes {
+			break
+		}
+		totalBytes += int(size)
+		end++
+	}
+	if end == start {
+		return start, errors.New("image batch cannot fit within the model request byte limit")
+	}
+	return end, nil
+}
+
+func (b *Backend) imageBatchCount() int {
+	count := 0
+	for start := 0; start < len(b.cfg.ImageAttachments); {
+		end, err := b.imageBatchEnd(start)
+		if err != nil || end <= start {
+			return count + len(b.cfg.ImageAttachments) - start
+		}
+		count++
+		start = end
+	}
+	return count
 }
 
 type Backend struct {
@@ -52,6 +146,90 @@ type Backend struct {
 
 func New(model Model, store Store, tools ToolHost, cfg Config) *Backend {
 	return &Backend{model: model, store: store, tools: tools, cfg: cfg}
+}
+
+func (b *Backend) hydrateWorkspaceImages(ctx context.Context, request *llm.Request) error {
+	if len(request.Messages) == 0 {
+		return nil
+	}
+	resolver, ok := b.tools.(ImageResolver)
+	latest := -1
+	for i, message := range request.Messages {
+		if strings.HasPrefix(message.Content, "Analyze image batch ") {
+			latest = i
+		}
+	}
+	for i := range request.Messages {
+		message := &request.Messages[i]
+		if i < latest && strings.HasPrefix(message.Content, "Analyze image batch ") {
+			message.ImageRefs = nil
+		}
+		if len(message.ImageRefs) == 0 {
+			continue
+		}
+		if !ok {
+			return errors.New("workspace image references require an execution environment image reader")
+		}
+		for _, ref := range message.ImageRefs {
+			image, err := resolver.ResolveImage(ctx, ref)
+			if err != nil {
+				return fmt.Errorf("resolve workspace image %q: %w", ref.Path, err)
+			}
+			message.Images = append(message.Images, image)
+		}
+		message.ImageRefs = nil
+	}
+	return nil
+}
+
+// appendSelectedImages derives media selections only from a complete trailing
+// tool-result group. This keeps selection recovery independent of a live host.
+func appendSelectedImages(messages *[]llm.ModelMessage) bool {
+	m := *messages
+	end := len(m)
+	start := end
+	for start > 0 && m[start-1].Role == "tool" {
+		start--
+	}
+	if start == end || start == 0 || m[start-1].Role != "assistant" {
+		return false
+	}
+	calls := make(map[string]llm.ToolCall)
+	for _, call := range m[start-1].ToolCalls {
+		calls[call.ID] = call
+	}
+	var refs []llm.ImageRef
+	var attachments []llm.AttachmentRef
+	for _, message := range m[start:end] {
+		call, ok := calls[message.ToolCallID]
+		if !ok {
+			continue
+		}
+		var result struct {
+			Type   string `json:"type"`
+			ID     string `json:"id"`
+			SHA256 string `json:"sha256"`
+		}
+		if json.Unmarshal([]byte(message.Content), &result) != nil {
+			continue
+		}
+		if call.Name == "multica_read_attachment" && result.Type == "image" && result.ID != "" {
+			attachments = append(attachments, llm.AttachmentRef{ID: result.ID})
+		}
+		if call.Name == "read_image" && len(result.SHA256) == 64 {
+			var args struct {
+				Path string `json:"path"`
+			}
+			if json.Unmarshal(call.Arguments, &args) == nil {
+				refs = append(refs, llm.ImageRef{Path: args.Path, SHA256: result.SHA256})
+			}
+		}
+	}
+	if len(refs) == 0 && len(attachments) == 0 {
+		return false
+	}
+	*messages = append(m, llm.ModelMessage{Role: "user", Content: "Analyze image batch selected by the attachment/image tools. These are the images you requested; continue the assigned task after inspecting them.", ImageRefs: refs, Attachments: attachments})
+	return true
 }
 
 func (b *Backend) Execute(ctx context.Context, prompt string, opts agent.ExecOptions) (*agent.Session, error) {
@@ -215,6 +393,7 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 		for i := range session.Checkpoint.Tools {
 			record := &session.Checkpoint.Tools[i]
 			if record.State == agentstate.ToolSucceeded || record.State == agentstate.ToolFailed {
+
 				continue
 			}
 			if err := record.Start(); err != nil {
@@ -230,6 +409,17 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 				return err
 			}
 			output, toolErr := b.tools.Execute(agentstate.WithWriteClaim(ctx, session, call.ID), call)
+			if toolErr == nil && call.Name == "read_image" {
+				var args struct {
+					Path string `json:"path"`
+				}
+				var result struct {
+					SHA256 string `json:"sha256"`
+				}
+				if json.Unmarshal(call.Arguments, &args) != nil || json.Unmarshal([]byte(output), &result) != nil || len(result.SHA256) != 64 {
+					toolErr = errors.New("image tool returned an invalid durable reference")
+				}
+			}
 			// An interrupted command may already have changed external state.
 			// Preserve uncertainty before giving the model a chance to investigate.
 			if toolErr != nil && (ctx.Err() != nil || errors.Is(toolErr, tools.ErrOutcomeUnknown) || errors.Is(toolErr, context.Canceled) || errors.Is(toolErr, context.DeadlineExceeded)) {
@@ -295,20 +485,40 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			session.Checkpoint.Messages = append(session.Checkpoint.Messages, llm.ModelMessage{Role: "tool", ToolCallID: record.Call.ID, Content: *record.Result})
 		}
 		session.Checkpoint.Tools = nil
-		return save()
+		if err := save(); err != nil {
+			return err
+		}
+		if appendSelectedImages(&session.Checkpoint.Messages) {
+			return save()
+		}
+		return nil
 	}
 	if len(session.Checkpoint.Tools) > 0 {
 		if err := runTools(); err != nil {
 			return fail(err)
 		}
 	}
+	// Recover a selection if its tool-result group committed before a lost save.
+	if appendSelectedImages(&session.Checkpoint.Messages) {
+		if err := save(); err != nil {
+			return fail(err)
+		}
+	}
 	inputAlreadySaved := b.cfg.TaskID != "" && session.Checkpoint.InputTaskID == b.cfg.TaskID
 	if inputAlreadySaved && len(session.Checkpoint.Messages) > 0 {
 		last := session.Checkpoint.Messages[len(session.Checkpoint.Messages)-1]
-		if last.Role == "assistant" && len(last.ToolCalls) == 0 {
+		if last.Role == "assistant" && len(last.ToolCalls) == 0 && !b.hasNextImageBatch(session.Checkpoint.Messages) {
 			result.Status = "completed"
 			result.Output = last.Content
 			return result
+		}
+		if last.Role == "assistant" && len(last.ToolCalls) == 0 && b.hasNextImageBatch(session.Checkpoint.Messages) {
+			if err := b.appendNextImageBatch(&session.Checkpoint.Messages); err != nil {
+				return fail(err)
+			}
+			if err := save(); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	if !inputAlreadySaved {
@@ -322,6 +532,11 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			session.Checkpoint.Messages = append(session.Checkpoint.Messages, llm.ModelMessage{Role: "system", Content: opts.SystemPrompt})
 		}
 		session.Checkpoint.Messages = append(session.Checkpoint.Messages, llm.ModelMessage{Role: "user", Content: prompt, Attachments: b.cfg.InputAttachments})
+		if b.hasNextImageBatch(session.Checkpoint.Messages) {
+			if err := b.appendNextImageBatch(&session.Checkpoint.Messages); err != nil {
+				return fail(err)
+			}
+		}
 		session.Checkpoint.InputTaskID = b.cfg.TaskID
 		if err := save(); err != nil {
 			return fail(err)
@@ -384,6 +599,29 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 		if _, err := collectNotices(nil); err != nil {
 			return fail(err)
 		}
+		if policy, ok := b.tools.(interface{ CanFinishSilently([]llm.ModelMessage) bool }); ok && policy.CanFinishSilently(session.Checkpoint.Messages) {
+			pending := false
+			if jobs, ok := b.tools.(interface {
+				PendingJobs(context.Context) ([]string, error)
+			}); ok {
+				ids, err := jobs.PendingJobs(agentstate.WithWriteClaim(ctx, session, ""))
+				if err != nil {
+					return fail(err)
+				}
+				pending = len(ids) > 0
+			}
+			if !pending {
+				accepted, err := acceptInput(true)
+				if err != nil {
+					return fail(err)
+				}
+				if accepted {
+					continue
+				}
+				result.Status = "completed"
+				return result
+			}
+		}
 		switch repeatedReadAction(session.Checkpoint.Messages, b.tools) {
 		case progressStop:
 			return fail(errors.New("native task made no progress: repeated unchanged reads after runtime feedback; report missing data or permissions before retrying"))
@@ -399,7 +637,7 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 				return fail(err)
 			}
 		}
-		request := llm.Request{Messages: session.Checkpoint.ModelMessages(), Tools: b.tools.Definitions(), MaxOutputTokens: b.cfg.Capabilities.MaxOutputTokens}
+		request := llm.Request{Messages: append([]llm.ModelMessage(nil), session.Checkpoint.ModelMessages()...), Tools: b.tools.Definitions(), MaxOutputTokens: b.cfg.Capabilities.MaxOutputTokens}
 		// Use measured provider usage for an unchanged prefix, with byte-sized
 		// reservations for new input and headroom for output/protocol overhead.
 		raw, err := json.Marshal(request)
@@ -407,7 +645,13 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			return fail(err)
 		}
 		budget := b.cfg.Capabilities.ContextTokens - request.MaxOutputTokens - 1024
-		for attempts := 0; contextMeasure.estimate(request) > budget*4/5; attempts++ {
+		estimate := func() int64 {
+			if measured, ok := session.Checkpoint.ContextUsage.Estimate(request, b.cfg.Model+"\x00"+b.cfg.ContextKey, b.cfg.Capabilities); ok {
+				return measured
+			}
+			return contextMeasure.estimate(request)
+		}
+		for attempts := 0; estimate() > budget*4/5; attempts++ {
 			if attempts >= 4 {
 				return fail(errors.New("native context cannot fit after compaction; reduce input or tool inventory"))
 			}
@@ -424,12 +668,12 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			if compactErr != nil {
 				return fail(fmt.Errorf("native context compaction failed; original history is preserved: %w", compactErr))
 			}
-			request.Messages = session.Checkpoint.ModelMessages()
+			request.Messages = append([]llm.ModelMessage(nil), session.Checkpoint.ModelMessages()...)
 			raw, err = json.Marshal(request)
 			if err != nil {
 				return fail(err)
 			}
-			if len(raw) >= previousSize && contextMeasure.estimate(request) > budget*4/5 {
+			if len(raw) >= previousSize && estimate() > budget*4/5 {
 				return fail(errors.New("native context compaction did not reduce request size; original durable history is preserved"))
 			}
 		}
@@ -437,6 +681,9 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 		err = b.store.Renew(ctx, lease)
 		mu.Unlock()
 		if err != nil {
+			return fail(err)
+		}
+		if err := b.hydrateWorkspaceImages(ctx, &request); err != nil {
 			return fail(err)
 		}
 		response, err := b.model.Complete(ctx, request, lease, func(event llm.Event) error { return emit(agent.Message{Type: agent.MessageText, Content: event.Text}) })
@@ -447,6 +694,7 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			return fail(errors.New("native model returned an invalid step"))
 		}
 		contextMeasure.observe(request, response.Usage)
+		session.Checkpoint.ContextUsage = agentstate.MeasureContext(request, response.Usage, b.cfg.Model+"\x00"+b.cfg.ContextKey, b.cfg.Capabilities)
 		if response.Usage != nil {
 			if result.Usage == nil {
 				result.Usage = make(map[string]agent.TokenUsage)
@@ -494,6 +742,15 @@ func (b *Backend) run(ctx context.Context, prompt string, opts agent.ExecOptions
 			return fail(err)
 		}
 		if len(response.Message.ToolCalls) == 0 {
+			if b.hasNextImageBatch(session.Checkpoint.Messages) {
+				if err := b.appendNextImageBatch(&session.Checkpoint.Messages); err != nil {
+					return fail(err)
+				}
+				if err := save(); err != nil {
+					return fail(err)
+				}
+				continue
+			}
 			accepted, err := acceptInput(true)
 			if err != nil {
 				return fail(err)

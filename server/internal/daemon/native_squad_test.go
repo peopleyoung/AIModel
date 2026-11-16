@@ -56,3 +56,32 @@ func TestNativeSquadEvaluationIsPinnedToLeaderRun(t *testing.T) {
 		t.Fatalf("invalid evaluation reached API: %d requests", requests)
 	}
 }
+
+func TestSilentCompletionRequiresLeaderNoActionAndConfirmedReceipt(t *testing.T) {
+	h := &nativeToolHost{task: Task{IsLeaderTask: true, IssueID: "issue", SquadID: "squad"}}
+	messages := []llm.ModelMessage{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "evaluate", Name: "multica_record_squad_evaluation", Arguments: json.RawMessage(`{"outcome":"no_action","reason":"Already delegated"}`)}}}, {Role: "tool", ToolCallID: "evaluate", Content: `{"id":"receipt","action":"squad_leader_evaluated"}`}}
+	if !h.CanFinishSilently(messages) {
+		t.Fatal("confirmed no_action cannot finish")
+	}
+	for _, content := range []string{`Tool error: rejected`, `{"id":"receipt"}`, `{"id":"","action":"squad_leader_evaluated"}`} {
+		copy := append([]llm.ModelMessage(nil), messages...)
+		copy[1].Content = content
+		if h.CanFinishSilently(copy) {
+			t.Fatal("invalid receipt ended run")
+		}
+	}
+	for _, outcome := range []string{"action", "failed"} {
+		copy := append([]llm.ModelMessage(nil), messages...)
+		copy[0].ToolCalls = []llm.ToolCall{{ID: "evaluate", Name: "multica_record_squad_evaluation", Arguments: json.RawMessage(`{"outcome":"` + outcome + `"}`)}}
+		if h.CanFinishSilently(copy) {
+			t.Fatal("non-silent evaluation ended run")
+		}
+	}
+	if h.CanFinishSilently(append(messages, llm.ModelMessage{Role: "user", Content: "New input"})) {
+		t.Fatal("ignored new input")
+	}
+	h.task.IsLeaderTask = false
+	if h.CanFinishSilently(messages) {
+		t.Fatal("worker silently completed")
+	}
+}

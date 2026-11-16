@@ -108,6 +108,33 @@ func TestResponsesNativeToolRoundTripAndSummary(t *testing.T) {
 	}
 }
 
+func TestResponsesAcceptWorkspaceImageInput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []map[string]any `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		message := body.Input[0]
+		content := message["content"].([]any)
+		imagePart := content[1].(map[string]any)
+		if imagePart["type"] != "input_image" || imagePart["image_url"] != "data:image/png;base64,aW1hZ2U=" {
+			t.Errorf("image not sent through Responses input: %+v", content)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		responseEvent(w, "response.completed", map[string]any{"response": map[string]any{"id": "resp_image", "status": "completed", "output": []any{map[string]any{"type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": "seen"}}}}}})
+	}))
+	defer srv.Close()
+	caps := responsesCapabilities(t)
+	caps.ImageInput = true
+	client := New(Config{BaseURL: srv.URL, DefaultModel: "fixture-gpt", Capabilities: caps, MaxRetries: retries(0)})
+	req := Request{Messages: []ModelMessage{{Role: "user", Content: "inspect", Images: []ImageInput{{ContentType: "image/png", Data: []byte("image")}}}}, MaxOutputTokens: 100}
+	if _, err := client.Complete(context.Background(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestResponsesNeverExecutesPartialOrInvalidCalls(t *testing.T) {
 	for _, tc := range []struct{ name, event, output string }{
 		{"disconnected", "", `[]`},

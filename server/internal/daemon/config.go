@@ -1,7 +1,10 @@
 package daemon
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 
 	"net/url"
 	"os"
@@ -10,6 +13,8 @@ import (
 
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/daemon/tools"
 )
 
 const (
@@ -85,6 +90,7 @@ type Config struct {
 	NativeAllowWrite         bool
 	NativeAllowShell         bool
 	NativeHTTPOrigins        []string
+	NativeSandbox            tools.SandboxPolicy
 	ServerBaseURL            string
 	DaemonID                 string
 	LegacyDaemonIDs          []string // historical daemon_ids this machine may have registered under; reported at register time so the server can merge old runtime rows
@@ -391,6 +397,10 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	if overrides.DisableAutoReload {
 		autoReloadEnabled = false
 	}
+	nativeSandbox, err := nativeSandboxFromEnv(os.Getenv("MULTICA_NATIVE_SANDBOX_JSON"))
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
 		ServerBaseURL:            serverBaseURL,
@@ -404,6 +414,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		NativeAllowWrite:         boolFromEnv("MULTICA_NATIVE_ALLOW_WRITE", false),
 		NativeAllowShell:         boolFromEnv("MULTICA_NATIVE_ALLOW_SHELL", false),
 		NativeHTTPOrigins:        strings.FieldsFunc(os.Getenv("MULTICA_NATIVE_HTTP_ORIGINS"), func(r rune) bool { return r == ',' }),
+		NativeSandbox:            nativeSandbox,
 		WorkspacesRoot:           workspacesRoot,
 		KeepEnvAfterTask:         keepEnv,
 		GCEnabled:                gcEnabled,
@@ -428,6 +439,25 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		AgentIdleWatchdog:        agentIdleWatchdog,
 		AgentToolWatchdog:        agentToolWatchdog,
 	}, nil
+}
+
+func nativeSandboxFromEnv(raw string) (tools.SandboxPolicy, error) {
+	if strings.TrimSpace(raw) == "" {
+		return tools.SandboxPolicy{}, nil
+	}
+	var policy tools.SandboxPolicy
+	decoder := json.NewDecoder(bytes.NewBufferString(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&policy); err != nil || decoder.Decode(new(any)) != io.EOF {
+		return tools.SandboxPolicy{}, fmt.Errorf("MULTICA_NATIVE_SANDBOX_JSON must be one valid sandbox policy object")
+	}
+	if policy.Mode != "workspace_write" && policy.Mode != "read_only" && policy.Mode != "unconfined" {
+		return tools.SandboxPolicy{}, fmt.Errorf("MULTICA_NATIVE_SANDBOX_JSON mode must be workspace_write, read_only, or unconfined")
+	}
+	if len(policy.ReadPaths) > 16 || len(policy.DevicePaths) > 16 {
+		return tools.SandboxPolicy{}, fmt.Errorf("MULTICA_NATIVE_SANDBOX_JSON supports at most 16 read_paths and device_paths")
+	}
+	return policy, nil
 }
 
 // officialCloudHost is the hostname of Multica's hosted cloud. It's the only

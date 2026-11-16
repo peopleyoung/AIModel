@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +23,43 @@ type RemoteEnvironment struct {
 	permissions Permissions
 	terminals   map[string]bool
 	owner       string
+	platform    string
+	sandbox     string
+	network     bool
+	pdfText     bool
 	Info        json.RawMessage
+}
+
+func (h *RemoteEnvironment) ImportAttachment(ctx context.Context, path string, reader io.Reader) (AttachmentImport, error) {
+	s := h.external.services["multica_jobs"]
+	if !h.permissions.WriteFiles || !s.AllowWrite {
+		return AttachmentImport{}, errors.New("remote attachment import requires file write permission")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(s.BaseURL, "/")+"/v1/environment/import?path="+url.QueryEscape(path), reader)
+	if err != nil {
+		return AttachmentImport{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+h.external.tokens["multica_jobs"])
+	req.Header.Set("Content-Type", "application/octet-stream")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return AttachmentImport{}, ErrOutcomeUnknown
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 500 || res.StatusCode >= 300 && res.StatusCode < 400 {
+		return AttachmentImport{}, ErrOutcomeUnknown
+	}
+	if res.StatusCode != 200 {
+		return AttachmentImport{}, errors.New("remote attachment import refused; check file permissions and destination")
+	}
+	var result AttachmentImport
+	if json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&result) != nil || result.Path != path || result.Size < 0 || result.Size > AttachmentImportLimit || len(result.SHA256) != 64 {
+		return AttachmentImport{}, ErrOutcomeUnknown
+	}
+	return result, nil
 }
 
 func NewRemoteEnvironment(ctx context.Context, external *External, permissions Permissions) (*RemoteEnvironment, error) {
@@ -43,9 +81,10 @@ func NewRemoteEnvironment(ctx context.Context, external *External, permissions P
 	var info struct {
 		WorkDir  string `json:"work_dir"`
 		Write    bool   `json:"write_files"`
-		Sandbox  string `json:"sandbox"`
 		Platform string `json:"platform"`
+		Sandbox  string `json:"sandbox"`
 		Network  bool   `json:"network"`
+		PDFText  bool   `json:"pdf_text_extraction"`
 	}
 	if json.Unmarshal(raw, &info) != nil || info.WorkDir == "" || len(info.WorkDir) > 4096 {
 		return nil, errors.New("invalid remote execution environment response")
@@ -53,6 +92,10 @@ func NewRemoteEnvironment(ctx context.Context, external *External, permissions P
 	if permissions.WriteFiles && !info.Write {
 		return nil, errors.New("remote host does not allow file writes")
 	}
+	h.platform = info.Platform
+	h.sandbox = info.Sandbox
+	h.network = info.Network
+	h.pdfText = info.PDFText
 	h.Info, _ = json.Marshal(info)
 	return h, nil
 }
@@ -99,23 +142,45 @@ func (h *RemoteEnvironment) request(ctx context.Context, method, path string, bo
 	return raw, nil
 }
 func (h *RemoteEnvironment) Definitions() []llm.Tool {
-	defs := environmentDefinitions(h.permissions)
+	defs := environmentDefinitions(h.permissions, h.platform == "linux")
 	for i := range defs {
 		defs[i].Description = "Remote execution environment: " + defs[i].Description
 		if defs[i].Name == "shell" {
 			defs[i].Description = "Run a command on the SAME remote host/work directory as file tools. Returns an independently hosted job. It outlives this run; inspect job_output/job_search and never relaunch to poll. Use persistent_job for named-service admission lookup."
+			if h.sandbox != "" {
+				network := "disabled"
+				if h.network {
+					network = "enabled"
+				}
+				defs[i].Description += fmt.Sprintf(" Host sandbox: %s; network access: %s.", h.sandbox, network)
+			}
 		}
 	}
 	return defs
 }
+
+func (h *RemoteEnvironment) SandboxInfo() (string, bool) {
+	if h.sandbox == "" {
+		return "unreported", h.network
+	}
+	return h.sandbox, h.network
+}
+func (h *RemoteEnvironment) PDFTextAvailable() bool { return h.pdfText }
 func (h *RemoteEnvironment) IsReadOnly(call llm.ToolCall) bool {
 	switch call.Name {
-	case "read_file", "read_rules", "list_directory", "search_text", "job_list", "job_output", "job_search":
+	case "read_file", "read_structured", "read_document", "read_rules", "list_directory", "search_text", "job_list", "job_output", "job_search":
 		return true
 	}
 	return false
 }
 func (h *RemoteEnvironment) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if call.Name == "terminal" && h.platform != "linux" {
+		platform := h.platform
+		if platform == "" {
+			platform = "unknown"
+		}
+		return "", fmt.Errorf("interactive terminal is unavailable on remote platform %q; Linux is required", platform)
+	}
 	if isShellJobTool(call.Name) && !h.permissions.Shell || call.Name == "terminal" && !h.permissions.Shell {
 		return "", errors.New("remote shell disabled for this run")
 	}
@@ -225,6 +290,24 @@ func (h *RemoteEnvironment) ReadArtifact(path string) ([]byte, error) {
 		return nil, errors.New("invalid remote artifact")
 	}
 	return v.Data, nil
+}
+func (h *RemoteEnvironment) ReadImage(ctx context.Context, path string) (llm.ImageInput, string, error) {
+	raw, err := h.request(ctx, "POST", "v1/environment/image", map[string]string{"path": path}, 6<<20, false)
+	if err != nil {
+		return llm.ImageInput{}, "", err
+	}
+	var result struct {
+		Image  llm.ImageInput `json:"image"`
+		SHA256 string         `json:"sha256"`
+	}
+	if json.Unmarshal(raw, &result) != nil || len(result.SHA256) != 64 {
+		return llm.ImageInput{}, "", errors.New("invalid remote image response")
+	}
+	image, digest, err := validateImageData(path, result.Image.Data)
+	if err != nil || image.ContentType != result.Image.ContentType || digest != result.SHA256 {
+		return llm.ImageInput{}, "", errors.New("remote image changed or failed local verification")
+	}
+	return image, digest, nil
 }
 func (h *RemoteEnvironment) RecoverTool(ctx context.Context, call llm.ToolCall) (string, bool, error) {
 	if call.Name != "shell" {

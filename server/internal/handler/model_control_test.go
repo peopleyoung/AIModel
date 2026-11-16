@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -202,5 +203,49 @@ func TestModelControlRejectsMissingWorkspaceAndAttribution(t *testing.T) {
 		if _, err := c.Acquire(context.Background(), llm.Call{Scope: scope, ReservedTokens: 100}); !errors.Is(err, llm.ErrAdmissionUnavailable) {
 			t.Fatalf("unattributed call admitted: %+v error=%v", scope, err)
 		}
+	}
+}
+
+func TestModelControlDistinguishesTemporaryPressureFromOversizedRequest(t *testing.T) {
+	ctx := context.Background()
+	workspace := dbfx.Workspace(t, "Quota recovery", "quota-recovery-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM model_call WHERE workspace_id=$1", workspace)
+	limits := modelcontrol.DefaultLimits()
+	limits.GlobalConcurrent, limits.GlobalRequestsPerMinute, limits.GlobalTokensPerMinute = 1000, 100000, 1_000_000_000
+	limits.WorkspaceConcurrent, limits.WorkspaceTokensPerMinute = 1, 1000
+	controller := modelcontrol.New(testPool, limits, nil)
+	call := llm.Call{Scope: llm.CallScope{WorkspaceID: workspace, TaskID: uuid.NewString(), Purpose: "execution"}, Model: "fixture", ReservedTokens: 1001}
+	_, err := controller.Acquire(ctx, call)
+	var quota *llm.QuotaError
+	if !errors.As(err, &quota) || quota.RetryAfter != 0 || quota.Reason != "request_exceeds_minute_budget" {
+		t.Fatalf("permanent quota failure was retriable: %v", err)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM model_call WHERE workspace_id=$1", workspace) != 0 {
+		t.Fatal("denied call created a paid reservation")
+	}
+	call.ReservedTokens = 600
+	finish, err := controller.Acquire(ctx, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Scope.TaskID = uuid.NewString()
+	_, err = controller.Acquire(ctx, call)
+	if !errors.As(err, &quota) || quota.RetryAfter != 2*time.Second || quota.Reason != "concurrency" {
+		t.Fatalf("concurrency not recoverable: %v", err)
+	}
+	if err := finish(ctx, llm.CallResult{Outcome: "completed", Usage: &llm.Usage{InputTokens: 600}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = controller.Acquire(ctx, call)
+	if !errors.As(err, &quota) || quota.RetryAfter != time.Minute || quota.Reason != "minute_budget" {
+		t.Fatalf("minute pressure not recoverable: %v", err)
+	}
+	dbfx.Exec(t, "UPDATE model_call SET acquired_at=now()-interval '61 seconds' WHERE workspace_id=$1", workspace)
+	finish, err = controller.Acquire(ctx, call)
+	if err != nil {
+		t.Fatalf("expired minute charge blocked next step: %v", err)
+	}
+	if err := finish(ctx, llm.CallResult{Outcome: "completed"}); err != nil {
+		t.Fatal(err)
 	}
 }

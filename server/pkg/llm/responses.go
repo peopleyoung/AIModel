@@ -40,7 +40,10 @@ func validateReasoning(m ModelMessage) error {
 
 // Responses runs statelessly: Native owns history and side effects. Only a
 // completed response may produce executable calls; deltas are display-only.
-func (c *Client) completeResponses(ctx context.Context, req Request, emit func(Event) error) (*Response, error) {
+func (c *Client) completeResponses(ctx context.Context, req Request, emit func(Event) error) (response *Response, err error) {
+	termination := "stream_interrupted"
+	var usage *Usage
+	defer func() { err = stepFailure(err, termination, req.MaxOutputTokens, usage) }()
 	params := responses.ResponseNewParams{Model: shared.ResponsesModel(c.defaultModel), MaxOutputTokens: openai.Int(req.MaxOutputTokens), Store: openai.Bool(false)}
 	if req.requiredTool != "" {
 		params.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: req.requiredTool}
@@ -132,13 +135,20 @@ func (c *Client) completeResponses(ctx context.Context, req Request, emit func(E
 				return nil, errors.New("llm: tool-call fragments exceed byte limit")
 			}
 		case "response.incomplete":
+			termination = event.Response.IncompleteDetails.Reason
+			usage = responseUsage(event.Response)
 			return nil, ErrIncompleteResponse
 		case "response.failed", "error":
+			termination = "failed"
+			usage = responseUsage(event.Response)
 			return nil, ErrUpstreamResponse
 		case "response.refusal.delta", "response.refusal.done":
+			termination = "refusal"
 			return nil, ErrUpstreamResponse
 		case "response.completed":
 			value := event.Response
+			termination = "completed"
+			usage = responseUsage(value)
 			if value.Status != "completed" || value.Error.Code != "" {
 				return nil, ErrIncompleteResponse
 			}
@@ -146,6 +156,7 @@ func (c *Client) completeResponses(ctx context.Context, req Request, emit func(E
 		}
 	}
 	if err := stream.Err(); err != nil {
+		termination = "stream_interrupted"
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -204,7 +215,7 @@ func (c *Client) completeResponses(ctx context.Context, req Request, emit func(E
 	if strings.TrimSpace(result.Message.Content) == "" && len(result.Message.ToolCalls) == 0 {
 		return nil, ErrEmptyResponse
 	}
-	if completed.JSON.Usage.Valid() {
+	if completed.JSON.Usage.Valid() && completed.Usage.JSON.InputTokens.Valid() && completed.Usage.JSON.OutputTokens.Valid() {
 		u := completed.Usage
 		if u.InputTokens < 0 || u.OutputTokens < 0 || u.InputTokensDetails.CachedTokens < 0 || u.InputTokensDetails.CachedTokens > u.InputTokens {
 			return nil, errors.New("llm: invalid upstream usage")
@@ -237,4 +248,18 @@ func (c *Client) generateResponseText(ctx context.Context, model, systemPrompt, 
 		return "", err
 	}
 	return result.Message.Content, nil
+}
+
+func responseUsage(response responses.Response) *Usage {
+	if !response.JSON.Usage.Valid() {
+		return nil
+	}
+	u := response.Usage
+	if !u.JSON.InputTokens.Valid() || !u.JSON.OutputTokens.Valid() {
+		return nil
+	}
+	if u.InputTokens < 0 || u.OutputTokens < 0 || u.InputTokensDetails.CachedTokens < 0 || u.InputTokensDetails.CachedTokens > u.InputTokens || u.InputTokens > 1_000_000_000 || u.OutputTokens > 1_000_000_000 {
+		return nil
+	}
+	return &Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedTokens: u.InputTokensDetails.CachedTokens}
 }

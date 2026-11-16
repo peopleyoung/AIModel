@@ -50,9 +50,8 @@ deploy/harness/compose.sh up -d --no-deps backend
 ## 隔离与验证
 
 - Compose 项目：`multica-harness`。
-- 当前发布：`harness-modeltest-20261110t071835z`。后端和前端镜像均使用
-  `modeltest-20261110t071835z` 标签，来自当前 checkout，包含尚未提交的改造。
-  本次更新前端和后端，页面与 API 版本一致；Native 守护进程保留现有二进制，独立作业服务保持原进程。
+- 当前发布：`harness-compaction-recovery-20261114t040048z`。后端、前端和 Native 守护进程
+  均来自当前 checkout，页面、API 与运行时版本一致；独立作业服务保持原进程。
 - 数据卷：`multica-harness_pgdata`、`multica-harness_backend_uploads`。
 - 网络：`multica-harness_default`。
 - 唯一发布端口：内网地址和 loopback 的 `23000`；PostgreSQL、API 和前端容器均未单独发布端口。
@@ -68,6 +67,10 @@ curl --noproxy '*' -fsS http://172.16.66.249:23000/readyz
 仓库内被忽略的 `.multica/harness-deploy/`。
 
 ## 备份和更新
+
+2026-11-14 已发布默认值与恢复优化，详情见 [实现与验证说明](../../docs/engineering/native-runtime-defaults-and-recovery.zh.md)。新建模型默认上下文 1,000,000、最大输出 256,000；工具参数/工具数保留 64 KiB / 128。已有模型配置不自动覆盖。临时配额等待、附件分页及重复历史投影、终止原因和失败用量诊断均已部署。
+
+本轮真实模型验收使用隔离任务复现原失败运行的 62 条持久消息，摘要及三次执行调用均成功，任务完成且原检查点历史未变；没有重试或改写原生产任务。容器健康、版本一致、Native 在线、浏览器登录/刷新与默认值均通过验证。数据库和附件备份、旧 daemon、旧环境、构建与切换日志及验收证据位于 `.multica/harness-deploy/rollout-compaction-recovery-20261114t040048z/`；当前指针为 `.multica/harness-deploy/current-runtime-rollout`。数据库迁移集合保持不变；13000 容器与独立作业服务未重启。其他运行中出现的配额超限和不完整响应属于独立待排查问题，不在本次摘要恢复验收范围内。
 
 数据库备份：
 
@@ -149,14 +152,24 @@ API 或 Native 守护进程重启不会停止独立作业；停止隧道只会�
 当前版本补齐 Native 的任务状态与父任务交接指引：推进工作时设为 `in_progress`，
 交付后设为 `in_review`，并在父任务中引用证据、明确 @实际负责的小队或智能体。
 `done` 仍由人工验收；`child_done` 仍是阶段关闭或全部子任务关闭后的屏障。
-这些指引通过既有工具执行，没有增加自动验收或强制交付校验。
-本次部署没有重放历史任务或补发通知。模型兼容性诊断仅使用合成输入，不执行业务工具。
+这些指引通过既有工具执行，没有增加自动验收或强制交付校验。队长的 `no_action` 评估取得平台确认后可静默结束，不再额外请求空模型回复；新增输入、作业通知或未结束的本地作业仍需处理。
+部署过程不自动补发历史通知；本次运行验收使用 YANG-13 的实际图片和正式工具，
+下载、视觉读取及队长静默结束均已验证，详见[附件与运行验收](../../docs/engineering/native-runtime-attachment-acceptance.zh.md)。
 运行时约束见 [Native 执行说明](../../server/internal/daemon/NATIVE_RUNTIME.md)。
 
-当前版本的私有备份、构建日志、切换脚本及验证结果位于
-`.multica/harness-deploy/rollout-modeltest-20261110t071835z/`。
+前一附件与运行验收版本的数据库和附件备份、旧 daemon、构建日志、切换脚本及验证结果位于
+`.multica/harness-deploy/rollout-native-runtime-acceptance-20261113t110015z/`；当前摘要恢复发布的证据见
+`.multica/harness-deploy/rollout-compaction-recovery-20261114t040048z/`。
 当前运行时部署记录由 `.multica/harness-deploy/current-runtime-rollout` 指向；
 独立作业服务原部署记录仍由 `current-reliability-rollout` 保留。
+
+当前 Native Runtime 提供能力前置检查与按需工具授权，本地和远程执行环境共用文件、命令、终端、作业及产物契约。数据能力包括 CSV/JSON 分页读取、DOCX/PPTX/XLSX 文本抽取、依赖 API 主机 `pdftotext` 的 PDF 抽取，以及受模型能力约束的图片视觉输入。普通议题直属图片会在 Native claim 中以附件 ID 授权，并由 API 从对象存储读取后传给视觉模型，不依赖浏览器 Cookie 或签名下载 URL。议题图片通过 `multica_read_attachment` 按需查看，每次模型请求最多 4 张且总量不超过 4 MiB，不强制每个协作回合重读全部数据；单张视觉图片最大 4 MiB，文本及文档附件读取上限为 1 MiB。普通 ZIP 附件可上传保存，但 Runtime 不会自动解压；通用附件上传上限为 100 MB。
+
+上传图片附件的源图像素上限为 6400 万；长边超过 2048 像素时，API 按比例缩放模型输入副本，原图保持不变。5120×5120 图片可直接参与分析。模型请求只计算转换后的图片，不重复计算附件引用；尺寸、格式、视觉模型能力和预算错误分别报告。工作目录 `read_image` 的源图限制仍为 2000 万像素。
+
+视觉模型请求按文本、输出预留和每张图片临时预算准入，随后以提供方实际用量结算；不会仅因模型上下文配置为 1,024,000 就对每次视觉请求预留整窗。图片选择和工具结果保存在检查点中，重试可恢复已读取的图片引用。原始数据通过 `multica_download_attachment` 按当前任务授权下载到命令工具所在的本地或远程执行环境，单文件最多 100 MiB；下载校验 SHA-256，不覆盖已有的不同内容。下载、视觉分析、人工审阅和训练完成是不同的事实，不能互相代替。
+
+部署会同步更新 23000 后端、前端和 Native 守护进程，并核验数据库迁移、`/readyz`、容器健康检查及 Native runtime 在线状态。旧镜像和 daemon 二进制保留用于回退。部署本身不自动重放历史运行；本次修复验收另行通过正式重试接口启动 YANG-13，验收证据保存在上述私有目录。
 
 当前版本还提供以下能力：
 
@@ -200,7 +213,7 @@ API 或 Native 守护进程重启不会停止独立作业；停止隧道只会�
   保存在 `.multica/harness-deploy/password-rollout/`，部署记录为 `release.json`。
 
 改造代码的完整验证记录见[账号迁移说明](../../docs/engineering/password-accounts.zh.md#验证范围)。
-此次部署验收没有调用真实模型或外部 AI CLI。
+账号迁移版本的验收没有调用真实模型或外部 AI CLI；当前 Native 摘要恢复版本另有真实模型隔离任务验收，证据见 `.multica/harness-deploy/rollout-compaction-recovery-20261114t040048z/`。
 
 ## 模型运行配置
 
@@ -226,7 +239,8 @@ API 或 Native 守护进程重启不会停止独立作业；停止隧道只会�
 主机环境变量限定授权上限，修改后重启 `multica-daemon-harness.service`：
 
 - `MULTICA_NATIVE_ALLOW_WRITE=true`：允许在前端为智能体开启工作目录文件写入，包含 `make_directory` 和 `apply_patch`。
-- `MULTICA_NATIVE_ALLOW_SHELL=true`：允许在前端开启命令执行。命令具有主机用户权限、可访问网络及目录外文件，长命令以受管理作业运行，等待超时只返回作业 ID，不会终止命令；这不是操作系统沙箱。
+- `MULTICA_NATIVE_ALLOW_SHELL=true`：允许在前端开启命令执行。未启用下方隔离策略时，命令具有主机用户权限、可访问网络及目录外文件；长命令以受管理作业运行，等待超时只返回作业 ID，不会终止命令。
+- `MULTICA_NATIVE_SANDBOX_JSON={"mode":"workspace_write","network":false}`：可选的本地 Linux 命令与终端隔离策略。`workspace_write` 只允许写入工作目录，`read_only` 将其设为只读并要求智能体无文件写权限；两种模式均需 Bubblewrap 和内核命名空间支持，不满足时对应 Native 运行会失败，不会降级。可用 `read_paths`、`device_paths` 显式添加只读目录或设备。省略该变量时仍为无隔离执行。远程 `multica_jobs` 环境使用作业服务自己的 `limits.sandbox` 配置。
 - `MULTICA_NATIVE_HTTP_ORIGINS=https://cvat.example,http://annotation.internal:8080`：允许的外部服务源地址，以逗号分隔。未列出的源地址不可访问。
 
 例如，CVAT 服务名称填 `cvat`、API 基础地址填 `https://cvat.example/api`、认证方式选 `Token`，
@@ -238,6 +252,16 @@ API 或 Native 守护进程重启不会停止独立作业；停止隧道只会�
 
 `native_runtime_info` 可供智能体检查本次实际权限、可用服务及应回复的评论。
 压缩失败会保留完整历史，并返回可区分的错误代码；已有空白摘要在下次运行时从原始历史恢复。
+
+摘要输出预算独立于模型的普通执行上限，默认 65,536 token。可在本实例的 `.env` 设置
+`MULTICA_NATIVE_COMPACTION_POLICY_JSON='{"max_output_tokens":65536,"retry_max_output_tokens":131072}'`。
+值必须为正整数，重试上限不得低于首轮上限；无效配置会阻止服务启动。实际请求还受模型最大输出和上下文剩余空间限制。
+摘要明确因输出耗尽而截断时，仅在能增加额度的条件下完整重生成一次；空摘要与提额重试共享一次恢复机会和十分钟总时限。
+提供方认证、请求拒绝等错误不使用这次恢复机会。截断结果不会保存，也不会重放已完成工具。
+成功摘要必须不超过 128 KiB，并使模型可见历史实际缩小。
+
+历史投影可用后一次完全相同的附件清单替代前一次重复数组，但保留各次议题版本、状态等字段；完整原文继续持久保存。
+纯文本请求的用量锚点可以跨守护进程重启恢复；模型部署、能力、工具、输出预留或历史前缀不匹配时失效，媒体请求仍使用保守估算。
 
 
 Native 命令现在参考 DeepSeek Harness 的 shell/jobs 机制：

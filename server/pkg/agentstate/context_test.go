@@ -65,6 +65,39 @@ func TestSummaryRequestUsesBoundedPrefixAndNoTools(t *testing.T) {
 	}
 }
 
+func TestSummaryCanCompactOversizedLatestCompleteToolGroup(t *testing.T) {
+	caps := llm.Capabilities{StreamingToolCalls: true, ContextTokens: 128000, MaxOutputTokens: 8192, MaxToolArgumentBytes: 65536, MaxTools: 16}
+	cp := Checkpoint{Messages: []llm.ModelMessage{
+		{Role: "system", Content: "runtime permissions"},
+		{Role: "user", Content: "inspect the current issue"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{
+			{ID: "issue", Name: "multica_get_issue", Arguments: json.RawMessage(`{"issue_id":"YANG-12"}`)},
+			{ID: "comments", Name: "multica_list_comments", Arguments: json.RawMessage(`{"issue_id":"YANG-12"}`)},
+		}},
+		{Role: "tool", ToolCallID: "issue", Content: strings.Repeat("issue details ", 3300)},
+		{Role: "tool", ToolCallID: "comments", Content: strings.Repeat("comment details ", 1450)},
+	}}
+	cp = cp.WithSummary(2, "Earlier work and completed actions.")
+	request, cut, err := cp.SummaryInput(caps)
+	if err != nil || cut != len(cp.Messages) {
+		t.Fatalf("cut=%d messages=%d error=%v; oversized complete tail should be summarized", cut, len(cp.Messages), err)
+	}
+	if err := request.Validate(caps); err != nil {
+		t.Fatalf("summary request is invalid: %v", err)
+	}
+	compacted := cp.WithSummary(cut, "Issue and comments were read; preserve findings and follow-up actions.")
+	if err := compacted.Validate(caps.MaxToolArgumentBytes); err != nil {
+		t.Fatalf("compacted checkpoint is invalid: %v", err)
+	}
+	if len(compacted.Messages) != len(cp.Messages) || !sameJSON(compacted.Messages, cp.Messages) {
+		t.Fatal("compaction must preserve the full durable tool history")
+	}
+	projection := compacted.ModelMessages()
+	if len(projection) != 3 || projection[0].Role != "system" || !strings.Contains(projection[1].Content, "preserve findings") || projection[2].Content != "inspect the current issue" {
+		t.Fatalf("model projection did not retain instructions, summary and objective: %+v", projection)
+	}
+}
+
 func TestBlankStoredSummaryRecoversFromDurableHistory(t *testing.T) {
 	cp := contextFixture().WithSummary(4, "\n \t")
 	if err := cp.Validate(4096); err != nil {

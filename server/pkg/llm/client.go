@@ -254,6 +254,8 @@ func (c *Client) RetryBudget() RetryBudget {
 
 // Enabled reports whether the client was given any credentials or base URL.
 // Handlers use this to short-circuit with a 503 before doing any work.
+func (c *Client) ContextKey() string { return c.responseSource }
+
 func (c *Client) Enabled() bool { return c != nil && c.enabled }
 
 // DisableThinking reports whether the client appends the chat_template_kwargs

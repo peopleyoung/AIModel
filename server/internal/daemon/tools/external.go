@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,6 +25,12 @@ type External struct {
 	ObserveSubmission func(context.Context, string) error
 	services          map[string]nativeruntime.Service
 	tokens            map[string]string
+}
+
+type ServiceHealth struct {
+	Status string
+	Reason string
+	Check  string
 }
 
 func NewExternal(cfg nativeruntime.Config, limits nativeruntime.Limits, env map[string]string) (*External, error) {
@@ -49,6 +56,64 @@ func NewExternal(cfg nativeruntime.Config, limits nativeruntime.Limits, env map[
 
 func (h *External) Definitions() []llm.Tool {
 	return append(h.httpDefinitions(), h.persistentDefinitions()...)
+}
+
+func (h *External) CheckHealth(ctx context.Context) map[string]ServiceHealth {
+	results := make(map[string]ServiceHealth)
+	if h == nil {
+		return results
+	}
+	names := make([]string, 0, len(h.services))
+	for name := range h.services {
+		if h.services[name].HealthPath != "" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	type result struct {
+		name   string
+		health ServiceHealth
+	}
+	out := make(chan result, len(names))
+	for _, name := range names {
+		service := h.services[name]
+		go func() {
+			checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			target := strings.TrimRight(service.BaseURL, "/") + "/" + service.HealthPath
+			req, err := http.NewRequestWithContext(checkCtx, http.MethodGet, target, nil)
+			if err != nil {
+				out <- result{name, ServiceHealth{Status: "unavailable", Reason: "health request could not be constructed", Check: "configured health_path probe failed"}}
+				return
+			}
+			req.Header.Set("Accept", "application/json")
+			if token := h.tokens[name]; token != "" {
+				scheme := service.AuthScheme
+				if scheme == "" {
+					scheme = "Bearer"
+				}
+				req.Header.Set("Authorization", scheme+" "+token)
+			}
+			client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			response, err := client.Do(req)
+			if err != nil {
+				out <- result{name, ServiceHealth{Status: "unavailable", Reason: "health endpoint probe failed", Check: "configured health_path probe failed"}}
+				return
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+			_ = response.Body.Close()
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				out <- result{name, ServiceHealth{Status: "unavailable", Reason: fmt.Sprintf("health endpoint returned HTTP %d", response.StatusCode), Check: "configured health_path probed without redirects"}}
+				return
+			}
+			out <- result{name, ServiceHealth{Status: "available", Check: "configured health_path returned a successful response"}}
+		}()
+	}
+	for range names {
+		item := <-out
+		results[item.name] = item.health
+	}
+	return results
 }
 
 func (h *External) httpDefinitions() []llm.Tool {

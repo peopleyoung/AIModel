@@ -163,7 +163,7 @@ describe("ModelsTab", () => {
     await userEvent.type(dialog.getByLabelText("Model ID"), "new-model");
     await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("Tool call: The API rejected this request.");
-    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ model: "new-model", capabilities: expect.objectContaining({ streaming_tool_calls: false }) }), undefined, expect.any(AbortSignal));
+    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ model: "new-model", capabilities: expect.objectContaining({ streaming_tool_calls: false, context_tokens: 1_000_000, max_output_tokens: 256_000, max_tool_argument_bytes: 65_536, max_tools: 128 }) }), undefined, expect.any(AbortSignal));
     expect(api.saveWorkspaceModel).not.toHaveBeenCalled();
   });
 

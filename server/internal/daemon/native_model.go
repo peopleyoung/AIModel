@@ -72,8 +72,12 @@ func (c *Client) CompleteNativeModel(ctx context.Context, task Task, lease agent
 			switch frame.Error {
 			case "model_step_cancelled":
 				return nil, errors.New("native model step cancelled or timed out")
+			case "model_request_exceeds_quota":
+				return nil, errors.New("native model request exceeds the shared minute quota even without other calls; reduce history or output budget, or adjust the configured quota")
 			case "model_quota_exceeded":
 				return nil, errors.New("native model quota exceeded")
+			case "model_output_limit_exceeded":
+				return nil, errors.New("native model output token limit reached; no partial tool calls were executed; increase the configured output budget or reduce this step")
 			case "model_response_incomplete":
 				return nil, errors.New("native model response incomplete; no partial tool calls were executed")
 			case "model_response_empty":
@@ -92,6 +96,18 @@ func (c *Client) CompleteNativeModel(ctx context.Context, task Task, lease agent
 				return nil, errors.New("native model not found or unavailable at the configured endpoint")
 			case "model_rate_limited":
 				return nil, errors.New("native model provider rate limit exceeded")
+			case "attachment_input_unavailable":
+				return nil, errors.New("native image or document attachment could not be loaded; check attachment size, format, and run access")
+			case "attachment_image_invalid":
+				return nil, errors.New("native attachment image is invalid or its declared format does not match the image bytes; supported formats are PNG, JPEG and GIF")
+			case "attachment_image_dimensions_exceeded":
+				return nil, errors.New("native attachment image exceeds the 64 megapixel source limit; provide a smaller image")
+			case "attachment_vision_unavailable":
+				return nil, errors.New("native attachment requires a model configured to support image input")
+			case "attachment_media_budget_exceeded":
+				return nil, errors.New("native attachment images exceed the 4 MiB model request budget; reduce the active image batch")
+			case "attachment_context_budget_exceeded":
+				return nil, errors.New("native attachment text and history exceed the configured model context budget")
 			}
 			return nil, errors.New("native model step failed")
 		}

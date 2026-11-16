@@ -5,11 +5,18 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"io/fs"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +48,10 @@ type Host struct {
 }
 
 func New(workDir string, permissions Permissions, env []string, jobDir string) (*Host, error) {
+	return NewWithSandbox(workDir, permissions, env, jobDir, SandboxPolicy{})
+}
+
+func NewWithSandbox(workDir string, permissions Permissions, env []string, jobDir string, policy SandboxPolicy) (*Host, error) {
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
 		return nil, err
@@ -52,7 +63,20 @@ func New(workDir string, permissions Permissions, env []string, jobDir string) (
 	}
 	terminals := &terminalSet{sessions: map[string]*terminalSession{}, stop: make(chan struct{})}
 	go terminals.reapLoop()
-	return &Host{root: root, permissions: permissions, jobs: jobs, terminals: terminals}, nil
+	host := &Host{root: root, permissions: permissions, jobs: jobs, terminals: terminals}
+	if err := host.configureSandbox(context.Background(), policy); err != nil {
+		_ = host.Close()
+		return nil, err
+	}
+	return host, nil
+}
+
+func (h *Host) SandboxInfo() (string, bool) {
+	mode := h.jobs.policy.Mode
+	if mode == "" {
+		mode = "unconfined"
+	}
+	return mode, mode == "unconfined" || h.jobs.policy.Network
 }
 
 func (h *Host) Close() error {
@@ -64,7 +88,7 @@ func (h *Host) Close() error {
 // Unknown tools are never assumed safe to treat as repeatable reads.
 func (h *Host) IsReadOnly(call llm.ToolCall) bool {
 	switch call.Name {
-	case "read_rules", "read_file", "list_directory", "search_text":
+	case "read_rules", "read_file", "read_structured", "read_document", "read_image", "list_directory", "search_text":
 		return true
 	}
 	return false
@@ -73,22 +97,78 @@ func (h *Host) IsReadOnly(call llm.ToolCall) bool {
 // ReadArtifact shares the confined regular-file read and one MiB limit.
 func (h *Host) ReadArtifact(path string) ([]byte, error) { return h.read(path) }
 
-func (h *Host) Definitions() []llm.Tool { return environmentDefinitions(h.permissions) }
+func (h *Host) ReadImage(ctx context.Context, path string) (llm.ImageInput, string, error) {
+	if err := ctx.Err(); err != nil {
+		return llm.ImageInput{}, "", err
+	}
+	if path == "" || !filepath.IsLocal(path) || filepath.Ext(path) == "." {
+		return llm.ImageInput{}, "", errors.New("image path must be a relative image file")
+	}
+	f, err := openForRead(h.root, path)
+	if err != nil {
+		return llm.ImageInput{}, "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 4<<20 {
+		return llm.ImageInput{}, "", errors.New("image must be a regular file between 1 byte and 4 MiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	if err != nil || len(data) > 4<<20 {
+		return llm.ImageInput{}, "", errors.New("image exceeds the 4 MiB input limit")
+	}
+	return validateImageData(path, data)
+}
 
-func environmentDefinitions(permissions Permissions) []llm.Tool {
+func validateImageData(path string, data []byte) (llm.ImageInput, string, error) {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if len(data) < 1 || len(data) > 4<<20 || err != nil || config.Width < 1 || config.Height < 1 || int64(config.Width)*int64(config.Height) > 20_000_000 {
+		return llm.ImageInput{}, "", errors.New("image is malformed or exceeds the 20 megapixel limit")
+	}
+	contentType := map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif"}[format]
+	if contentType == "" || mime.TypeByExtension(strings.ToLower(filepath.Ext(path))) != contentType {
+		return llm.ImageInput{}, "", errors.New("image extension and supported image format do not match")
+	}
+	digest := sha256.Sum256(data)
+	return llm.ImageInput{ContentType: contentType, Data: data}, hex.EncodeToString(digest[:]), nil
+}
+
+func (h *Host) Definitions() []llm.Tool {
+	defs := environmentDefinitions(h.permissions, terminalSupported())
+	mode, network := h.SandboxInfo()
+	if mode != "unconfined" {
+		networkAccess := "disabled"
+		if network {
+			networkAccess = "enabled"
+		}
+		for i := range defs {
+			if defs[i].Name == "shell" {
+				defs[i].Description = strings.Replace(defs[i].Description, "Run one command with the daemon user's authority, network and filesystem access.", fmt.Sprintf("Run one command in the host-configured %s Linux sandbox; network access is %s.", mode, networkAccess), 1)
+			}
+		}
+	}
+	return defs
+}
+
+func environmentDefinitions(permissions Permissions, terminalAvailable bool) []llm.Tool {
 	defs := []llm.Tool{
 		{Name: "read_rules", Description: "Read AGENTS.md rules from the work directory through a relative target directory, in precedence order. Read before modifying files beneath that directory.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)},
 		{Name: "read_file", Description: "Read a relative regular text file. Small files return text; larger files or explicit offset/limit return JSON with output and next_offset. Continue with that absolute byte offset. Each page is at most 65536 bytes.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":65536}},"required":["path"],"additionalProperties":false}`)},
 		{Name: "list_directory", Description: "List entries relative to the work directory.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)},
 		{Name: "search_text", Description: "Find literal text in regular files beneath the work directory; skips symlinks and large files.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"],"additionalProperties":false}`)},
 	}
+	defs = append(defs, llm.Tool{Name: "read_structured", Description: "Read bounded CSV, JSON-array, or JSONL data by record offset. Returns columns when available, records, next_offset and has_more. Each scan is capped at 8 MiB and each page at 200 records and 64 KiB output; offsets count data records (CSV excludes its header).", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"format":{"type":"string","enum":["csv","json","jsonl"]},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path","format"],"additionalProperties":false}`)})
+	defs = append(defs, llm.Tool{Name: "read_document", Description: "Extract bounded text from PDF, DOCX, PPTX, or XLSX files in the work directory. PDF requires the host's pdftotext utility; extraction is not OCR. Input is capped at 8 MiB and output at 64 KiB.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)})
+	defs = append(defs, llm.Tool{Name: "read_image", Description: "Send a relative PNG, JPEG, or GIF work file to the configured vision model. Images are limited to 4 MiB and 20 megapixels; the image bytes are not shown as text.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)})
 	if permissions.WriteFiles {
 		defs = append(defs, llm.Tool{Name: "make_directory", Description: "Create a relative directory and missing parents within the work directory; existing directories are accepted.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)})
 		defs = append(defs, llm.Tool{Name: "apply_patch", Description: "Replace one exact occurrence of old_text in a regular UTF-8 file. Empty old_text creates a new file only. Parent directory must exist.", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"],"additionalProperties":false}`)})
 	}
 	if permissions.Shell {
 		defs = append(defs, shellJobDefinitions()...)
-		defs = append(defs, terminalDefinition())
+		if terminalAvailable {
+			defs = append(defs, terminalDefinition())
+		}
 	}
 	return defs
 }
@@ -103,10 +183,32 @@ func (h *Host) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
 		return "", errors.New("tool arguments exceed limit")
 	}
 	if call.Name == "terminal" {
+		if !terminalSupported() {
+			return "", errors.New("interactive terminal is unavailable on this execution platform; Linux is required")
+		}
 		return h.terminal(ctx, call)
 	}
 	if call.Name == "read_file" {
 		return h.readPage(ctx, call.Arguments)
+	}
+	if call.Name == "read_structured" {
+		return h.readStructured(ctx, call.Arguments)
+	}
+	if call.Name == "read_document" {
+		return h.readDocument(ctx, call.Arguments)
+	}
+	if call.Name == "read_image" {
+		var args struct {
+			Path string `json:"path"`
+		}
+		if err := decodeToolObject(call.Arguments, new(map[string]json.RawMessage), &args); err != nil || args.Path == "" {
+			return "", errors.New("image reader requires one relative file path")
+		}
+		_, digest, err := h.ReadImage(ctx, args.Path)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf(`{"sha256":"%s"}`, digest), nil
 	}
 	if isShellJobTool(call.Name) {
 		if !h.permissions.Shell {
@@ -121,7 +223,7 @@ func (h *Host) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
 	allowed := map[string]bool{}
 	var required []string
 	switch call.Name {
-	case "read_file", "list_directory", "read_rules":
+	case "read_file", "read_structured", "read_document", "list_directory", "read_rules":
 		required = []string{"path"}
 	case "search_text":
 		required = []string{"path", "text"}

@@ -1,9 +1,13 @@
 package jobservice
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +33,15 @@ func TestRemoteEnvironmentSharesCommandsFilesRulesArtifactsAndRecoversAdmission(
 	}
 	defer s.Close()
 	if err := os.WriteFile(filepath.Join(cfg.WorkDir, "AGENTS.md"), []byte("remote rules"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkDir, "records.csv"), []byte("id,label\n1,cat\n2,dog\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkDir, "report.docx"), remoteDocx(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkDir, "frame.png"), remotePNG(t), 0600); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -59,6 +72,19 @@ func TestRemoteEnvironmentSharesCommandsFilesRulesArtifactsAndRecoversAdmission(
 	}
 	defer host.Close()
 	ctx := agentstate.WithWriteClaim(context.Background(), agentstate.Session{ID: "remote-session"}, "write")
+	original := bytes.Repeat([]byte{0, 255, 128, 1}, 400000)
+	for range 2 {
+		result, err := host.ImportAttachment(ctx, "dataset/original.jpg", bytes.NewReader(original))
+		if err != nil || result.Path != "dataset/original.jpg" || result.Size != int64(len(original)) {
+			t.Fatalf("remote attachment transfer: %+v %v", result, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(cfg.WorkDir, "dataset/original.jpg")); err != nil || !bytes.Equal(data, original) {
+		t.Fatal("remote original changed or written to a different environment")
+	}
+	if _, err := host.ImportAttachment(ctx, "escape/overwritten", bytes.NewReader(original)); err == nil {
+		t.Fatal("remote import escaped work directory")
+	}
 	execute := func(name, args string) (string, error) {
 		return host.Execute(ctx, llm.ToolCall{ID: "once", Name: name, Arguments: json.RawMessage(args)})
 	}
@@ -82,6 +108,18 @@ func TestRemoteEnvironmentSharesCommandsFilesRulesArtifactsAndRecoversAdmission(
 	}
 	if got, err := execute("read_file", `{"path":"marker"}`); err != nil || got != "filecommand" {
 		t.Fatalf("split filesystem or repeated command: %s %v", got, err)
+	}
+	structured, err := execute("read_structured", `{"path":"records.csv","format":"csv","offset":1,"limit":1}`)
+	if err != nil || !strings.Contains(structured, `"dog"`) || !strings.Contains(structured, `"next_offset":2`) {
+		t.Fatalf("remote structured read: %s %v", structured, err)
+	}
+	document, err := execute("read_document", `{"path":"report.docx"}`)
+	if err != nil || !strings.Contains(document, "Remote document") {
+		t.Fatalf("remote document read: %s %v", document, err)
+	}
+	remoteImage, _, err := host.ReadImage(ctx, "frame.png")
+	if err != nil || remoteImage.ContentType != "image/png" || len(remoteImage.Data) == 0 {
+		t.Fatalf("remote image read: type=%s bytes=%d err=%v", remoteImage.ContentType, len(remoteImage.Data), err)
 	}
 	if data, err := host.ReadArtifact("result"); err != nil || string(data) != "artifact" {
 		t.Fatalf("remote artifact %s %v", data, err)
@@ -138,6 +176,32 @@ func TestRemoteEnvironmentSharesCommandsFilesRulesArtifactsAndRecoversAdmission(
 	if _, err := readonly.Execute(ctx, call); err == nil {
 		t.Fatal("read-only run launched a command")
 	}
+}
+
+func remoteDocx(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	part, err := writer.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write([]byte(`<document><body><p><t>Remote document</t></p></body></document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func remotePNG(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
 }
 
 func TestRemoteEnvironmentTerminalOwnershipUsesNamespaceAndSession(t *testing.T) {

@@ -43,6 +43,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/storage"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
+	"github.com/multica-ai/multica/server/pkg/agentstate"
 	composiosdk "github.com/multica-ai/multica/server/pkg/composio"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
@@ -260,9 +261,10 @@ type RouterOptions struct {
 	// switch. It follows its LLMMaxRetries sibling in being injected rather
 	// than read here, for the same fail-the-boot-in-main-only reason: the raw
 	// value is validated by parseLLMDisableThinking before the router exists.
-	LLMDisableThinking bool
-	LLMCapabilities    llm.Capabilities
-	LLMLimits          modelcontrol.Limits
+	LLMDisableThinking     bool
+	LLMCapabilities        llm.Capabilities
+	NativeCompactionPolicy agentstate.CompactionPolicy
+	LLMLimits              modelcontrol.Limits
 
 	// ComposioHTTPClient supplies the outbound transport for the Composio SDK.
 	// Nil uses the SDK default.
@@ -451,6 +453,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		LLMMaxRetries:            opts.LLMMaxRetries,
 		LLMDisableThinking:       opts.LLMDisableThinking,
 		LLMCapabilities:          opts.LLMCapabilities,
+		NativeCompactionPolicy:   opts.NativeCompactionPolicy,
 		LLMLimits:                opts.LLMLimits,
 		ModelCallMetrics:         opts.BusinessMetrics,
 		ServerVersion:            normalizeServerVersion(version),

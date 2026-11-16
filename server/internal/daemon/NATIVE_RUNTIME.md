@@ -40,6 +40,12 @@ limitations and next step. The child result still follows its requested thread;
 plain text in that thread saying the leader should continue does not invoke the
 parent's coordinator. Existing invocation permission checks remain in force.
 
+A leader's `no_action` evaluation is a silent terminal result once the platform
+confirms its receipt. The engine ends that turn without asking for another model
+reply, provided no new input, completion notice or local running job needs
+attention. Failed/unconfirmed evaluations and ordinary empty model responses
+remain errors; this does not accept missing provider output as business success.
+
 The `child_done` wakeup is a separate closed-stage/all-children barrier. An
 `in_review` child is not closed, and completing one unstaged child does not close
 that barrier while siblings remain open. The parent report does not accept the
@@ -91,6 +97,70 @@ new platform tasks after the owner has finished.
 unpaged files retain their text response. Larger files and explicit pages return
 JSON with `next_offset` and `has_more`; UTF-8 page boundaries and encoded output
 limits are enforced. Artifact uploads and patching retain their one MiB limits.
+
+`read_structured` reads CSV (header excluded from offsets), JSON top-level arrays,
+and JSONL by record offset. A scan reads at most 8 MiB, records at most 32 KiB,
+and returns at most 200 records/64 KiB; oversized or malformed input has an
+explicit error. `read_document` extracts text from PDF, DOCX, PPTX and XLSX work
+files, with an 8 MiB input and 64 KiB output limit. Office ZIP packages are
+limited to 512 parts and 32 MiB declared expanded data. Truncated Office output
+includes a marker. PDF extraction invokes `pdftotext` on the execution host with
+a 10 second deadline and a 200 page/64 KiB output bound; it does not perform OCR.
+Local capability checks run where the daemon executes. With `multica_jobs`, the
+remote environment probe reports whether `pdftotext` exists on the remote host,
+which is the host that handles document tools. Install and pin the utility in
+that service image when PDF text extraction is required.
+
+External connector health checks are opt-in through a relative `health_path` in
+the named service configuration. The runtime sends a bounded GET beneath the
+configured base URL, rejects redirects and treats only a successful response as
+available. Without a health path, a configured connector remains `unknown`; a
+hard capability requirement cannot treat configuration alone as proof of health.
+
+`read_image` passes a relative PNG, JPEG or GIF work file to a vision-capable
+configured model. The execution host validates extension/content, file size
+(4 MiB), dimensions (20 megapixels) and computes SHA-256. Checkpoints retain only
+the relative path and digest. Before each model request, the same local or remote
+environment reopens the file and verifies the digest, then the API rechecks image
+capability and total media limits before provider serialization. A changed or
+removed image requires a fresh read; image bytes are not stored in conversation
+history. This is model visual input, not an image preview rendered in the UI.
+The tool is omitted when the configured model has no verified image-input
+capability. Chat Completions and Responses both serialize hydrated bytes as
+provider image input; workspace paths and hashes are never sent upstream.
+
+Issue-owned images are read on demand through `multica_read_attachment`. The
+successful tool result adds durable attachment references for the next model
+step; the API hydrates only the most recent selection. A tool-result group can
+recover its selection after an interrupted checkpoint acknowledgement. There is
+no issue-wide image-count cap or forced scan of the entire dataset on every
+coordinator/member wakeup. Each model request still has a four-image/4 MiB media
+budget, and text/document extraction retains its separate limits. Only inspected
+images may be described as reviewed.
+
+`multica_download_attachment` streams an original authorized attachment, up to
+100 MiB, into the same execution environment as file and command tools. The
+control plane supplies the current run claim and daemon authority; browsers,
+public download URLs and provider credentials are not involved. Local and remote
+imports require file-write permission, confine relative paths, create parent
+directories and publish only complete files. Existing identical content succeeds
+idempotently; different content is never overwritten. Results contain path, byte
+size and SHA-256, not binary data. Remote imports require a job-service deployment
+with the `/v1/environment/import` endpoint. Downloads neither inspect nor label
+the dataset and do not establish human review or training completion.
+
+Uploaded image attachments accept source rasters up to 64 megapixels and 65,535
+pixels on either side, within the 4 MiB source byte limit. Before model input,
+images with a side above 2048 pixels are resized with their aspect ratio preserved;
+JPEG sources use JPEG output and PNG/GIF sources use PNG to preserve transparency.
+The first GIF frame is used for resized variants. The encoded result is bounded by
+4 MiB and the request media budget counts projected image bytes. At most two source
+rasters are decoded concurrently. Original uploads and checkpoint references stay
+unchanged; attachment references are removed only from the hydrated provider
+projection to avoid counting both a reference and its image as separate inputs.
+The workspace `read_image` tool retains its separate 20 megapixel source limit.
+Attachment failures distinguish invalid format, source dimensions, missing model
+vision capability, request media budget and context budget through stable codes.
 
 Processes belong to the current task execution. Cancellation and normal host
 teardown cancel jobs, await settlement, and clean up descendants. The engine
@@ -161,6 +231,37 @@ local jobs. This is not a durable GPU scheduler or an automatic takeover of work
 after service failure. See [setup and API](../../../docs/engineering/native-job-service.zh.md).
 
 ## Context and failure handling
+
+New workspace model forms default to 1,000,000 context tokens and 256,000 output
+tokens, matching the generic deepseek-harness defaults. Existing saved model
+capabilities are unchanged; operators still verify deployment support. Tool
+argument and definition-count defaults remain 64 KiB and 128.
+
+Temporary admission pressure waits before upstream HTTP: concurrency is checked
+every two seconds, minute budgets after a full 60-second rolling window, with a
+two-minute admission wait budget and immediate cancellation. Oversized individual
+reservations fail without waiting. SDK retries cannot restart a rejected
+admission's wait budget. Completed tool groups stay committed throughout.
+
+Issue reads page attachment metadata (20 by default, up to 30); use
+`next_attachment_offset` as `attachment_offset` and retain `attachment_count`.
+Large identical issue/comment reads appear in model and summary input only once,
+with older copies replaced by references to the latest full result. Full durable
+history, changed read results and every write receipt remain intact. Existing
+daemons may still submit their exact original durable history.
+
+Model-step and summary failures log safe termination reasons, the requested
+output budget and reported usage. Output exhaustion has its own failure code;
+no failed step releases partial calls. Usage from incomplete/failed Responses and
+truncated Chat responses is still charged, while their ledger outcome is failed.
+Missing usage remains unknown. See the [implementation and verification notes](../../../docs/engineering/native-runtime-defaults-and-recovery.zh.md).
+
+Model admission excludes image transport data from its token reservation. It
+reserves text bytes, output headroom and a provisional 64 Ki tokens per image,
+capped by the configured context window, then settles against provider usage.
+This conservative estimate is not a provider image tokenizer. A large configured
+context window alone does not require reserving that entire window for every
+vision request; workspace and global limits remain enforced.
 
 Compaction retains complete tool-call/result groups and full durable history.
 Summary instructions explicitly preserve local and remote job IDs, offsets and
@@ -247,7 +348,11 @@ this backlog. Chat-only runs do not create automatic issue follow-ups.
 
 For unchanged request prefixes, subsequent model steps use provider-reported
 input tokens plus conservative byte reservations for newly appended data. Changed
-tools/projections, missing usage and daemon restarts invalidate measurements.
+tools/projections and missing usage invalidate measurements. Text-only usage
+anchors persist in checkpoints and survive daemon restarts only when the model
+deployment, capabilities, tools, output reservation and exact prefix still match.
+Media requests use the conservative path. The API's deployment fingerprint is
+opaque and contains no endpoint or credential.
 Compaction starts at 80% of the remaining input budget. Without a tokenizer or a
 valid provider measurement, estimation remains conservative. Image attachments
 retain their separate conservative budget. The model's context limit and the
@@ -258,6 +363,24 @@ within a small retained byte budget) and the full durable audit history. A bound
 projection rebuilds job IDs, status and log offsets directly from recognized tool
 results, so even an incomplete model summary cannot erase those handles. These
 are historical observations, not current status or permission to relaunch.
+
+Summary generation has its own deployment policy, independent of the execution
+output capability: `MULTICA_NATIVE_COMPACTION_POLICY_JSON` accepts
+`max_output_tokens` (default 65,536) and `retry_max_output_tokens` (default 131,072).
+Both are positive, ordered integers; invalid configuration fails startup. Model
+output limits and available context cap each actual request. The selected summary
+input is priced together with its output reservation. One shared recovery allowance
+covers empty output or an explicit output-limit termination; the latter retries
+only with a larger budget that fits the same input. The total ten-minute summary
+deadline, run claim checks and quota admission apply to both calls. Other provider
+failures do not use this recovery allowance.
+
+Truncated summaries are discarded. A replacement must be nonempty, text-only,
+at most 128 KiB and smaller than the previous model projection before CAS commits
+it. Full history remains durable on success and failure. Large repeated issue
+attachment arrays can reference a later identical inventory while retaining all
+other issue fields, including changed revisions and statuses. This projection
+does not rewrite original messages or discard changed attachment metadata.
 
 The Linux `terminal` tool exposes open/send/read/list/resize/interrupt/close over
 an actual PTY. Shell/REPL state survives calls; SIGINT targets the foreground

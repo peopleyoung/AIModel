@@ -43,6 +43,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/storage"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
+	"github.com/multica-ai/multica/server/pkg/agentstate"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
@@ -138,12 +139,13 @@ type Config struct {
 	//   - LLMMaxRetries    -> MULTICA_LLM_MAX_RETRIES (transport retry budget)
 	//   - LLMDisableThinking -> MULTICA_LLM_DISABLE_THINKING (gateway hint to
 	//     turn model reasoning off; see llm.Config.DisableThinking)
-	LLMAPIKey        string
-	LLMBaseURL       string
-	LLMDefaultModel  string
-	LLMCapabilities  llm.Capabilities
-	LLMLimits        modelcontrol.Limits
-	ModelCallMetrics *obsmetrics.BusinessMetrics
+	LLMAPIKey              string
+	LLMBaseURL             string
+	LLMDefaultModel        string
+	LLMCapabilities        llm.Capabilities
+	NativeCompactionPolicy agentstate.CompactionPolicy
+	LLMLimits              modelcontrol.Limits
+	ModelCallMetrics       *obsmetrics.BusinessMetrics
 	// LLMMaxRetries is the parsed MULTICA_LLM_MAX_RETRIES budget. nil means
 	// unset (llm.DefaultMaxRetries applies); llm.Retries(0) disables retries.
 	// The type carries the validation: it can only be built through llm.Retries,
@@ -205,6 +207,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	NativeCompactionPolicy agentstate.CompactionPolicy
 	Queries                *db.Queries
 	ReadSelector           *dbreader.Selector
 	DB                     dbExecutor
@@ -523,10 +526,11 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 			BaseURL: cfg.CloudURL,
 			Timeout: cfg.CloudTimeout,
 		}),
-		LLM:             llmClient,
-		ModelAdmission:  modelAdmission,
-		ModelMaxRetries: cfg.LLMMaxRetries,
-		cfg:             cfg,
+		LLM:                    llmClient,
+		NativeCompactionPolicy: cfg.NativeCompactionPolicy,
+		ModelAdmission:         modelAdmission,
+		ModelMaxRetries:        cfg.LLMMaxRetries,
+		cfg:                    cfg,
 	}
 	h.WebhookDeliveryWorker = NewWebhookDeliveryWorker(h)
 	// The default passthrough scheduler reports sweeper-race recoveries so the

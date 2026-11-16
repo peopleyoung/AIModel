@@ -126,9 +126,19 @@ func (c *Controller) Acquire(ctx context.Context, call llm.Call) (func(context.C
 		return nil, llm.ErrAdmissionUnavailable
 	}
 	l := c.limits
+	if call.ReservedTokens > l.GlobalTokensPerMinute || call.ReservedTokens > l.WorkspaceTokensPerMinute {
+		c.metrics.RecordModelAdmission(call.Scope.Purpose, "denied")
+		return nil, &llm.QuotaError{Reason: "request_exceeds_minute_budget"}
+	}
 	if totals.GlobalActive >= l.GlobalConcurrent || totals.WorkspaceActive >= l.WorkspaceConcurrent || totals.ScopeActive > 0 || totals.GlobalRequests >= l.GlobalRequestsPerMinute || totals.WorkspaceRequests >= l.WorkspaceRequestsPerMinute || call.ReservedTokens > l.GlobalTokensPerMinute-totals.GlobalTokens || call.ReservedTokens > l.WorkspaceTokensPerMinute-totals.WorkspaceTokens {
 		c.metrics.RecordModelAdmission(call.Scope.Purpose, "denied")
-		return nil, llm.ErrQuotaExceeded
+		delay, reason := time.Minute, "minute_budget"
+		if totals.GlobalActive >= l.GlobalConcurrent || totals.WorkspaceActive >= l.WorkspaceConcurrent || totals.ScopeActive > 0 {
+			delay, reason = 2*time.Second, "concurrency"
+		}
+		// A full rolling minute clears all existing minute charges. Concurrency
+		// is polled because a running request can settle before lease expiry.
+		return nil, &llm.QuotaError{Reason: reason, RetryAfter: delay}
 	}
 	id, err := q.ReserveModelCall(admitCtx, db.ReserveModelCallParams{WorkspaceID: workspace, TaskID: task, SessionID: session, Purpose: call.Scope.Purpose, ScopeKey: key, Model: call.Model, RetryAttempt: int32(call.RetryAttempt), ReservedTokens: call.ReservedTokens})
 	if err != nil {

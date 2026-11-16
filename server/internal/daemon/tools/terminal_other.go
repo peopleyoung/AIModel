@@ -8,6 +8,8 @@ import (
 	"os/exec"
 )
 
+func terminalSupported() bool { return false }
+
 func startTerminal(*exec.Cmd, uint16, uint16) (*os.File, error) {
 	return nil, errors.New("interactive terminals currently require Linux")
 }

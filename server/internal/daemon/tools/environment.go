@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"github.com/multica-ai/multica/server/pkg/llm"
+	"io"
 )
 
 // Environment keeps file and subprocess operations in the same execution world.
@@ -13,6 +14,8 @@ type Environment interface {
 	IsReadOnly(llm.ToolCall) bool
 	Rules(context.Context, string) (string, error)
 	ReadArtifact(string) ([]byte, error)
+	ImportAttachment(context.Context, string, io.Reader) (AttachmentImport, error)
+	ReadImage(context.Context, string) (llm.ImageInput, string, error)
 	RecoverTool(context.Context, llm.ToolCall) (string, bool, error)
 	PendingJobs(context.Context) ([]string, error)
 	JobNotifications(context.Context, []llm.ModelMessage) ([]string, error)

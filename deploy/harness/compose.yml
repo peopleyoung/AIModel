@@ -9,6 +9,8 @@ services:
         max-file: "3"
 
   backend:
+    environment:
+      MULTICA_NATIVE_COMPACTION_POLICY_JSON: ${MULTICA_NATIVE_COMPACTION_POLICY_JSON:-}
     build:
       context: ./.multica/harness-deploy/backend
       dockerfile: Dockerfile

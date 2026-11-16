@@ -2390,6 +2390,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// Build response with fresh agent data (name + skills + custom_env + custom_args).
 	resp = taskToResponse(*task, runtimeWorkspaceID)
 	if runtime.Provider == "native" {
+		required, requirementErr := nativeClaimRequirements(task.Context)
+		if requirementErr != nil {
+			return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task,
+				"Task capability requirements are malformed. Correct the task's structured requirements before retrying.",
+				taskfailure.ReasonInvalidTaskIdentity, "error_native_requirements", http.StatusConflict, requirementErr.Error())
+		}
+		resp.CapabilityProtocolVersion = nativeCapabilityProtocolVersion
+		resp.RequiredCapabilities = required
 		inputID, err := h.nativeInputTaskID(r.Context(), *task)
 		if err != nil {
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "native retry input", "")
@@ -2658,6 +2666,27 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.WorkspaceID = uuidToString(issue.WorkspaceID)
 		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, false); failure != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+		}
+		if runtime.Provider == "native" {
+			attachments, attachmentErr := h.Queries.ListSourceContextIssueAttachments(r.Context(), db.ListSourceContextIssueAttachmentsParams{
+				WorkspaceID: issue.WorkspaceID,
+				IssueID:     issue.ID,
+			})
+			if attachmentErr != nil {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount,
+					h.rejectClaimSourceLoad(r.Context(), task, attachmentErr, "issue image attachments", uuidToString(issue.ID))
+			}
+			for _, attachment := range attachments {
+				if strings.HasPrefix(strings.ToLower(attachment.ContentType), "image/") {
+					resp.IssueAttachments = append(resp.IssueAttachments, ChatAttachmentMeta{
+						ID:          uuidToString(attachment.ID),
+						Filename:    attachment.Filename,
+						ContentType: attachment.ContentType,
+						SizeBytes:   attachment.SizeBytes,
+					})
+				}
+			}
+			resp.IssueImageAttachmentsOmitted = 0
 		}
 		resp.ThreadName = issue.Title
 		issueNumber = issue.Number
@@ -3428,6 +3457,31 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			resp.WorkspaceID = qc.WorkspaceID
 			if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {
 				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+			}
+			if len(qc.AttachmentIDs) > 0 {
+				attachmentIDs := make([]pgtype.UUID, 0, len(qc.AttachmentIDs))
+				for _, id := range qc.AttachmentIDs {
+					parsed, parseErr := util.ParseUUID(id)
+					if parseErr != nil {
+						return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task,
+							"A selected attachment has an invalid identity. Remove it and retry the task.", taskfailure.ReasonInvalidTaskIdentity, "error_quick_create_attachment", http.StatusConflict, "selected attachment identity is invalid")
+					}
+					attachmentIDs = append(attachmentIDs, parsed)
+				}
+				attachments, attachmentErr := h.Queries.ListAttachmentsByIDs(r.Context(), db.ListAttachmentsByIDsParams{AttachmentIds: attachmentIDs, WorkspaceID: parseUUID(qc.WorkspaceID)})
+				if attachmentErr != nil {
+					return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSourceLoad(r.Context(), task, attachmentErr, "quick-create attachments", uuidToString(task.ID))
+				}
+				for _, attachment := range attachments {
+					if strings.HasPrefix(strings.ToLower(attachment.ContentType), "image/") {
+						resp.RequiredCapabilities = append(resp.RequiredCapabilities, "model.image_input")
+						break
+					}
+				}
+				if resp.RequiredCapabilities != nil {
+					sort.Strings(resp.RequiredCapabilities)
+					resp.RequiredCapabilities = slices.Compact(resp.RequiredCapabilities)
+				}
 			}
 			if qc.SourceContextID != "" {
 				workspaceID, workspaceErr := util.ParseUUID(qc.WorkspaceID)

@@ -84,3 +84,27 @@ func TestNativeIssueTurnsIncludeStatusAndParentHandoffWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeIssuePromptDisclosesUnsentImages(t *testing.T) {
+	task := Task{
+		IssueID: "issue",
+		IssueAttachments: []ChatAttachmentMeta{
+			{ID: "image-1", Filename: "001.jpg", ContentType: "image/jpeg"},
+			{ID: "image-2", Filename: "002.jpg", ContentType: "image/jpeg"},
+			{ID: "image-3", Filename: "003.jpg", ContentType: "image/jpeg"},
+			{ID: "image-4", Filename: "004.jpg", ContentType: "image/jpeg"},
+		},
+		IssueImageAttachmentsOmitted: 82,
+	}
+	prompt := BuildPrompt(task, "native")
+	for _, want := range []string{
+		`"issue_image_attachments_available":4`,
+		`"issue_images_not_sent_to_model":82`,
+		"82 additional issue images were not inspected",
+		"Do not claim to have reviewed the full image set",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt does not disclose omitted image input %q", want)
+		}
+	}
+}

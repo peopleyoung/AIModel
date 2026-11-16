@@ -97,6 +97,8 @@ func Classify(rawError string) Reason {
 		return ReasonAgentProviderAuthOrAccess
 	case strings.Contains(lower, "native model upstream returned an error"), strings.Contains(lower, `"code":"model_upstream_error"`):
 		return ReasonAgentProviderServerError
+	case strings.Contains(lower, "native_summary_input_too_large"):
+		return ReasonAgentContextOverflow
 	case strings.Contains(lower, `"code":"model_not_found"`):
 		return ReasonAgentModelNotFoundOrUnavailable
 	case strings.Contains(lower, `"code":"model_rate_limited"`):

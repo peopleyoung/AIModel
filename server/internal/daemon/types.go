@@ -69,18 +69,20 @@ type IssueStatusData struct {
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
 	// StartClaimSupported gates retries when talking to older servers.
-	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
-	DispatchedAt         string                 `json:"dispatched_at,omitempty"`
-	Attempt              int32                  `json:"attempt"`
-	NativeInputTaskID    string                 `json:"native_input_task_id,omitempty"`
-	ID                   string                 `json:"id"`
-	AgentID              string                 `json:"agent_id"`
-	RuntimeID            string                 `json:"runtime_id"`
-	IssueID              string                 `json:"issue_id"`
-	WorkspaceID          string                 `json:"workspace_id"`
-	WorkspaceSlug        string                 `json:"workspace_slug,omitempty"`
-	IssueIdentifier      string                 `json:"issue_identifier,omitempty"`
-	RemoteMCPConnections []remotemcp.Connection `json:"remote_mcp_connections,omitempty"`
+	StartClaimSupported       bool                   `json:"start_claim_supported,omitempty"`
+	DispatchedAt              string                 `json:"dispatched_at,omitempty"`
+	Attempt                   int32                  `json:"attempt"`
+	NativeInputTaskID         string                 `json:"native_input_task_id,omitempty"`
+	CapabilityProtocolVersion string                 `json:"capability_protocol_version,omitempty"`
+	RequiredCapabilities      []string               `json:"required_capabilities,omitempty"`
+	ID                        string                 `json:"id"`
+	AgentID                   string                 `json:"agent_id"`
+	RuntimeID                 string                 `json:"runtime_id"`
+	IssueID                   string                 `json:"issue_id"`
+	WorkspaceID               string                 `json:"workspace_id"`
+	WorkspaceSlug             string                 `json:"workspace_slug,omitempty"`
+	IssueIdentifier           string                 `json:"issue_identifier,omitempty"`
+	RemoteMCPConnections      []remotemcp.Connection `json:"remote_mcp_connections,omitempty"`
 	// RemoteMCPDaemonToken stays inside the daemon and authenticates the local
 	// broker's credential-resolution calls. It must never enter agent env/config.
 	RemoteMCPDaemonToken string `json:"remote_mcp_daemon_token,omitempty"`
@@ -135,6 +137,8 @@ type Task struct {
 	ChatInThread                  bool                   `json:"chat_in_thread,omitempty"`                   // true when the latest @mention was a thread reply; selects which read command the prompt tells the agent to start with
 	ChatMessage                   string                 `json:"chat_message,omitempty"`                     // user message content for chat tasks
 	ChatMessageAttachments        []ChatAttachmentMeta   `json:"chat_message_attachments,omitempty"`         // attachments linked to the chat message; agent uses these to `multica attachment download <id>`
+	IssueAttachments              []ChatAttachmentMeta   `json:"issue_attachments,omitempty"`                // image attachments owned directly by this issue; Native Runtime hydrates them under the active task claim
+	IssueImageAttachmentsOmitted  int                    `json:"issue_image_attachments_omitted,omitempty"`  // retained for claim protocol compatibility; current claims include all images
 	ChatIntro                     bool                   `json:"chat_intro,omitempty"`                       // legacy compatibility for historical is_agent_intro sessions; new agent creation no longer creates these chats
 	RegenerateQuickActionsFor     string                 `json:"regenerate_quick_actions_for,omitempty"`     // set only by servers predating server-side quick-actions generation (MUL-5573). Read as a REFUSAL marker, never executed: see the guard in runTask
 	AutopilotRunID                string                 `json:"autopilot_run_id,omitempty"`                 // non-empty for autopilot run_only tasks
@@ -191,6 +195,7 @@ type ChatAttachmentMeta struct {
 	ID          string `json:"id"`
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type,omitempty"`
+	SizeBytes   int64  `json:"size_bytes,omitempty"`
 }
 
 // CoalescedCommentData mirrors the server-side struct (handler.CoalescedCommentData):

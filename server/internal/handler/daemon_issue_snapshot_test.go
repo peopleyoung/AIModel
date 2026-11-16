@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -80,6 +81,50 @@ func TestClaimTaskByRuntime_IssueUnchangedReportsEmptyDelta(t *testing.T) {
 	}
 	if resp.Task.IssueStatus != "in_progress" {
 		t.Errorf("issue_status = %q, want in_progress", resp.Task.IssueStatus)
+	}
+}
+
+func TestNativeIssueClaimIncludesOnlyIssueOwnedImages(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	runtimeID := dbfx.Runtime(t, "Native issue image claim", testutil.Cols{"provider": "native"})
+	agentID := dbfx.Agent(t, "Native issue image agent", runtimeID)
+	issueID := dbfx.Issue(t, "Native issue image input")
+	commentID := dbfx.Comment(t, issueID, "Comment image")
+	var imageIDs []string
+	for i := 1; i <= 6; i++ {
+		filename := fmt.Sprintf("%03d.jpg", i)
+		imageIDs = append(imageIDs, dbfx.Insert(t, "attachment", testutil.Cols{
+			"workspace_id": testWorkspaceID, "issue_id": issueID, "uploader_type": "member", "uploader_id": testUserID,
+			"filename": filename, "url": "https://storage.example/" + filename, "content_type": "image/jpeg", "size_bytes": int64(12),
+		}))
+	}
+	dbfx.Insert(t, "attachment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "issue_id": issueID, "comment_id": commentID, "uploader_type": "member", "uploader_id": testUserID,
+		"filename": "comment.jpg", "url": "https://storage.example/comment.jpg", "content_type": "image/jpeg", "size_bytes": int64(12),
+	})
+	taskID := dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID})
+	t.Cleanup(func() { _, _ = testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID) })
+
+	req := newDaemonTokenRequest(http.MethodPost, "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil, testWorkspaceID, runtimeDaemonID(t, runtimeID))
+	req = withURLParam(req, "runtimeId", runtimeID)
+	w := testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK)
+	var response struct {
+		Task struct {
+			IssueAttachments             []ChatAttachmentMeta `json:"issue_attachments"`
+			IssueImageAttachmentsOmitted int                  `json:"issue_image_attachments_omitted"`
+		} `json:"task"`
+	}
+	w.JSON(&response)
+	if len(response.Task.IssueAttachments) != 6 || response.Task.IssueImageAttachmentsOmitted != 0 {
+		t.Fatalf("issue attachments = %+v omitted=%d, want all six issue images", response.Task.IssueAttachments, response.Task.IssueImageAttachmentsOmitted)
+	}
+	for i, attachment := range response.Task.IssueAttachments {
+		if attachment.ID != imageIDs[i] {
+			t.Fatalf("issue attachment %d = %s, want stable oldest-first image %s", i, attachment.ID, imageIDs[i])
+		}
 	}
 }
 

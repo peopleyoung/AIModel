@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,6 +10,30 @@ import (
 
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
+
+// A confirmed no_action evaluation is the protocol's silent terminal result.
+// Requiring another model message contradicts the instruction to remain silent.
+func (h *nativeToolHost) CanFinishSilently(messages []llm.ModelMessage) bool {
+	if !h.task.IsLeaderTask || h.task.IssueID == "" || h.task.SquadID == "" || len(messages) < 2 {
+		return false
+	}
+	callMessage, result := messages[len(messages)-2], messages[len(messages)-1]
+	if callMessage.Role != "assistant" || len(callMessage.ToolCalls) != 1 || result.Role != "tool" {
+		return false
+	}
+	call := callMessage.ToolCalls[0]
+	if call.Name != "multica_record_squad_evaluation" || result.ToolCallID != call.ID {
+		return false
+	}
+	var args struct {
+		Outcome string `json:"outcome"`
+	}
+	var receipt struct {
+		ID     string `json:"id"`
+		Action string `json:"action"`
+	}
+	return json.Unmarshal(call.Arguments, &args) == nil && args.Outcome == "no_action" && json.Unmarshal([]byte(result.Content), &receipt) == nil && receipt.ID != "" && receipt.Action == "squad_leader_evaluated"
+}
 
 // The server still checks current leadership and task provenance. The model
 // cannot select another task, issue, squad or actor for its evaluation.

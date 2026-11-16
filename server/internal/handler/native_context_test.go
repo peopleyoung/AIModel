@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func testNativeContextCompaction(t *testing.T, delay time.Duration, testFailure 
 	issueID := dbfx.Issue(t, "native context")
 	taskID := dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "status": "running", "attempt": 1, "dispatched_at": dispatched})
 	dbfx.Insert(t, "daemon_token", testutil.Cols{"workspace_id": testWorkspaceID, "daemon_id": machine, "token_hash": auth.HashToken(token), "expires_at": time.Now().Add(time.Hour)})
-	checkpoint := agentstate.Checkpoint{InputTaskID: taskID, Messages: []llm.ModelMessage{{Role: "system", Content: "permissions"}, {Role: "user", Content: "prior objective"}, {Role: "assistant", Content: "prior result"}, {Role: "user", Content: "current objective"}}}
+	checkpoint := agentstate.Checkpoint{InputTaskID: taskID, Messages: []llm.ModelMessage{{Role: "system", Content: "permissions"}, {Role: "user", Content: "prior objective"}, {Role: "assistant", Content: strings.Repeat("prior result ", 80)}, {Role: "user", Content: "current objective"}}}
 	raw, _ := json.Marshal(checkpoint)
 	lease := uuid.NewString()
 	sessionID := dbfx.Insert(t, "native_session", testutil.Cols{"workspace_id": testWorkspaceID, "agent_id": agentID, "scope_type": "issue", "scope_id": issueID, "daemon_id": machine, "work_dir": t.TempDir(), "active_task_id": taskID, "active_dispatch": dispatched, "lease_token": lease, "lease_until": time.Now().Add(time.Minute), "checkpoint": raw})

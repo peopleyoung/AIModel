@@ -22,7 +22,7 @@ func TestNativeRunTaskPreparesAndCompletesWithoutAIExecutable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/daemon/native/config":
-			_ = json.NewEncoder(w).Encode(llm.Deployment{Configured: true, Model: "fixture", Capabilities: llm.Capabilities{StreamingToolCalls: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 32}})
+			_ = json.NewEncoder(w).Encode(llm.Deployment{Configured: true, Model: "fixture", Capabilities: llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 32}})
 		case strings.HasSuffix(r.URL.Path, "/native/session"):
 			var req agentstate.SessionRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

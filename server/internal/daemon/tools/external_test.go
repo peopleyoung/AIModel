@@ -76,3 +76,31 @@ func TestExternalWritesNeverRetryUncertainResults(t *testing.T) {
 		srv.Close()
 	}
 }
+
+func TestExternalServiceHealthRequiresExplicitPathAndKeepsCredentialPrivate(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodGet || r.URL.Path != "/api/health" || r.Header.Get("Authorization") != "Token fixture-secret" {
+			t.Errorf("unexpected health probe: %s %s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"healthy":true}`))
+	}))
+	defer srv.Close()
+	cfg := nativeruntime.Config{Services: []nativeruntime.Service{{Name: "cvat", BaseURL: srv.URL + "/api", TokenEnv: "CVAT_TOKEN", AuthScheme: "Token", HealthPath: "health"}}}
+	host, err := NewExternal(cfg, nativeruntime.Limits{HTTPOrigins: []string{srv.URL}}, map[string]string{"CVAT_TOKEN": "fixture-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := host.CheckHealth(context.Background())
+	if got["cvat"].Status != "available" || got["cvat"].Check == "" || strings.Contains(got["cvat"].Reason, "fixture-secret") || calls != 1 {
+		t.Fatalf("health check=%+v calls=%d", got["cvat"], calls)
+	}
+	withoutHealthPath, err := NewExternal(nativeruntime.Config{Services: []nativeruntime.Service{{Name: "cvat", BaseURL: srv.URL}}}, nativeruntime.Limits{HTTPOrigins: []string{srv.URL}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withoutHealthPath.CheckHealth(context.Background()); len(got) != 0 || calls != 1 {
+		t.Fatalf("service without explicit health path was probed: health=%v calls=%d", got, calls)
+	}
+}

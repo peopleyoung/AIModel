@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
@@ -91,8 +92,14 @@ func buildNativePrompt(task Task) string {
 		context["new_comment_count"] = task.NewCommentCount
 		context["issue_state_delta_known"] = task.IssueStateDeltaKnown
 		context["issue_changed_fields"] = task.IssueChangedFields
+		context["issue_image_attachments_available"] = len(task.IssueAttachments)
+		context["issue_images_not_sent_to_model"] = task.IssueImageAttachmentsOmitted
 		b.WriteString("Read the assigned issue and relevant comment threads using multica_get_issue and multica_list_comments. Address the trigger and every coalesced comment, preserving each reply's parent thread. A handoff scopes the issue work; do not answer it as a separate comment. A wakeup reports a fact, not business completion. Platform wakeup rules are managed by members. Report through the requested issue thread; complete the issue objective within this run. A completed run alone does not mark the issue done.\n")
+		if task.IssueImageAttachmentsOmitted > 0 {
+			b.WriteString(fmt.Sprintf("Only %d issue images were sent to the model; %d additional issue images were not inspected. Do not claim to have reviewed the full image set. Use an authorized data or annotation connector to process the complete set, or report the remaining image count as a blocker.\n", len(task.IssueAttachments), task.IssueImageAttachmentsOmitted))
+		}
 		b.WriteString(nativeIssueDeliveryWorkflow)
+		b.WriteString("Issue images are available on demand, not automatically inspected. Use multica_read_attachment with an image attachment ID to see its pixels; select at most four images per model turn. For datasets, use multica_download_attachment to save original files in the execution environment, then use file/command or authorized service tools. Process only the images needed for your assigned work; do not repeat the whole dataset on coordination wakeups. Downloading a dataset is not the same as reviewing or labeling it. Never claim to have inspected images you have not read.\n")
 		if taskIsSquadLeader(task) {
 			b.WriteString("Squad leader: dispatching members is not delivery. Keep the parent in_progress while work remains, and move it to in_review only after verifying the overall requested outcome. A child's delivery report is evidence to inspect, not acceptance of the whole parent.\n")
 		}

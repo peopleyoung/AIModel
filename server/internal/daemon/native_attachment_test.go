@@ -24,6 +24,11 @@ func TestNativeInputAttachmentsSelectCurrentSurfaceAndCapturedClones(t *testing.
 		want []string
 	}{
 		{"chat", Task{ChatSessionID: "chat", ChatMessageAttachments: []ChatAttachmentMeta{{ID: "chat-file"}, {ID: "chat-file"}}, QuickCreateAttachmentIDs: []string{"other"}, QuickCreateSourceContext: capture}, []string{"chat-file"}},
+		{"issue_images", Task{IssueID: "issue", IssueAttachments: []ChatAttachmentMeta{{ID: "image", ContentType: "image/jpeg"}, {ID: "document", ContentType: "text/plain"}}}, []string{"image"}},
+		{"issue_images_are_all_selected_for_batching", Task{IssueID: "issue", IssueAttachments: []ChatAttachmentMeta{
+			{ID: "1", ContentType: "image/jpeg"}, {ID: "2", ContentType: "image/jpeg"}, {ID: "3", ContentType: "image/jpeg"},
+			{ID: "4", ContentType: "image/jpeg"}, {ID: "5", ContentType: "image/jpeg"}, {ID: "6", ContentType: "image/jpeg"},
+		}}, []string{"1", "2", "3", "4", "5", "6"}},
 		{"selected_and_cloned", Task{QuickCreatePrompt: "create", QuickCreateAttachmentIDs: []string{"selected", "selected"}, QuickCreateSourceContext: capture}, []string{"selected", "clone-issue", "clone-comment"}},
 		{"issue_ignores_stale_capture", Task{IssueID: "issue", QuickCreatePrompt: "create", QuickCreateAttachmentIDs: []string{"other"}, QuickCreateSourceContext: capture}, nil},
 		{"automation_ignores_stale_capture", Task{AutopilotRunID: "automation", QuickCreateSourceContext: capture}, nil},
@@ -120,5 +125,50 @@ func TestNativeArtifactsUseTaskIdentityAndDeliverySurface(t *testing.T) {
 	status = http.StatusServiceUnavailable
 	if _, err := h.Execute(context.Background(), call); !errors.Is(err, tools.ErrOutcomeUnknown) || requests != 2 {
 		t.Fatalf("uncertain upload retried or lost: requests=%d error=%v", requests, err)
+	}
+}
+
+func TestNativeDownloadUsesRunCredentialAndMaterializesOriginal(t *testing.T) {
+	dir := t.TempDir()
+	host, err := tools.New(dir, tools.Permissions{WriteFiles: true}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	original := []byte{0, 255, 128, 1, 10}
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/api/daemon/tasks/run/native/attachment" || r.Header.Get("Authorization") != "Bearer daemon-run" {
+			t.Error("download lost task authority")
+		}
+		var body struct {
+			ID       string `json:"id"`
+			Download bool   `json:"download"`
+			Claim    struct {
+				Attempt int `json:"attempt"`
+			} `json:"claim"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.ID != "01a1d394-a2bf-721b-8c1c-a44df11710ed" || !body.Download || body.Claim.Attempt != 2 {
+			t.Error("download lost claim or identity")
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(original)
+	}))
+	defer srv.Close()
+	h := &nativeToolHost{Environment: host, control: NewClient(srv.URL), task: Task{ID: "run", AuthToken: "mat_task", RemoteMCPDaemonToken: "daemon-run", WorkspaceID: "workspace", Attempt: 2}, permissions: tools.Permissions{WriteFiles: true}}
+	call := llm.ToolCall{Name: "multica_download_attachment", Arguments: json.RawMessage(`{"attachment_id":"01a1d394-a2bf-721b-8c1c-a44df11710ed","path":"dataset/original.jpg"}`)}
+	for range 2 {
+		if _, err := h.Execute(context.Background(), call); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actual, err := os.ReadFile(filepath.Join(dir, "dataset/original.jpg"))
+	if err != nil || !reflect.DeepEqual(actual, original) {
+		t.Fatal("download corrupted original")
+	}
+	h.permissions.WriteFiles = false
+	if _, err := h.Execute(context.Background(), call); err == nil || requests != 2 {
+		t.Fatal("denied download accessed server")
 	}
 }

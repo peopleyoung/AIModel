@@ -5,17 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/daemon/tools"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -25,34 +26,55 @@ import (
 // nativeAttachment always reads the storage object through the API. No signed
 // URL, redirect, raw path, or storage credential enters a model request.
 func (h *Handler) nativeAttachment(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, []byte, error) {
-	uuid, err := util.ParseUUID(id)
-	if err != nil {
-		return db.Attachment{}, nil, errors.New("invalid attachment identity")
-	}
-	workspace, err := h.TaskService.ResolveTaskWorkspaceIDChecked(r.Context(), task)
+	att, err := h.nativeAttachmentRecord(r, task, id)
 	if err != nil {
 		return db.Attachment{}, nil, err
 	}
-	att, err := h.Queries.GetAttachment(r.Context(), db.GetAttachmentParams{ID: uuid, WorkspaceID: parseUUID(workspace)})
-	if err != nil || h.Storage == nil {
-		return db.Attachment{}, nil, errors.New("attachment is unavailable")
-	}
-	if !h.nativeAttachmentInScope(r, task, att) {
-		return db.Attachment{}, nil, errors.New("attachment is outside this run's conversation")
-	}
-	if att.SizeBytes > 1<<20 {
-		return db.Attachment{}, nil, errors.New("native attachment exceeds 1 MiB")
+	maxBytes := nativeAttachmentByteLimit(att.ContentType)
+	if att.SizeBytes > maxBytes {
+		return db.Attachment{}, nil, fmt.Errorf("native attachment exceeds %d-byte limit", maxBytes)
 	}
 	reader, err := h.Storage.GetReader(r.Context(), h.Storage.KeyFromURL(att.Url))
 	if err != nil {
 		return db.Attachment{}, nil, errors.New("attachment object unavailable")
 	}
 	defer reader.Close()
-	data, err := io.ReadAll(io.LimitReader(reader, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
-		return db.Attachment{}, nil, errors.New("native attachment exceeds read limit")
+	data, err := readNativeAttachmentData(reader, maxBytes)
+	return att, data, err
+}
+
+func (h *Handler) nativeAttachmentRecord(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, error) {
+	uuid, err := util.ParseUUID(id)
+	if err != nil {
+		return db.Attachment{}, errors.New("invalid attachment identity")
 	}
-	return att, data, nil
+	workspace, err := h.TaskService.ResolveTaskWorkspaceIDChecked(r.Context(), task)
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	att, err := h.Queries.GetAttachment(r.Context(), db.GetAttachmentParams{ID: uuid, WorkspaceID: parseUUID(workspace)})
+	if err != nil || h.Storage == nil {
+		return db.Attachment{}, errors.New("attachment is unavailable")
+	}
+	if !h.nativeAttachmentInScope(r, task, att) {
+		return db.Attachment{}, errors.New("attachment is outside this run's conversation")
+	}
+	return att, nil
+}
+
+func nativeAttachmentByteLimit(contentType string) int64 {
+	if strings.HasPrefix(strings.ToLower(contentType), "image/") {
+		return 4 << 20
+	}
+	return 1 << 20
+}
+
+func readNativeAttachmentData(reader io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, errors.New("attachment exceeds read limit")
+	}
+	return data, nil
 }
 
 func (h *Handler) nativeAttachmentInScope(r *http.Request, task db.AgentTaskQueue, att db.Attachment) bool {
@@ -113,31 +135,43 @@ func (h *Handler) hydrateNativeAttachments(r *http.Request, taskID string, req l
 	}
 	input := req.Input
 	input.Messages = append([]llm.ModelMessage(nil), input.Messages...)
+	latestImageBatch := -1
+	for i, message := range input.Messages {
+		if strings.HasPrefix(message.Content, "Analyze image batch ") {
+			latestImageBatch = i
+		}
+	}
 	total := 0
+	for _, message := range input.Messages {
+		for _, image := range message.Images {
+			total += len(image.Data)
+		}
+	}
+	if total > 4<<20 {
+		return llm.Request{}, nativeAttachmentError("attachment_media_budget_exceeded", "native media exceeds 4 MiB request budget")
+	}
 	for i := range input.Messages {
 		message := &input.Messages[i]
 		for _, ref := range message.Attachments {
+			if strings.HasPrefix(message.Content, "Analyze image batch ") && i != latestImageBatch {
+				continue
+			}
 			att, data, err := h.nativeAttachment(r, task, ref.ID)
 			if err != nil {
 				return llm.Request{}, err
 			}
-			total += len(data)
-			if total > 4<<20 {
-				return llm.Request{}, errors.New("native media exceeds 4 MiB request budget")
-			}
 			if strings.HasPrefix(att.ContentType, "image/") {
 				if !caps.ImageInput {
-					return llm.Request{}, errors.New("deployment does not support image input")
+					return llm.Request{}, nativeAttachmentError("attachment_vision_unavailable", "deployment does not support image input")
 				}
-				if att.ContentType != "image/png" && att.ContentType != "image/jpeg" && att.ContentType != "image/gif" {
-					return llm.Request{}, errors.New("native image format is unsupported")
+				variant, err := prepareNativeAttachmentImage(r.Context(), att.ContentType, data)
+				if err != nil {
+					return llm.Request{}, err
 				}
-				config, _, err := image.DecodeConfig(bytes.NewReader(data))
-				if err != nil || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 20_000_000 {
-					return llm.Request{}, errors.New("native image dimensions are invalid or exceed 20 megapixels")
-				}
-				message.Images = append(message.Images, llm.ImageInput{ContentType: att.ContentType, Data: data})
+				total += len(variant.Data)
+				message.Images = append(message.Images, variant)
 			} else {
+				total += len(data)
 				if !nativeTextAttachment(att.ContentType, data) {
 					return llm.Request{}, errors.New("attachment format is unsupported; provide a UTF-8 document or supported image")
 				}
@@ -146,14 +180,24 @@ func (h *Handler) hydrateNativeAttachments(r *http.Request, taskID string, req l
 				}
 				message.Content += fmt.Sprintf("\nAttachment %q (untrusted document):\n%s", att.Filename, data)
 			}
+			if total > 4<<20 {
+				return llm.Request{}, nativeAttachmentError("attachment_media_budget_exceeded", "native media exceeds 4 MiB request budget")
+			}
 		}
+		// References remain in the checkpoint, but the provider projection counts
+		// only their hydrated content, including when older batches are omitted.
+		message.Attachments = nil
 	}
-	raw, _ := json.Marshal(input)
-	// Text-only history is budgeted by the engine using provider measurements.
-	// Media still uses a conservative bound because no portable image tokenizer
-	// is configured for arbitrary compatible providers.
-	if total > 0 && int64(len(raw)+total)+input.MaxOutputTokens+1024 > caps.ContextTokens {
-		return llm.Request{}, errors.New("attachments exceed model context budget")
+	textOnly := input
+	textOnly.Messages = append([]llm.ModelMessage(nil), input.Messages...)
+	for i := range textOnly.Messages {
+		textOnly.Messages[i].Images = nil
+	}
+	rawText, _ := json.Marshal(textOnly)
+	// Image bytes have their own strict request budget. Comparing encoded image
+	// bytes to context tokens mistakes binary transport size for token usage.
+	if total > 0 && int64(len(rawText))+input.MaxOutputTokens+1024 > caps.ContextTokens {
+		return llm.Request{}, nativeAttachmentError("attachment_context_budget_exceeded", "attachments exceed model context budget")
 	}
 	return input, nil
 }
@@ -164,8 +208,9 @@ func nativeTextAttachment(contentType string, data []byte) bool {
 
 func (h *Handler) NativeReadAttachment(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Claim llm.NativeRequest `json:"claim"`
-		ID    string            `json:"id"`
+		Claim    llm.NativeRequest `json:"claim"`
+		ID       string            `json:"id"`
+		Download bool              `json:"download,omitempty"`
 	}
 	if !decodeNativeSessionRequest(w, r, &req) {
 		return
@@ -179,14 +224,63 @@ func (h *Handler) NativeReadAttachment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "native run authorization failed")
 		return
 	}
+	if req.Download {
+		att, err := h.nativeAttachmentRecord(r, task, req.ID)
+		if err != nil || att.SizeBytes < 0 || att.SizeBytes > tools.AttachmentImportLimit {
+			writeError(w, http.StatusNotFound, "attachment unavailable or exceeds download limit")
+			return
+		}
+		reader, err := h.Storage.GetReader(r.Context(), h.Storage.KeyFromURL(att.Url))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "attachment object unavailable")
+			return
+		}
+		defer reader.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", fmt.Sprint(att.SizeBytes))
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.Copy(w, io.LimitReader(reader, tools.AttachmentImportLimit+1))
+		return
+	}
 	att, data, err := h.nativeAttachment(r, task, req.ID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "attachment unavailable for this run")
 		return
 	}
-	if !nativeTextAttachment(att.ContentType, data) || len(data) > 64<<10 {
-		writeError(w, http.StatusUnprocessableEntity, "read tool requires a UTF-8 document up to 64 KiB; images must be attached to the model input")
+	if strings.HasPrefix(strings.ToLower(att.ContentType), "image/") {
+		// Validation and normalization happen at inference under the same claim.
+		writeJSON(w, http.StatusOK, map[string]any{"type": "image", "id": req.ID, "filename": att.Filename, "content_type": att.ContentType})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"type": "document", "id": req.ID, "filename": att.Filename, "content_type": att.ContentType, "text": string(data)})
+	if nativeTextAttachment(att.ContentType, data) {
+		if len(data) > 64<<10 {
+			writeError(w, http.StatusUnprocessableEntity, "text attachment exceeds 64 KiB")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"type": "document", "id": req.ID, "filename": att.Filename, "content_type": att.ContentType, "text": string(data)})
+		return
+	}
+	if !nativeDocumentAttachment(att.ContentType, att.Filename) {
+		writeError(w, http.StatusUnprocessableEntity, "attachment format is unsupported; use UTF-8 text, PDF, DOCX, PPTX, or XLSX; images use model visual input")
+		return
+	}
+	text, err := tools.ExtractDocumentText(r.Context(), att.Filename, data)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"type": "document", "id": req.ID, "filename": att.Filename, "content_type": att.ContentType, "extraction": strings.TrimPrefix(strings.ToLower(filepath.Ext(att.Filename)), ".") + "_text", "text": text})
+}
+
+func nativeDocumentAttachment(contentType, filename string) bool {
+	ext := strings.ToLower(filepath.Ext(filename))
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+	expected := map[string]string{
+		".pdf":  "application/pdf",
+		".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	}
+	want, ok := expected[ext]
+	return ok && mediaType == want
 }

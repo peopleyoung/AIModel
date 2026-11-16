@@ -48,7 +48,8 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 	if err := session.Checkpoint.Validate(caps.MaxToolArgumentBytes); err != nil {
 		return db.NativeSession{}, err
 	}
-	request, cut, err := session.Checkpoint.SummaryInput(caps)
+	policy := h.NativeCompactionPolicy.Resolved()
+	request, cut, err := session.Checkpoint.SummaryInputWithBudget(caps, policy.MaxOutputTokens)
 	if err != nil {
 		return db.NativeSession{}, &nativeCompactionError{http.StatusUnprocessableEntity, "native_summary_input_too_large"}
 	}
@@ -58,17 +59,23 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 	claim := llm.NativeRequest{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt.Time.Format(time.RFC3339Nano), SessionID: session.ID, SessionVersion: session.Version, LeaseToken: session.LeaseToken, Input: llm.Request{Messages: session.Checkpoint.ModelMessages()}}
 	defer h.watchNativeInference(ctx, cancel, r, uuidToString(task.ID), claim)()
 	response, err := client.Complete(ctx, request, nil)
-	// A summary has no tools and does not commit until CAS below. Retry one
-	// empty completion without replaying the run or any completed side effects.
-	if errors.Is(err, llm.ErrEmptyResponse) && ctx.Err() == nil {
+	// A summary has no tools and does not commit until CAS below. One shared
+	// recovery allowance covers empty output or an explicitly exhausted cap;
+	// transport/authentication failures never enter this recovery path.
+	retry := errors.Is(err, llm.ErrEmptyResponse)
+	if err != nil && llm.FailureCode(err) == "model_output_limit_exceeded" {
+		request, retry = policy.RetryBudget(request, caps)
+	}
+	if retry && ctx.Err() == nil {
 		if _, claimErr := h.loadNativeInferenceRun(r.WithContext(ctx), uuidToString(task.ID), claim); claimErr != nil {
 			return db.NativeSession{}, claimErr
 		}
-		slog.Warn("retrying empty native model summary", "task_id", uuidToString(task.ID), "attempt", 2)
+		slog.Warn("retrying native model summary", "task_id", uuidToString(task.ID), "attempt", 2, "failure_code", llm.FailureCode(err), "max_output_tokens", request.MaxOutputTokens)
 		response, err = client.Complete(ctx, request, nil)
 	}
 	if err != nil {
-		slog.Warn("native model summary failed", "task_id", uuidToString(task.ID), "failure_code", llm.FailureCode(err))
+		reason, limit, usage := llm.FailureDetails(err)
+		slog.Warn("native model summary failed", "task_id", uuidToString(task.ID), "failure_code", llm.FailureCode(err), "termination", reason, "max_output_tokens", limit, "usage", usage)
 		return db.NativeSession{}, &nativeCompactionError{http.StatusBadGateway, llm.FailureCode(err)}
 	}
 	if response == nil || strings.TrimSpace(response.Message.Content) == "" || len(response.Message.ToolCalls) > 0 {
@@ -80,8 +87,8 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 		return db.NativeSession{}, err
 	}
 	next := session.Checkpoint.WithSummary(cut, response.Message.Content)
-	if err := next.Validate(caps.MaxToolArgumentBytes); err != nil {
-		return db.NativeSession{}, err
+	if err := session.Checkpoint.ValidateSummaryReplacement(next, caps.MaxToolArgumentBytes); err != nil {
+		return db.NativeSession{}, &nativeCompactionError{http.StatusBadGateway, "native_summary_invalid"}
 	}
 	raw, err := json.Marshal(next)
 	if err != nil {

@@ -17,11 +17,20 @@ func (s *Service) environment(w http.ResponseWriter, r *http.Request, namespace 
 		if mode == "" {
 			mode = "unconfined"
 		}
-		respond(w, 200, map[string]any{"work_dir": s.config.WorkDir, "platform": runtime.GOOS, "write_files": s.config.Limits.WriteFiles, "sandbox": mode, "network": s.config.Limits.Sandbox.Network || mode == "unconfined"})
+		respond(w, 200, map[string]any{"work_dir": s.config.WorkDir, "platform": runtime.GOOS, "write_files": s.config.Limits.WriteFiles, "sandbox": mode, "network": s.config.Limits.Sandbox.Network || mode == "unconfined", "pdf_text_extraction": tools.PDFTextExtractionAvailable()})
 		return
 	}
 	if r.Method != "POST" {
 		respond(w, 405, map[string]string{"error": "POST required"})
+		return
+	}
+	if r.URL.Path == "/v1/environment/import" {
+		result, err := s.host.ImportAttachment(r.Context(), r.URL.Query().Get("path"), http.MaxBytesReader(w, r.Body, tools.AttachmentImportLimit+1))
+		if err != nil {
+			respond(w, 400, map[string]string{"error": "attachment import refused; verify path, size, write permission and existing content"})
+			return
+		}
+		respond(w, 200, result)
 		return
 	}
 	decode := func(v any) bool {
@@ -43,6 +52,22 @@ func (s *Service) environment(w http.ResponseWriter, r *http.Request, namespace 
 			return
 		}
 		respond(w, 200, map[string]any{"data": data})
+		return
+	}
+	if r.URL.Path == "/v1/environment/image" {
+		var a struct {
+			Path string `json:"path"`
+		}
+		if !decode(&a) {
+			respond(w, 400, map[string]string{"error": "invalid image path"})
+			return
+		}
+		image, digest, err := s.host.ReadImage(r.Context(), a.Path)
+		if err != nil {
+			respond(w, 400, map[string]string{"error": "image unavailable or outside limits"})
+			return
+		}
+		respond(w, 200, map[string]any{"image": image, "sha256": digest})
 		return
 	}
 	if r.URL.Path != "/v1/environment/tools" {

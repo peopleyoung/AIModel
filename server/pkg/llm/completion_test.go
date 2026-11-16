@@ -50,6 +50,35 @@ func TestNativeImageInputUsesHydratedBytesAndDeploymentCapability(t *testing.T) 
 	}
 }
 
+func TestWorkspaceImageInputIsSerializedForChatCompletions(t *testing.T) {
+	srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {
+		content := body["messages"].([]any)[0].(map[string]any)["content"].([]any)
+		if got := content[1].(map[string]any)["image_url"].(map[string]any)["url"]; got != "data:image/jpeg;base64,aW1hZ2U=" {
+			t.Errorf("workspace image missing from vision request: %v", content)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		writeChunk(w, map[string]any{"content": "seen"}, "stop")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	caps := fixtureCapabilities()
+	caps.ImageInput = true
+	client := New(Config{BaseURL: srv.URL, DefaultModel: "fixture-model", Capabilities: caps})
+	req := Request{Messages: []ModelMessage{{Role: "user", Content: "inspect", Images: []ImageInput{{ContentType: "image/jpeg", Data: []byte("image")}}}}, MaxOutputTokens: 100}
+	if _, err := client.Complete(context.Background(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCompleteRejectsUnhydratedWorkspaceImageReferences(t *testing.T) {
+	caps := fixtureCapabilities()
+	caps.ImageInput = true
+	client := New(Config{BaseURL: "http://127.0.0.1", DefaultModel: "fixture-model", Capabilities: caps})
+	req := Request{Messages: []ModelMessage{{Role: "user", ImageRefs: []ImageRef{{Path: "frame.png", SHA256: strings.Repeat("a", 64)}}}}, MaxOutputTokens: 100}
+	if _, err := client.Complete(context.Background(), req, nil); err == nil || !strings.Contains(err.Error(), "must be hydrated") {
+		t.Fatalf("unhydrated image ref error=%v", err)
+	}
+}
+
 func TestCompleteToolRoundTrip(t *testing.T) {
 	requests := 0
 	srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {

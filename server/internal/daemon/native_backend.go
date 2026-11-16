@@ -60,11 +60,15 @@ type NativeBackendOptions struct {
 	TrustedLocalMCP   map[string]bool
 	HTTPOrigins       []string
 	ServiceEnv        map[string]string
+	Sandbox           tools.SandboxPolicy
 }
 
 // NewNativeBackend constructs the complete native execution boundary. The
 // control client's owner credential is never copied into the execution client.
 func NewNativeBackend(ctx context.Context, control *Client, task Task, opts NativeBackendOptions) (agent.Backend, func(), error) {
+	if task.CapabilityProtocolVersion != "" && task.CapabilityProtocolVersion != nativeCapabilityVersion {
+		return nil, nil, fmt.Errorf("unsupported native capability protocol %q; update the daemon", task.CapabilityProtocolVersion)
+	}
 	if task.NativeInputTaskID == "" {
 		return nil, nil, errors.New("native run is missing its durable input identity; update the API server")
 	}
@@ -96,18 +100,23 @@ func NewNativeBackend(ctx context.Context, control *Client, task Task, opts Nati
 	if err != nil {
 		return nil, nil, err
 	}
+	if task.IssueID != "" {
+		// Issue attachments are read on demand. A coordinator or a woken member
+		// must not be forced through every image before it can finish its turn.
+		attachments = nil
+	}
 	var host tools.Environment
 	if runtimeConfig.Environment == "multica_jobs" {
 		host, err = tools.NewRemoteEnvironment(ctx, external, opts.Permissions)
 	} else {
-		host, err = tools.New(opts.WorkDir, opts.Permissions, opts.Env, nativeJobDirectory(opts.JournalDir))
+		host, err = tools.NewWithSandbox(opts.WorkDir, opts.Permissions, opts.Env, nativeJobDirectory(opts.JournalDir), opts.Sandbox)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 	store := newNativeStore(client, task)
 	store.journalDir = opts.JournalDir
-	toolHost := &nativeToolHost{Environment: host, control: control, task: task, external: external, runtimeConfig: runtimeConfig, permissions: opts.Permissions}
+	toolHost := &nativeToolHost{Environment: host, control: control, task: task, external: external, runtimeConfig: runtimeConfig, permissions: opts.Permissions, modelCapabilities: config.Capabilities}
 	if task.Agent != nil {
 		toolHost.skills = execenv.NativeSkills(convertSkillsForEnv(task.Agent.Skills))
 	}
@@ -116,18 +125,39 @@ func NewNativeBackend(ctx context.Context, control *Client, task Task, opts Nati
 		_ = host.Close()
 		return nil, nil, fmt.Errorf("load root repository rules: %w", err)
 	}
-	mcpHost, err := mcpclient.Open(ctx, opts.MCPConfig, mcpclient.Options{WorkDir: opts.WorkDir, Env: opts.Env, AllowStdio: opts.Permissions.Shell && runtimeConfig.Environment != "multica_jobs", MaxTools: max(1, config.Capabilities.MaxTools-len(toolHost.Definitions())), TrustedLocalEndpoints: opts.TrustedLocalMCP})
+	mcpHost, err := mcpclient.Open(ctx, opts.MCPConfig, mcpclient.Options{WorkDir: opts.WorkDir, Env: opts.Env, AllowStdio: opts.Permissions.Shell && runtimeConfig.Environment != "multica_jobs", MaxTools: 128, TrustedLocalEndpoints: opts.TrustedLocalMCP})
 	if err != nil {
 		_ = host.Close()
 		return nil, nil, err
 	}
 	toolHost.mcp = mcpHost
-	if len(toolHost.Definitions()) > config.Capabilities.MaxTools {
+	if err := toolHost.configureToolBudget(config.Capabilities.MaxTools); err != nil {
 		mcpHost.Close()
 		_ = host.Close()
-		return nil, nil, errors.New("native tool inventory exceeds deployment capability")
+		return nil, nil, err
 	}
-	instructions := nativeBusinessInstructions + nativePermissionInstructions(opts.Permissions)
+	definitions := toolHost.Definitions()
+	if err := validateNativeToolInventory(config.Capabilities, definitions); err != nil {
+		mcpHost.Close()
+		_ = host.Close()
+		return nil, nil, err
+	}
+	serviceHealth := external.CheckHealth(ctx)
+	pdfTextAvailable := tools.PDFTextExtractionAvailable()
+	if remote, ok := host.(*tools.RemoteEnvironment); ok {
+		pdfTextAvailable = remote.PDFTextAvailable()
+	}
+	capabilities := appendNativeServiceCapabilities(nativeCapabilities(config.Capabilities, definitions, runtimeConfig.Environment, pdfTextAvailable, task), runtimeConfig, runtimeConfig.Environment, serviceHealth)
+	if err := checkNativeCapabilityRequirements(nativeRequiredCapabilities(task), capabilities); err != nil {
+		mcpHost.Close()
+		_ = host.Close()
+		return nil, nil, err
+	}
+	toolHost.capabilities = capabilities
+	instructions := nativeBusinessInstructions + nativePermissionInstructions(opts.Permissions) + "\n" + formatNativeCapabilities(capabilities)
+	if toolHost.toolSelectionNote != "" {
+		instructions += "\n" + toolHost.toolSelectionNote + "\n"
+	}
 	if remote, ok := host.(*tools.RemoteEnvironment); ok {
 		instructions = strings.ReplaceAll(instructions, "Jobs stop when this task ends or is cancelled.", "Remote jobs belong to the independent service and outlive this run.")
 		instructions = strings.ReplaceAll(instructions, "Actual local runtime capabilities:", "Actual remote runtime capabilities:")
@@ -143,7 +173,7 @@ func NewNativeBackend(ctx context.Context, control *Client, task Task, opts Nati
 	if rules != "[]" {
 		inputContext = "Repository rules (workdir scope, subordinate to runtime permissions and this human task):\n" + rules + "\n\n"
 	}
-	backend := engine.New(nativeModel{client: client, task: task}, store, toolHost, engine.Config{Model: config.Model, TaskID: task.NativeInputTaskID, Capabilities: config.Capabilities, MaxSteps: 128, SystemInstructions: instructions, InputContext: inputContext, InputAttachments: attachments})
+	backend := engine.New(nativeModel{client: client, task: task}, store, toolHost, engine.Config{Model: config.Model, ContextKey: config.ContextKey, TaskID: task.NativeInputTaskID, Capabilities: config.Capabilities, MaxSteps: 128, SystemInstructions: instructions, InputContext: inputContext, InputAttachments: attachments})
 	return backend, func() { mcpHost.Close(); _ = host.Close() }, nil
 }
 
@@ -169,6 +199,7 @@ func (d *Daemon) nativeBackend(ctx context.Context, task Task, workDir string, a
 		TrustedLocalMCP:   trustedLocalMCP,
 		HTTPOrigins:       d.cfg.NativeHTTPOrigins,
 		ServiceEnv:        agentEnv,
+		Sandbox:           d.cfg.NativeSandbox,
 	})
 }
 

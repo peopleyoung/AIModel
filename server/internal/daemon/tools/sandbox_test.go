@@ -10,6 +10,10 @@ import (
 
 func TestSandboxRefusesMissingEnforcementAndConflictingWrites(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	if host, err := NewWithSandbox(t.TempDir(), Permissions{Shell: true}, nil, "", SandboxPolicy{Mode: "workspace_write"}); err == nil {
+		host.Close()
+		t.Fatal("local native host silently fell back to unconfined execution")
+	}
 	limits := ServiceLimits{MaxActive: 1, MaxRecords: 4, LogBytes: 1 << 20, Sandbox: SandboxPolicy{Mode: "workspace_write"}}
 	if host, err := NewServiceHost(t.TempDir(), nil, t.TempDir(), limits); err == nil {
 		host.Close()
@@ -21,6 +25,28 @@ func TestSandboxRefusesMissingEnforcementAndConflictingWrites(t *testing.T) {
 		host.Close()
 		t.Fatal("read-only sandbox granted file writes")
 	}
+}
+
+func TestSandboxInfoAndToolDescriptionReflectHostPolicy(t *testing.T) {
+	host, err := New(t.TempDir(), Permissions{Shell: true}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	host.jobs.policy = SandboxPolicy{Mode: "workspace_write", Network: true}
+	mode, network := host.SandboxInfo()
+	if mode != "workspace_write" || !network {
+		t.Fatalf("sandbox info=(%q, %t)", mode, network)
+	}
+	for _, definition := range host.Definitions() {
+		if definition.Name == "shell" {
+			if !strings.Contains(definition.Description, "workspace_write Linux sandbox") || !strings.Contains(definition.Description, "network access is enabled") {
+				t.Fatalf("shell description does not reflect policy: %s", definition.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("shell tool not advertised")
 }
 
 func TestSandboxFunctionalConfinement(t *testing.T) {

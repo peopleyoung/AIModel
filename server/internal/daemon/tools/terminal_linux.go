@@ -14,6 +14,8 @@ import (
 	"syscall"
 )
 
+func terminalSupported() bool { return true }
+
 func startTerminal(cmd *exec.Cmd, rows, cols uint16) (*os.File, error) {
 	return pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols})
 }

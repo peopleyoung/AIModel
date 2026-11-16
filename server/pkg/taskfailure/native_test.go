@@ -24,6 +24,7 @@ func TestNativeModelFailuresKeepActionableCategories(t *testing.T) {
 		{"native model upstream returned an error", ReasonAgentProviderServerError},
 		{`native context compaction failed: {"code":"model_request_rejected"}`, ReasonAgentMissingConfig},
 		{`native context compaction failed: {"code":"model_rate_limited"}`, ReasonAgentProviderCapacityOrRateLimit},
+		{`native context compaction failed: {"code":"native_summary_input_too_large"}`, ReasonAgentContextOverflow},
 	} {
 		if got := Classify(tc.text); got != tc.reason {
 			t.Errorf("%q: got %s want %s", tc.text, got, tc.reason)

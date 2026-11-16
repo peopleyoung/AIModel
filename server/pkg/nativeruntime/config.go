@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -23,6 +24,7 @@ type Service struct {
 	BaseURL    string `json:"base_url"`
 	TokenEnv   string `json:"token_env,omitempty"`
 	AuthScheme string `json:"auth_scheme,omitempty"`
+	HealthPath string `json:"health_path,omitempty"`
 	AllowWrite bool   `json:"allow_write"`
 }
 
@@ -81,6 +83,12 @@ func Parse(raw []byte) (Config, error) {
 		}
 		if s.AuthScheme != "" && s.AuthScheme != "Bearer" && s.AuthScheme != "Token" {
 			return Config{}, errors.New("external service authentication must be Bearer or Token")
+		}
+		if s.HealthPath != "" {
+			health, healthErr := url.Parse(s.HealthPath)
+			if healthErr != nil || health.IsAbs() || health.Host != "" || health.User != nil || health.RawQuery != "" || health.Fragment != "" || health.RawPath != "" || strings.HasPrefix(s.HealthPath, "/") || strings.ContainsAny(s.HealthPath, "\\\r\n") || health.Path == "" || path.Clean(health.Path) != health.Path || strings.HasPrefix(health.Path, "../") {
+				return Config{}, errors.New("external service health_path must be a relative path beneath its base URL")
+			}
 		}
 		seen[s.Name] = true
 	}

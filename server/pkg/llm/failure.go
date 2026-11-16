@@ -17,8 +17,19 @@ func FailureCode(err error) string {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "model_step_cancelled"
 	case errors.Is(err, ErrQuotaExceeded):
+		var quota *QuotaError
+		if errors.As(err, &quota) && quota.Reason == "request_exceeds_minute_budget" {
+			return "model_request_exceeds_quota"
+		}
 		return "model_quota_exceeded"
 	case errors.Is(err, ErrIncompleteResponse):
+		reason, _, _ := FailureDetails(err)
+		if reason == "length" || reason == "max_output_tokens" {
+			return "model_output_limit_exceeded"
+		}
+		if reason == "stream_interrupted" {
+			return "model_stream_interrupted"
+		}
 		return "model_response_incomplete"
 	case errors.Is(err, ErrUpstreamResponse):
 		return "model_upstream_error"

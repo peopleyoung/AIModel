@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -53,8 +54,8 @@ type ModelMessage struct {
 	ToolCalls   []ToolCall      `json:"tool_calls,omitempty"`
 	ToolCallID  string          `json:"tool_call_id,omitempty"`
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
-	// Images are hydrated from authorized attachment objects by the API only.
-	Images []ImageInput `json:"-"`
+	ImageRefs   []ImageRef      `json:"image_refs,omitempty"`
+	Images      []ImageInput    `json:"images,omitempty"`
 	// Reasoning carries only bounded stateless Responses replay data. Source
 	// binds it to the configured endpoint, model and credential, never a task.
 	Reasoning *ReasoningState `json:"reasoning,omitempty"`
@@ -79,8 +80,13 @@ type AttachmentRef struct {
 	ID string `json:"id"`
 }
 type ImageInput struct {
-	ContentType string
-	Data        []byte
+	ContentType string `json:"content_type"`
+	Data        []byte `json:"data"`
+}
+
+type ImageRef struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
 }
 
 type Tool struct {
@@ -123,6 +129,8 @@ func ValidateHistory(messages []ModelMessage, maxArgumentBytes int, allowPending
 	}
 	seen := make(map[string]bool)
 	pending := make(map[string]bool)
+	totalImageBytes := 0
+	totalWorkspaceImages := 0
 	for i, m := range messages {
 		if m.Reasoning != nil {
 			if err := validateReasoning(m); err != nil {
@@ -134,6 +142,38 @@ func ValidateHistory(messages []ModelMessage, maxArgumentBytes int, allowPending
 		}
 		if len(m.Attachments) > 4 {
 			return errors.New("llm: at most four attachments per message")
+		}
+		if len(m.ImageRefs) > 4 || len(m.Images) > 4 {
+			return errors.New("llm: at most four workspace images per message")
+		}
+		totalWorkspaceImages += len(m.ImageRefs) + len(m.Images)
+		if totalWorkspaceImages > 4 {
+			return errors.New("llm: at most four workspace images per request")
+		}
+		if (len(m.ImageRefs) > 0 || len(m.Images) > 0) && m.Role != "user" {
+			return errors.New("llm: image input requires a user message")
+		}
+		if len(m.ImageRefs)+len(m.Images)+len(m.Attachments) > 4 {
+			return errors.New("llm: at most four combined media inputs per message")
+		}
+		for _, image := range m.Images {
+			if (image.ContentType != "image/png" && image.ContentType != "image/jpeg" && image.ContentType != "image/gif") || len(image.Data) == 0 || len(image.Data) > 4<<20 {
+				return errors.New("llm: invalid or oversized image input")
+			}
+			totalImageBytes += len(image.Data)
+		}
+		if totalImageBytes > 4<<20 {
+			return errors.New("llm: image inputs exceed the 4 MiB aggregate limit")
+		}
+		for _, ref := range m.ImageRefs {
+			if ref.Path == "" || len(ref.Path) > 4096 || path.IsAbs(ref.Path) || strings.Contains(ref.Path, "\\") || path.Clean(ref.Path) != ref.Path || ref.Path == ".." || strings.HasPrefix(ref.Path, "../") || len(ref.SHA256) != 64 {
+				return errors.New("llm: invalid workspace image reference")
+			}
+			for _, char := range ref.SHA256 {
+				if !strings.ContainsRune("0123456789abcdef", char) {
+					return errors.New("llm: invalid workspace image digest")
+				}
+			}
 		}
 		if len(pending) != 0 && m.Role != "tool" {
 			return fmt.Errorf("llm: message %d interrupts pending tool results", i)

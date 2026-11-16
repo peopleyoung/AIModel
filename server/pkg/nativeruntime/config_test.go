@@ -10,10 +10,17 @@ func TestPublicLimitsNeverPublishCredentialsOrQueryStrings(t *testing.T) {
 }
 
 func TestConfigRejectsCredentialsAndUnsupportedOptions(t *testing.T) {
-	for _, raw := range []string{`{"command":"sh"}`, `[]`, `false`, `{"services":[{"name":"cvat","base_url":"http://user:secret@example.test"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test/?token=secret"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token":"secret"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token_env":"MULTICA_TOKEN"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token_env":"CVAT_TOKEN","auth_scheme":"secret"}]}`} {
+	for _, raw := range []string{`{"command":"sh"}`, `[]`, `false`, `{"services":[{"name":"cvat","base_url":"http://user:secret@example.test"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test/?token=secret"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token":"secret"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token_env":"MULTICA_TOKEN"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","token_env":"CVAT_TOKEN","auth_scheme":"secret"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","health_path":"https://attacker.example/health"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","health_path":"../admin"}]}`, `{"services":[{"name":"cvat","base_url":"http://example.test","health_path":"health?token=x"}]}`} {
 		if _, err := Parse([]byte(raw)); err == nil {
 			t.Fatalf("invalid configuration accepted: %s", raw)
 		}
+	}
+}
+
+func TestConfigAcceptsRelativeHealthPath(t *testing.T) {
+	cfg, err := Parse([]byte(`{"services":[{"name":"cvat","base_url":"https://cvat.example/api","token_env":"CVAT_TOKEN","health_path":"health"}]}`))
+	if err != nil || cfg.Services[0].HealthPath != "health" {
+		t.Fatalf("health path config=%+v error=%v", cfg, err)
 	}
 }
 

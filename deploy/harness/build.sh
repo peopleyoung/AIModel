@@ -42,6 +42,11 @@ for binary in server multica migrate native-migration native-reconcile native-jo
     -o "$build_dir/backend/bin/$binary" "./cmd/$binary"
 done
 
+if ! grep -aFq 'multica_auth_harness_23000' "$build_dir/backend/bin/server"; then
+  echo 'The specialized backend binary is missing the 23000 cookie namespace.' >&2
+  exit 1
+fi
+
 mkdir -p "$build_dir/backend/migrations"
 cp -a "$repository_dir/server/migrations/." "$build_dir/backend/migrations/"
 cp "$repository_dir/LICENSE" "$repository_dir/NOTICE" "$repository_dir/docker/entrypoint.sh" "$build_dir/backend/"

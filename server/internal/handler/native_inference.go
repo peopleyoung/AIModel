@@ -69,7 +69,7 @@ func (h *Handler) NativeModelConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	caps, err := client.NativeCapabilities()
-	writeJSON(w, 200, llm.Deployment{Configured: err == nil, Model: client.DefaultModel(), Capabilities: caps})
+	writeJSON(w, 200, llm.Deployment{Configured: err == nil, Model: client.DefaultModel(), Capabilities: caps, ContextKey: client.ContextKey()})
 }
 
 // authorizeNativeInference deliberately avoids membership/runtime/auth caches:
@@ -154,7 +154,7 @@ func (h *Handler) NativeInference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	var req llm.NativeRequest
@@ -205,7 +205,9 @@ func (h *Handler) NativeInference(w http.ResponseWriter, r *http.Request) {
 	}
 	input, err := h.hydrateNativeAttachments(r.WithContext(ctx), taskID, req)
 	if err != nil {
-		_ = send(llm.Frame{Error: "attachment_input_unavailable"})
+		code := nativeAttachmentFailureCode(err)
+		slog.Warn("native attachment input failed", "task_id", taskID, "failure_code", code)
+		_ = send(llm.Frame{Error: code})
 		return
 	}
 	response, err := client.Complete(ctx, input, func(event llm.Event) error { return send(llm.Frame{Event: &event}) })
@@ -213,7 +215,8 @@ func (h *Handler) NativeInference(w http.ResponseWriter, r *http.Request) {
 		// Upstream errors may contain private prompts or gateway diagnostics.
 		// Only stable, credential-free codes cross the daemon protocol.
 		code := llm.FailureCode(err)
-		slog.Warn("native model step failed", "task_id", taskID, "failure_code", code)
+		reason, limit, usage := llm.FailureDetails(err)
+		slog.Warn("native model step failed", "task_id", taskID, "failure_code", code, "termination", reason, "max_output_tokens", limit, "usage", usage)
 		_ = send(llm.Frame{Error: code})
 		return
 	}

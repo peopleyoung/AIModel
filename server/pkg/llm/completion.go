@@ -18,7 +18,7 @@ var ErrEmptyResponse = errors.New("llm: model response is empty")
 // Complete streams display text and returns one complete, validated model step.
 // A failed or cancelled step returns no Response, so partial tool calls cannot
 // accidentally become executable. It never retries an already-opened stream.
-func (c *Client) Complete(ctx context.Context, req Request, emit func(Event) error) (*Response, error) {
+func (c *Client) Complete(ctx context.Context, req Request, emit func(Event) error) (response *Response, err error) {
 	if !c.Enabled() {
 		return nil, ErrNotConfigured
 	}
@@ -28,6 +28,12 @@ func (c *Client) Complete(ctx context.Context, req Request, emit func(Event) err
 	if err := req.Validate(c.capabilities); err != nil {
 		return nil, err
 	}
+	for _, message := range req.Messages {
+		if len(message.ImageRefs) > 0 {
+			return nil, errors.New("llm: workspace image references must be hydrated before provider serialization")
+		}
+	}
+	ctx = context.WithValue(ctx, admissionEventKey{}, emit)
 	if c.capabilities.API == "responses" {
 		return c.completeResponses(ctx, req, emit)
 	}
@@ -85,20 +91,24 @@ func (c *Client) Complete(ctx context.Context, req Request, emit func(Event) err
 		names[tool.Name] = true
 	}
 
+	finish := "stream_interrupted"
+	var usage *Usage
+	defer func() { err = stepFailure(err, finish, req.MaxOutputTokens, usage) }()
 	stream := c.sdk.Chat.Completions.NewStreaming(ctx, params)
 	defer stream.Close()
 	result := &Response{Message: ModelMessage{Role: "assistant"}}
 	var text strings.Builder
 	type partialCall struct{ id, name, arguments strings.Builder }
 	calls := make(map[int64]*partialCall)
-	finish := ""
+	finish = ""
 	for stream.Next() {
 		chunk := stream.Current()
-		if chunk.JSON.Usage.Valid() {
-			if chunk.Usage.PromptTokens < 0 || chunk.Usage.CompletionTokens < 0 || chunk.Usage.PromptTokensDetails.CachedTokens < 0 {
+		if chunk.JSON.Usage.Valid() && chunk.Usage.JSON.PromptTokens.Valid() && chunk.Usage.JSON.CompletionTokens.Valid() {
+			if chunk.Usage.PromptTokens < 0 || chunk.Usage.CompletionTokens < 0 || chunk.Usage.PromptTokensDetails.CachedTokens < 0 || chunk.Usage.PromptTokensDetails.CachedTokens > chunk.Usage.PromptTokens || chunk.Usage.PromptTokens > 1_000_000_000 || chunk.Usage.CompletionTokens > 1_000_000_000 {
 				return nil, errors.New("llm: invalid upstream usage")
 			}
 			result.Usage = &Usage{InputTokens: chunk.Usage.PromptTokens, OutputTokens: chunk.Usage.CompletionTokens, CachedTokens: chunk.Usage.PromptTokensDetails.CachedTokens}
+			usage = result.Usage
 		}
 		if len(chunk.Choices) == 0 {
 			continue // The optional trailing usage chunk has no choices.
@@ -141,12 +151,16 @@ func (c *Client) Complete(ctx context.Context, req Request, emit func(Event) err
 		finish = choice.FinishReason
 	}
 	if err := stream.Err(); err != nil {
+		finish = "stream_interrupted"
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if finish != "stop" && finish != "tool_calls" || (finish == "tool_calls") != (len(calls) > 0) {
+		if finish == "" {
+			finish = "stream_interrupted"
+		}
 		return nil, ErrIncompleteResponse
 	}
 	result.Message.Content = text.String()

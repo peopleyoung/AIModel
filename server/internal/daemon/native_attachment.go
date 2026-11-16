@@ -33,6 +33,12 @@ func nativeInputAttachments(task Task) ([]llm.AttachmentRef, error) {
 		for _, attachment := range task.ChatMessageAttachments {
 			add(attachment.ID)
 		}
+	} else if task.IssueID != "" {
+		for _, attachment := range task.IssueAttachments {
+			if strings.HasPrefix(strings.ToLower(attachment.ContentType), "image/") {
+				add(attachment.ID)
+			}
+		}
 	} else if task.IssueID == "" && task.QuickCreatePrompt != "" {
 		for _, id := range task.QuickCreateAttachmentIDs {
 			add(id)
@@ -59,8 +65,8 @@ func nativeInputAttachments(task Task) ([]llm.AttachmentRef, error) {
 			}
 		}
 	}
-	if len(refs) > 4 {
-		return nil, errors.New("native model input supports at most four selected attachments and captured images; reduce the input attachments")
+	if task.IssueID == "" && len(refs) > 4 {
+		return nil, errors.New("native model input supports at most four selected attachments; reduce the input attachments")
 	}
 	return refs, nil
 }
@@ -77,11 +83,44 @@ func (h *nativeToolHost) attachment(ctx context.Context, call llm.ToolCall) (str
 		return "", errors.New("attachment tools require a task credential")
 	}
 	var args map[string]json.RawMessage
-	if json.Unmarshal(call.Arguments, &args) != nil || len(args) != 1 {
+	expected := 1
+	if call.Name == "multica_download_attachment" {
+		expected = 2
+	}
+	if json.Unmarshal(call.Arguments, &args) != nil || len(args) != expected {
 		return "", errors.New("attachment tool requires one argument")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	if call.Name == "multica_download_attachment" {
+		var id, path string
+		if !h.permissions.WriteFiles || json.Unmarshal(args["attachment_id"], &id) != nil || !nativeResourceID(id) || json.Unmarshal(args["path"], &path) != nil || !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+			return "", errors.New("attachment download requires file write permission, attachment ID and relative destination")
+		}
+		body, _ := json.Marshal(map[string]any{"claim": llm.NativeRequest{Attempt: h.task.Attempt, DispatchedAt: h.task.DispatchedAt}, "id": id, "download": true})
+		req, err := http.NewRequestWithContext(ctx, "POST", h.control.baseURL+"/api/daemon/tasks/"+h.task.ID+"/native/attachment", bytes.NewReader(body))
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Authorization", "Bearer "+h.task.RemoteMCPDaemonToken)
+		req.Header.Set("Content-Type", "application/json")
+		h.control.setIdentityHeaders(req)
+		client := &http.Client{Transport: h.control.client.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		response, err := client.Do(req)
+		if err != nil {
+			return "", errors.New("attachment download unavailable")
+		}
+		defer response.Body.Close()
+		if response.StatusCode != 200 || response.ContentLength > tools.AttachmentImportLimit {
+			return "", errors.New("attachment download rejected; verify run access and file size")
+		}
+		result, err := h.Environment.ImportAttachment(ctx, path, response.Body)
+		if err != nil {
+			return "", err
+		}
+		raw, err := json.Marshal(result)
+		return string(raw), err
+	}
 	if call.Name == "multica_read_attachment" {
 		var id string
 		if json.Unmarshal(args["attachment_id"], &id) != nil || !nativeResourceID(id) {
@@ -94,6 +133,12 @@ func (h *nativeToolHost) attachment(ctx context.Context, call llm.ToolCall) (str
 		err := client.postJSON(ctx, "/api/daemon/tasks/"+h.task.ID+"/native/attachment", map[string]any{"claim": llm.NativeRequest{Attempt: h.task.Attempt, DispatchedAt: h.task.DispatchedAt}, "id": id}, &output)
 		if err != nil {
 			return "", errors.New("attachment is unavailable or not a supported text document for this run")
+		}
+		var selected struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(output, &selected) == nil && selected.Type == "image" && !h.modelCapabilities.ImageInput {
+			return "", errors.New("configured model does not accept image input; use multica_download_attachment for original data processing")
 		}
 		return string(output), nil
 	}

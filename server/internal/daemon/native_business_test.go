@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,5 +99,63 @@ func TestNativeCommentDefaultsToCurrentTriggerWithoutReusingOldThread(t *testing
 	}
 	if calls != 2 {
 		t.Fatal("stale parent reached API")
+	}
+}
+
+func TestNativeIssueAttachmentsArePageableWithoutLosingRevisionOrIDs(t *testing.T) {
+	attachments := make([]map[string]any, 85)
+	for i := range attachments {
+		attachments[i] = map[string]any{"id": fmt.Sprintf("attachment-%d", i), "filename": fmt.Sprintf("%d.jpg", i), "content_type": "image/jpeg", "size_bytes": 123, "storage_key": "private"}
+	}
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/api/issues/YANG-13" || r.Header.Get("Authorization") != "Bearer mat_run" {
+			t.Error("attachment paging changed authorization")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "issue", "revision": 7, "description": "current objective", "attachments": attachments})
+	}))
+	defer srv.Close()
+	host := &nativeToolHost{control: NewClient(srv.URL), task: Task{AuthToken: "mat_run", WorkspaceID: "workspace"}}
+	seen := map[string]bool{}
+	offset := 0
+	for {
+		raw, err := host.Execute(context.Background(), llm.ToolCall{Name: "multica_get_issue", Arguments: json.RawMessage(fmt.Sprintf(`{"issue_id":"YANG-13","attachment_offset":%d}`, offset))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page struct {
+			Revision    int    `json:"revision"`
+			Description string `json:"description"`
+			Count       int    `json:"attachment_count"`
+			Attachments []struct {
+				ID string `json:"id"`
+			} `json:"attachments"`
+			Next *int `json:"next_attachment_offset"`
+		}
+		if json.Unmarshal([]byte(raw), &page) != nil || page.Revision != 7 || page.Description != "current objective" || page.Count != 85 || len(page.Attachments) > 20 || strings.Contains(raw, "private") {
+			t.Fatalf("invalid bounded page: %s", raw)
+		}
+		for _, attachment := range page.Attachments {
+			if seen[attachment.ID] {
+				t.Fatal("duplicate attachment")
+			}
+			seen[attachment.ID] = true
+		}
+		if page.Next == nil {
+			break
+		}
+		offset = *page.Next
+	}
+	if len(seen) != 85 || requests != 5 {
+		t.Fatalf("unreachable attachments: %d via %d pages", len(seen), requests)
+	}
+	for _, args := range []string{`{"issue_id":"YANG-13","attachment_offset":-1}`, `{"issue_id":"YANG-13","attachment_limit":0}`, `{"issue_id":"YANG-13","attachment_limit":31}`} {
+		if _, err := host.Execute(context.Background(), llm.ToolCall{Name: "multica_get_issue", Arguments: json.RawMessage(args)}); err == nil {
+			t.Fatalf("invalid page accepted: %s", args)
+		}
+	}
+	if requests != 5 {
+		t.Fatal("invalid paging reached API")
 	}
 }

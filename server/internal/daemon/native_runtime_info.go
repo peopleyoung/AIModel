@@ -18,8 +18,33 @@ func (h *nativeToolHost) runtimeInfo(call llm.ToolCall) (string, error) {
 		services = append(services, map[string]any{"name": s.Name, "base_url": s.BaseURL, "allow_write": s.AllowWrite, "authentication_configured": s.TokenEnv != ""})
 	}
 	info := map[string]any{"file_paths": "relative to the working directory", "file_read_limit_bytes": 64 << 10, "file_pagination": "absolute byte offsets", "artifact_upload_limit_bytes": 1 << 20, "local_job_log_limit_bytes": 8 << 20, "local_job_log_search": true, "job_completion_notifications": "current execution; durable model history deduplicates delivery", "persistent_jobs": "available only when the named multica_jobs service is configured; independent service lifecycle", "tool_output_limit_bytes": 64 << 10, "write_files": h.permissions.WriteFiles, "shell": h.permissions.Shell, "shell_execution": "managed_jobs", "shell_wait_default_ms": tools.ShellWaitDefaultMS, "shell_wait_max_ms": tools.ShellWaitMaxMS, "shell_max_active_jobs": tools.ShellMaxActiveJobs, "shell_job_lifetime": "current task execution; interrupted records never restart commands", "services": services, "issue_id": h.task.IssueID, "reply_parent_id": h.task.TriggerCommentID, "coalesced_comment_ids": h.task.CoalescedCommentIDs}
+	capabilities := h.capabilities
+	if capabilities == nil {
+		environment := "local"
+		pdfTextAvailable := tools.PDFTextExtractionAvailable()
+		if _, ok := h.Environment.(*tools.RemoteEnvironment); ok {
+			environment = "multica_jobs"
+			pdfTextAvailable = h.Environment.(*tools.RemoteEnvironment).PDFTextAvailable()
+		}
+		capabilities = nativeCapabilities(h.modelCapabilities, h.Definitions(), environment, pdfTextAvailable, h.task)
+	}
+	info["capabilities"] = nativeCapabilityJSON(capabilities)
+	if h.toolSelectionNote != "" {
+		info["tool_selection"] = h.toolSelectionNote
+	}
 	info["execution_environment"] = "local"
-	info["interactive_terminal"] = "Linux PTY; per-run ownership; readiness unknown; ten-minute idle expiry"
+	if environment, ok := h.Environment.(interface{ SandboxInfo() (string, bool) }); ok {
+		mode, network := environment.SandboxInfo()
+		info["sandbox"] = mode
+		info["network"] = network
+	}
+	info["interactive_terminal"] = "unavailable: terminal tool is not exposed for this execution platform or permission set"
+	for _, definition := range h.Definitions() {
+		if definition.Name == "terminal" {
+			info["interactive_terminal"] = "Linux PTY; per-run ownership; readiness unknown; ten-minute idle expiry"
+			break
+		}
+	}
 	if remote, ok := h.Environment.(*tools.RemoteEnvironment); ok {
 		info["execution_environment"] = "multica_jobs"
 		info["remote_environment"] = remote.Info

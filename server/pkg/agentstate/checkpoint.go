@@ -39,19 +39,23 @@ type Checkpoint struct {
 	Messages      []llm.ModelMessage `json:"messages"`
 	Tools         []ToolRecord       `json:"tools,omitempty"`
 	Summary       *ContextSummary    `json:"summary,omitempty"`
+	ContextUsage  *ContextUsage      `json:"context_usage,omitempty"`
 	SupplementIDs []string           `json:"supplement_ids,omitempty"`
 }
 
 // MatchesMessages compares model inputs to authoritative history despite jsonb
 // whitespace/key normalization, without weakening integer identity.
 func (c Checkpoint) MatchesMessages(messages []llm.ModelMessage) bool {
-	return sameJSON(c.ModelMessages(), messages)
+	return sameJSON(c.ModelMessages(), messages) || sameJSON(c.modelMessages(), messages)
 }
 
 // Validate checks that every outstanding model call has exactly one durable
 // operation record. Tool result messages are added as a complete group after
 // all records finish, so model steps never observe half a tool group.
 func (c Checkpoint) Validate(maxArgumentBytes int) error {
+	if !c.ContextUsage.valid(len(c.Messages)) {
+		return errors.New("agentstate: invalid context usage measurement")
+	}
 	seenInputs := make(map[string]bool, len(c.SupplementIDs))
 	for _, id := range c.SupplementIDs {
 		if id == "" || len(id) > 200 || seenInputs[id] {
@@ -134,6 +138,9 @@ func ValidateTransition(before, after Checkpoint, maxArgumentBytes int) error {
 		}
 	}
 	if len(after.Messages) == len(before.Messages) {
+		if after.ContextUsage != nil && !sameJSON(before.ContextUsage, after.ContextUsage) {
+			return errors.New("agentstate: context usage requires a completed model step")
+		}
 		if before.InputTaskID != after.InputTaskID {
 			return errors.New("agentstate: input identity requires an appended user message")
 		}
@@ -156,6 +163,9 @@ func ValidateTransition(before, after Checkpoint, maxArgumentBytes int) error {
 		return nil
 	}
 	added := after.Messages[len(before.Messages):]
+	if after.ContextUsage != nil && !sameJSON(before.ContextUsage, after.ContextUsage) && added[0].Role != "assistant" {
+		return errors.New("agentstate: context usage requires a completed model step")
+	}
 	if before.InputTaskID != after.InputTaskID && (after.InputTaskID == "" || added[len(added)-1].Role != "user" || len(after.Tools) != 0) {
 		return errors.New("agentstate: new input must end in an ordinary user message")
 	}

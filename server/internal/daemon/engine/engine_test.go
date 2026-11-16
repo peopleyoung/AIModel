@@ -1,9 +1,15 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,6 +68,22 @@ func (f modelFunc) Complete(ctx context.Context, req llm.Request, lease agentsta
 type interruptedHost struct {
 	ToolHost
 	file string
+}
+
+type imageToolHost struct {
+	ToolHost
+	environment *tools.Host
+}
+
+func (h imageToolHost) ResolveImage(ctx context.Context, ref llm.ImageRef) (llm.ImageInput, error) {
+	image, digest, err := h.environment.ReadImage(ctx, ref.Path)
+	if err != nil {
+		return llm.ImageInput{}, err
+	}
+	if digest != ref.SHA256 {
+		return llm.ImageInput{}, errors.New("image digest mismatch")
+	}
+	return image, nil
 }
 
 type compactStore struct {
@@ -462,6 +484,207 @@ func TestEngineReadWriteAndResume(t *testing.T) {
 	}
 }
 
+func TestEnginePersistsImageReferenceAndHydratesVisionInput(t *testing.T) {
+	dir := t.TempDir()
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "frame.png"), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	host, err := tools.New(dir, tools.Permissions{}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	digest := sha256.Sum256(data.Bytes())
+	modelStep := 0
+	model := modelFunc(func(_ context.Context, req llm.Request, _ agentstate.Session, _ func(llm.Event) error) (*llm.Response, error) {
+		modelStep++
+		if modelStep == 1 {
+			return &llm.Response{Message: llm.ModelMessage{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "image-call", Name: "read_image", Arguments: json.RawMessage(`{"path":"frame.png"}`)}}}}, nil
+		}
+		last := req.Messages[len(req.Messages)-1]
+		if last.Role != "user" || len(last.Images) != 1 || last.Images[0].ContentType != "image/png" || !bytes.Equal(last.Images[0].Data, data.Bytes()) || len(last.ImageRefs) != 0 {
+			t.Fatalf("vision input was not hydrated from the durable reference: %+v", last)
+		}
+		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", Content: "Image inspected."}}, nil
+	})
+	store := &memoryStore{session: agentstate.Session{ID: "session", LeaseToken: "lease"}}
+	cfg := Config{Model: "fixture", Capabilities: llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 10}}
+	backend := New(model, store, imageToolHost{ToolHost: host, environment: host}, cfg)
+	session, err := backend.Execute(context.Background(), "Inspect frame.png", agent.ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	if result := <-session.Result; result.Status != "completed" || result.Output != "Image inspected." {
+		t.Fatalf("result=%+v", result)
+	}
+	var refFound bool
+	for _, message := range store.session.Checkpoint.Messages {
+		for _, ref := range message.ImageRefs {
+			refFound = ref.Path == "frame.png" && ref.SHA256 == hex.EncodeToString(digest[:])
+		}
+	}
+	if !refFound {
+		t.Fatal("checkpoint did not retain the bounded image reference")
+	}
+}
+
+func TestEngineProcessesAllIssueImagesInResumableBatches(t *testing.T) {
+	host, err := tools.New(t.TempDir(), tools.Permissions{}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	refs := make([]llm.AttachmentRef, 6)
+	sizes := make([]int64, 6)
+	for i := range refs {
+		refs[i] = llm.AttachmentRef{ID: fmt.Sprintf("image-%d", i+1)}
+		sizes[i] = 1 << 20
+	}
+	requests := 0
+	model := modelFunc(func(_ context.Context, req llm.Request, _ agentstate.Session, _ func(llm.Event) error) (*llm.Response, error) {
+		requests++
+		var batch llm.ModelMessage
+		for _, message := range req.Messages {
+			if strings.HasPrefix(message.Content, "Analyze image batch ") {
+				batch = message
+			}
+		}
+		want := 4
+		if requests == 2 {
+			want = 2
+			if len(req.Messages) < 3 || req.Messages[len(req.Messages)-2].Content != "Batch one reviewed." {
+				t.Fatal("prior batch analysis was not retained for final reasoning")
+			}
+		}
+		if requests > 2 || len(batch.Attachments) != want {
+			t.Fatalf("request %d current batch = %+v", requests, batch)
+		}
+		content := "Batch one reviewed."
+		if requests == 2 {
+			content = "All six images reviewed."
+		}
+		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", Content: content}}, nil
+	})
+	store := &memoryStore{session: agentstate.Session{ID: "session", LeaseToken: "lease"}}
+	cfg := Config{Model: "fixture", TaskID: "issue-task", ImageAttachments: refs, ImageAttachmentSizes: sizes, Capabilities: llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 10}}
+	backend := New(model, store, host, cfg)
+	session, err := backend.Execute(context.Background(), "inspect all images", agent.ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "completed" || result.Output != "All six images reviewed." || requests != 2 {
+		t.Fatalf("result=%+v requests=%d", result, requests)
+	}
+	if got := backend.nextImageOffset(store.session.Checkpoint.Messages); got != 6 {
+		t.Fatalf("durable image progress=%d, want 6", got)
+	}
+}
+
+func TestEngineResumesAfterPersistedImageBatch(t *testing.T) {
+	host, err := tools.New(t.TempDir(), tools.Permissions{}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	refs := []llm.AttachmentRef{{ID: "1"}, {ID: "2"}, {ID: "3"}, {ID: "4"}, {ID: "5"}, {ID: "6"}}
+	checkpoint := agentstate.Checkpoint{InputTaskID: "issue-task", Messages: []llm.ModelMessage{
+		{Role: "user", Content: "inspect images"},
+		{Role: "user", Content: imageBatchPrompt(1, 2, 4), Attachments: refs[:4]},
+		{Role: "assistant", Content: "First batch reviewed."},
+	}}
+	store := &memoryStore{session: agentstate.Session{ID: "session", LeaseToken: "lease", Checkpoint: checkpoint}}
+	model := modelFunc(func(_ context.Context, req llm.Request, _ agentstate.Session, _ func(llm.Event) error) (*llm.Response, error) {
+		last := req.Messages[len(req.Messages)-1]
+		if !strings.HasPrefix(last.Content, "Analyze image batch 2 of 2") || len(last.Attachments) != 2 {
+			t.Fatalf("resume did not start with the remaining batch: %+v", last)
+		}
+		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", Content: "All images reviewed."}}, nil
+	})
+	cfg := Config{Model: "fixture", TaskID: "issue-task", ImageAttachments: refs, ImageAttachmentSizes: []int64{1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20}, Capabilities: llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 10}}
+	backend := New(model, store, host, cfg)
+	session, err := backend.Execute(context.Background(), "ignored on resume", agent.ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	if result := <-session.Result; result.Status != "completed" || result.Output != "All images reviewed." {
+		t.Fatalf("resume result=%+v", result)
+	}
+}
+
+func TestEngineRetryDoesNotSkipUnansweredImageBatch(t *testing.T) {
+	host, err := tools.New(t.TempDir(), tools.Permissions{}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	refs := []llm.AttachmentRef{{ID: "1"}, {ID: "2"}, {ID: "3"}, {ID: "4"}, {ID: "5"}, {ID: "6"}}
+	checkpoint := agentstate.Checkpoint{InputTaskID: "failed-task", Messages: []llm.ModelMessage{
+		{Role: "user", Content: "inspect all images"},
+		{Role: "user", Content: imageBatchPrompt(1, 2, 4), Attachments: refs[:4]},
+	}}
+	store := &memoryStore{session: agentstate.Session{ID: "session", LeaseToken: "lease", Checkpoint: checkpoint}}
+	calls := 0
+	model := modelFunc(func(_ context.Context, req llm.Request, _ agentstate.Session, _ func(llm.Event) error) (*llm.Response, error) {
+		last := req.Messages[len(req.Messages)-1]
+		calls++
+		wantID := "1"
+		if calls == 2 {
+			wantID = "5"
+		}
+		if len(last.Attachments) == 0 || last.Attachments[0].ID != wantID {
+			t.Errorf("unanswered images skipped on retry: call=%d attachments=%v", calls, last.Attachments)
+			return nil, errors.New("unanswered images skipped on retry")
+		}
+		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", Content: "Batch reviewed."}}, nil
+	})
+	cfg := Config{Model: "fixture", TaskID: "retry-task", ImageAttachments: refs, ImageAttachmentSizes: []int64{1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20}, Capabilities: llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 10}}
+	session, err := New(model, store, host, cfg).Execute(context.Background(), "retry all images", agent.ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "completed" || calls != 2 {
+		t.Fatalf("retry did not review every image: result=%+v calls=%d", result, calls)
+	}
+}
+
+func TestImageBatchesRespectCountAndAggregateByteBudgets(t *testing.T) {
+	refs := make([]llm.AttachmentRef, 6)
+	for i := range refs {
+		refs[i] = llm.AttachmentRef{ID: fmt.Sprintf("image-%d", i)}
+	}
+	backend := &Backend{cfg: Config{ImageAttachments: refs, ImageAttachmentSizes: []int64{2_900_000, 2_800_000, 2_700_000, 2_600_000, 2_500_000, 2_400_000}}}
+	for start := 0; start < len(refs); {
+		end, err := backend.imageBatchEnd(start)
+		if err != nil || end != start+1 {
+			t.Fatalf("batch at %d ended at %d, error=%v; each ~2.8 MiB image must have its own request", start, end, err)
+		}
+		start = end
+	}
+	backend.cfg.ImageAttachmentSizes = []int64{1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20}
+	end, err := backend.imageBatchEnd(0)
+	if err != nil || end != 4 {
+		t.Fatalf("four 1 MiB images should fit one batch: end=%d error=%v", end, err)
+	}
+	backend.cfg.ImageAttachmentSizes[0] = maxImageBatchBytes + 1
+	if _, err := backend.imageBatchEnd(0); err == nil {
+		t.Fatal("an image above the single-request byte limit was accepted")
+	}
+}
+
 func TestEngineDoesNotExecuteWithoutDurableIntent(t *testing.T) {
 	dir := t.TempDir()
 	host, err := tools.New(dir, tools.Permissions{WriteFiles: true}, nil, "")
@@ -628,5 +851,62 @@ func TestEngineUsesProviderMeasurementAcrossSteps(t *testing.T) {
 	}
 	if result := <-session.Result; result.Status != "completed" || store.compactions != 0 || calls != 2 {
 		t.Fatalf("premature compaction status=%s compactions=%d calls=%d error=%s", result.Status, store.compactions, calls, result.Error)
+	}
+}
+
+func TestImageAttachmentSelectionRecoversWithoutRepeatingOtherImages(t *testing.T) {
+	messages := []llm.ModelMessage{
+		{Role: "user", Content: "Process the uploaded dataset"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "read-1", Name: "multica_read_attachment", Arguments: json.RawMessage(`{"attachment_id":"image-1"}`)}}},
+		{Role: "tool", ToolCallID: "read-1", Content: `{"type":"image","id":"image-1"}`},
+	}
+	if !appendSelectedImages(&messages) || len(messages) != 4 || len(messages[3].Attachments) != 1 || messages[3].Attachments[0].ID != "image-1" {
+		t.Fatal("lost completed image selection")
+	}
+	if appendSelectedImages(&messages) {
+		t.Fatal("repeated selection")
+	}
+	messages = append(messages, llm.ModelMessage{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "read-2", Name: "multica_read_attachment", Arguments: json.RawMessage(`{"attachment_id":"image-2"}`)}}}, llm.ModelMessage{Role: "tool", ToolCallID: "read-2", Content: `{"type":"image","id":"image-2"}`})
+	if !appendSelectedImages(&messages) || len(messages[len(messages)-1].Attachments) != 1 || messages[len(messages)-1].Attachments[0].ID != "image-2" {
+		t.Fatal("previous selection leaked into new group")
+	}
+}
+
+type silentCompletionHost struct{ ToolHost }
+
+func (h silentCompletionHost) CanFinishSilently(messages []llm.ModelMessage) bool {
+	return len(messages) > 0 && messages[len(messages)-1].Role == "tool" && messages[len(messages)-1].Content == `{"action":"squad_leader_evaluated","id":"receipt"}`
+}
+func (h silentCompletionHost) Definitions() []llm.Tool {
+	return []llm.Tool{{Name: "multica_record_squad_evaluation", Parameters: json.RawMessage(`{"type":"object"}`)}}
+}
+func (h silentCompletionHost) Execute(context.Context, llm.ToolCall) (string, error) {
+	return `{"action":"squad_leader_evaluated","id":"receipt"}`, nil
+}
+func TestEngineCompletesConfirmedSilentTurnWithoutRequestingEmptyModelReply(t *testing.T) {
+	host, err := tools.New(t.TempDir(), tools.Permissions{}, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	store := &memoryStore{session: agentstate.Session{ID: "session", LeaseToken: "lease"}}
+	calls := 0
+	model := modelFunc(func(context.Context, llm.Request, agentstate.Session, func(llm.Event) error) (*llm.Response, error) {
+		calls++
+		if calls > 1 {
+			return nil, llm.ErrEmptyResponse
+		}
+		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "evaluate", Name: "multica_record_squad_evaluation", Arguments: json.RawMessage(`{"outcome":"no_action","reason":"Waiting for member delivery"}`)}}}}, nil
+	})
+	b := New(model, store, silentCompletionHost{host}, Config{Model: "fixture", TaskID: "task", Capabilities: llm.Capabilities{StreamingToolCalls: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 65536, MaxTools: 10}})
+	session, err := b.Execute(context.Background(), "Coordinate", agent.ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "completed" || result.Output != "" || calls != 1 {
+		t.Fatalf("silent turn: %+v model_calls=%d", result, calls)
 	}
 }
