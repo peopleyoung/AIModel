@@ -2,9 +2,12 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,15 +33,33 @@ func TestNativeInferenceAuthorizesClaimAndRedactsErrors(t *testing.T) {
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read provider request: %v", err)
+			return
+		}
+		var providerRequest struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		if json.Unmarshal(body, &providerRequest) != nil || len(providerRequest.Messages) == 0 || !strings.Contains(string(providerRequest.Messages[len(providerRequest.Messages)-1].Content), "data:image/png;base64,") {
+			t.Errorf("provider did not receive the authorized image payload: %s", body)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer srv.Close()
-	caps := llm.Capabilities{StreamingToolCalls: true, ContextTokens: 8192, MaxOutputTokens: 1024, MaxToolArgumentBytes: 4096, MaxTools: 10}
+	caps := llm.Capabilities{StreamingToolCalls: true, ImageInput: true, ContextTokens: 8192, MaxOutputTokens: 1024, MaxToolArgumentBytes: 4096, MaxTools: 10}
 	h := &Handler{Queries: testHandler.Queries, TaskService: testHandler.TaskService, LLM: llm.New(llm.Config{BaseURL: srv.URL, DefaultModel: "fixture-model", Capabilities: caps})}
-	input := llm.NativeRequest{Attempt: 2, DispatchedAt: dispatched.Format(time.RFC3339Nano), Input: llm.Request{Messages: []llm.ModelMessage{{Role: "user", Content: "private text"}}, MaxOutputTokens: 100}}
+	imageData := []byte("fixture image bytes")
+	imageDigest := sha256.Sum256(imageData)
+	input := llm.NativeRequest{Attempt: 2, DispatchedAt: dispatched.Format(time.RFC3339Nano), Input: llm.Request{Messages: []llm.ModelMessage{{Role: "user", Content: "private text", ImageRefs: []llm.ImageRef{{Path: "frames/frame.png", SHA256: hex.EncodeToString(imageDigest[:])}}, Images: []llm.ImageInput{{ContentType: "image/png", Data: imageData}}}}, MaxOutputTokens: 100}}
 	leaseToken := uuid.NewString()
-	history, err := json.Marshal(map[string]any{"messages": input.Input.Messages})
+	canonicalMessages := append([]llm.ModelMessage(nil), input.Input.Messages...)
+	canonicalMessages[0].Images = nil
+	history, err := json.Marshal(map[string]any{"messages": canonicalMessages})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +102,14 @@ func TestNativeInferenceAuthorizesClaimAndRedactsErrors(t *testing.T) {
 	otherSession := input
 	otherSession.SessionID = uuid.NewString()
 	testutil.Call(t, h.NativeInference, request(otherSession, machine)).Want(http.StatusForbidden)
+	changedImage := input
+	changedImage.Input.Messages = append([]llm.ModelMessage(nil), input.Input.Messages...)
+	changedImage.Input.Messages[0].Images = []llm.ImageInput{{ContentType: "image/png", Data: []byte("different image bytes")}}
+	testutil.Call(t, h.NativeInference, request(changedImage, machine)).Want(http.StatusForbidden)
+	missingImage := input
+	missingImage.Input.Messages = append([]llm.ModelMessage(nil), input.Input.Messages...)
+	missingImage.Input.Messages[0].Images = nil
+	testutil.Call(t, h.NativeInference, request(missingImage, machine)).Want(http.StatusForbidden)
 	otherWorkspace := request(input, machine)
 	otherWorkspace = otherWorkspace.WithContext(middleware.WithDaemonContext(otherWorkspace.Context(), uuid.NewString(), machine))
 	testutil.Call(t, h.NativeInference, otherWorkspace).Want(http.StatusForbidden)
@@ -95,6 +124,28 @@ func TestNativeInferenceAuthorizesClaimAndRedactsErrors(t *testing.T) {
 	testutil.Call(t, h.NativeInference, request(input, machine)).Want(http.StatusForbidden)
 	if requests != 1 {
 		t.Fatal("revoked credential reached the model")
+	}
+}
+
+func TestNativeInferenceHistoryMatchesBatchedWorkspaceImages(t *testing.T) {
+	firstData, secondData := []byte("first image"), []byte("second image")
+	firstDigest, secondDigest := sha256.Sum256(firstData), sha256.Sum256(secondData)
+	firstRef := llm.ImageRef{Path: "frames/first.png", SHA256: hex.EncodeToString(firstDigest[:])}
+	secondRef := llm.ImageRef{Path: "frames/second.png", SHA256: hex.EncodeToString(secondDigest[:])}
+	checkpoint := agentstate.Checkpoint{Messages: []llm.ModelMessage{
+		{Role: "user", Content: "Analyze image batch 1 of 2", ImageRefs: []llm.ImageRef{firstRef}},
+		{Role: "assistant", Content: "First image reviewed."},
+		{Role: "user", Content: "Analyze image batch 2 of 2", ImageRefs: []llm.ImageRef{secondRef}},
+	}}
+	request := append([]llm.ModelMessage(nil), checkpoint.Messages...)
+	request[0].ImageRefs = nil
+	request[2].Images = []llm.ImageInput{{ContentType: "image/png", Data: secondData}}
+	if !nativeInferenceHistoryMatches(checkpoint, request) {
+		t.Fatal("valid current batch did not match durable references with the prior batch omitted")
+	}
+	request[2].Images[0].Data = []byte("tampered image")
+	if nativeInferenceHistoryMatches(checkpoint, request) {
+		t.Fatal("tampered current batch matched durable history")
 	}
 }
 

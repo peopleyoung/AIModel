@@ -57,7 +57,8 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 	defer cancel()
 	ctx = llm.WithCallScope(ctx, llm.CallScope{WorkspaceID: uuidToString(current.WorkspaceID), TaskID: uuidToString(task.ID), SessionID: uuidToString(current.ID), Purpose: "summary"})
 	claim := llm.NativeRequest{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt.Time.Format(time.RFC3339Nano), SessionID: session.ID, SessionVersion: session.Version, LeaseToken: session.LeaseToken, Input: llm.Request{Messages: session.Checkpoint.ModelMessages()}}
-	defer h.watchNativeInference(ctx, cancel, r, uuidToString(task.ID), claim)()
+	watch := h.watchNativeInference(ctx, cancel, r, uuidToString(task.ID), claim, "summary")
+	defer watch.Stop(cancel)
 	response, err := client.Complete(ctx, request, nil)
 	// A summary has no tools and does not commit until CAS below. One shared
 	// recovery allowance covers empty output or an explicitly exhausted cap;
@@ -75,7 +76,7 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 	}
 	if err != nil {
 		reason, limit, usage := llm.FailureDetails(err)
-		slog.Warn("native model summary failed", "task_id", uuidToString(task.ID), "failure_code", llm.FailureCode(err), "termination", reason, "max_output_tokens", limit, "usage", usage)
+		slog.Warn("native model summary failed", "task_id", uuidToString(task.ID), "failure_code", llm.FailureCode(err), "termination", reason, "max_output_tokens", limit, "usage", usage, "cancel_reason", watch.Cause())
 		return db.NativeSession{}, &nativeCompactionError{http.StatusBadGateway, llm.FailureCode(err)}
 	}
 	if response == nil || strings.TrimSpace(response.Message.Content) == "" || len(response.Message.ToolCalls) > 0 {

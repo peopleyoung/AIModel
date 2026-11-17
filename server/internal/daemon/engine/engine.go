@@ -162,7 +162,7 @@ func (b *Backend) hydrateWorkspaceImages(ctx context.Context, request *llm.Reque
 	for i := range request.Messages {
 		message := &request.Messages[i]
 		if i < latest && strings.HasPrefix(message.Content, "Analyze image batch ") {
-			message.ImageRefs = nil
+			continue
 		}
 		if len(message.ImageRefs) == 0 {
 			continue
@@ -177,7 +177,6 @@ func (b *Backend) hydrateWorkspaceImages(ctx context.Context, request *llm.Reque
 			}
 			message.Images = append(message.Images, image)
 		}
-		message.ImageRefs = nil
 	}
 	return nil
 }

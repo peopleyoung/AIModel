@@ -50,7 +50,7 @@ deploy/harness/compose.sh up -d --no-deps backend
 ## 隔离与验证
 
 - Compose 项目：`multica-harness`。
-- 当前发布：`harness-compaction-recovery-20261114t040048z`。后端、前端和 Native 守护进程
+- 当前发布：`harness-native-watch-20261116t084139z`。后端、前端和 Native 守护进程
   均来自当前 checkout，页面、API 与运行时版本一致；独立作业服务保持原进程。
 - 数据卷：`multica-harness_pgdata`、`multica-harness_backend_uploads`。
 - 网络：`multica-harness_default`。
@@ -71,6 +71,8 @@ curl --noproxy '*' -fsS http://172.16.66.249:23000/readyz
 2026-11-14 已发布默认值与恢复优化，详情见 [实现与验证说明](../../docs/engineering/native-runtime-defaults-and-recovery.zh.md)。新建模型默认上下文 1,000,000、最大输出 256,000；工具参数/工具数保留 64 KiB / 128。已有模型配置不自动覆盖。临时配额等待、附件分页及重复历史投影、终止原因和失败用量诊断均已部署。
 
 本轮真实模型验收使用隔离任务复现原失败运行的 62 条持久消息，摘要及三次执行调用均成功，任务完成且原检查点历史未变；没有重试或改写原生产任务。容器健康、版本一致、Native 在线、浏览器登录/刷新与默认值均通过验证。数据库和附件备份、旧 daemon、旧环境、构建与切换日志及验收证据位于 `.multica/harness-deploy/rollout-compaction-recovery-20261114t040048z/`；当前指针为 `.multica/harness-deploy/current-runtime-rollout`。数据库迁移集合保持不变；13000 容器与独立作业服务未重启。其他运行中出现的配额超限和不完整响应属于独立待排查问题，不在本次摘要恢复验收范围内。
+
+2026-11-16 授权 watcher 修复在隔离候选数据库中对真实失败运行的 33 条历史执行摘要压缩，真实模型调用 HTTP 200，耗时 59.16 秒，checkpoint version 60→61；没有运行原任务的业务工具。随后部署 `harness-native-watch-20261116t084139z`，readiness、四个实例容器、Native daemon、迁移集合、模型配置及其他 72 个容器检查通过。生产原失败运行仍保持 failed，未创建生产重试。诊断、验收和发布证据见 [Native 授权 watcher 优化](../../docs/engineering/native-inference-authorization-watch-optimization.zh.md) 与 `.multica/harness-deploy/rollout-native-watch-20261116t084139z/`。
 
 数据库备份：
 

@@ -146,14 +146,18 @@ func ValidateHistory(messages []ModelMessage, maxArgumentBytes int, allowPending
 		if len(m.ImageRefs) > 4 || len(m.Images) > 4 {
 			return errors.New("llm: at most four workspace images per message")
 		}
-		totalWorkspaceImages += len(m.ImageRefs) + len(m.Images)
+		workspaceImages := len(m.ImageRefs)
+		if len(m.Images) > workspaceImages {
+			workspaceImages = len(m.Images)
+		}
+		totalWorkspaceImages += workspaceImages
 		if totalWorkspaceImages > 4 {
 			return errors.New("llm: at most four workspace images per request")
 		}
 		if (len(m.ImageRefs) > 0 || len(m.Images) > 0) && m.Role != "user" {
 			return errors.New("llm: image input requires a user message")
 		}
-		if len(m.ImageRefs)+len(m.Images)+len(m.Attachments) > 4 {
+		if workspaceImages+len(m.Attachments) > 4 {
 			return errors.New("llm: at most four combined media inputs per message")
 		}
 		for _, image := range m.Images {

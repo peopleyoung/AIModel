@@ -506,7 +506,7 @@ func TestEnginePersistsImageReferenceAndHydratesVisionInput(t *testing.T) {
 			return &llm.Response{Message: llm.ModelMessage{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "image-call", Name: "read_image", Arguments: json.RawMessage(`{"path":"frame.png"}`)}}}}, nil
 		}
 		last := req.Messages[len(req.Messages)-1]
-		if last.Role != "user" || len(last.Images) != 1 || last.Images[0].ContentType != "image/png" || !bytes.Equal(last.Images[0].Data, data.Bytes()) || len(last.ImageRefs) != 0 {
+		if last.Role != "user" || len(last.Images) != 1 || last.Images[0].ContentType != "image/png" || !bytes.Equal(last.Images[0].Data, data.Bytes()) || len(last.ImageRefs) != 1 || last.ImageRefs[0].SHA256 != hex.EncodeToString(digest[:]) {
 			t.Fatalf("vision input was not hydrated from the durable reference: %+v", last)
 		}
 		return &llm.Response{Message: llm.ModelMessage{Role: "assistant", Content: "Image inspected."}}, nil
