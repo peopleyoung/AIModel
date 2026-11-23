@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -159,6 +161,9 @@ func (h *Handler) loadNativeInferenceRun(r *http.Request, taskID string, req llm
 	if resolved == "" || resolved != workspace {
 		return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("scope", "run workspace is unavailable")
 	}
+	if err := h.authorizePreannotationTask(r, task); err != nil {
+		return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("preannotation", err.Error())
+	}
 	return task, nil
 }
 
@@ -292,6 +297,24 @@ func (h *Handler) NativeInference(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "native model is not configured")
 		return
+	}
+	if batch, _ := pa.TaskBatch(task.Context); batch != nil {
+		if !caps.ImageInput || len(req.Input.Tools) != 1 || !reflect.DeepEqual(req.Input.Tools[0], pa.SubmitTool()) {
+			writeError(w, 403, "managed preannotation requires its restricted native tool inventory")
+			return
+		}
+		for _, message := range req.Input.Messages {
+			if len(message.Images) > 0 || len(message.ImageRefs) > 0 {
+				writeError(w, 403, "managed crop images must be hydrated by the server")
+				return
+			}
+			for _, ref := range message.Attachments {
+				if ref.ID != batch.UnitID {
+					writeError(w, 403, "image is outside managed crop")
+					return
+				}
+			}
+		}
 	}
 	if err := req.Input.Validate(caps); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

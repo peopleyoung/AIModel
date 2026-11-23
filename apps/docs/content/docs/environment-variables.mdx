@@ -205,6 +205,7 @@ This deployment configures one OpenAI-compatible endpoint and model for auxiliar
 | `MULTICA_LLM_BASE_URL` | empty | OpenAI-compatible endpoint |
 | `MULTICA_LLM_DEFAULT_MODEL` | `gpt-5.6-luna` | Only model permitted for server LLM calls |
 | `MULTICA_LLM_CAPABILITIES_JSON` | empty | Explicit native model capabilities; empty disables native execution |
+| `MULTICA_PREANNOTATION_CONNECTIONS_JSON` | empty | Optional workspace-scoped CVAT origins and tokens for resumable AI preannotation; unset disables the workflow |
 | `MULTICA_LLM_LIMITS_JSON` | Built-in limits | Shared PostgreSQL quotas for all API replicas and model purposes; SDK retries count separately |
 | `MULTICA_LLM_MAX_RETRIES` | `2` | Retry ceiling per call; `0` disables retries, `1`–`5` cap it at N |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | Add `chat_template_kwargs: {"enable_thinking": false}` to auxiliary generation requests, for gateways that honor the field |

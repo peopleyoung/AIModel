@@ -83,6 +83,10 @@ func NewNativeBackend(ctx context.Context, control *Client, task Task, opts Nati
 		return nil, nil, err
 	}
 
+	if task.Preannotation != nil {
+		return newPreannotationBackend(client, task, config, opts)
+	}
+
 	var configRaw json.RawMessage
 	if task.Agent != nil {
 		configRaw = task.Agent.RuntimeConfig

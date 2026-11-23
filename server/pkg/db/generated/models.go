@@ -1362,6 +1362,73 @@ type PluginStorage struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type PreannotationItem struct {
+	WorkflowID     pgtype.UUID        `json:"workflow_id"`
+	AttachmentID   pgtype.UUID        `json:"attachment_id"`
+	Filename       string             `json:"filename"`
+	Sha256         string             `json:"sha256"`
+	FrameIndex     int32              `json:"frame_index"`
+	Width          int32              `json:"width"`
+	Height         int32              `json:"height"`
+	Status         string             `json:"status"`
+	Coverage       []byte             `json:"coverage"`
+	Annotations    []byte             `json:"annotations"`
+	AttemptCount   int32              `json:"attempt_count"`
+	LeaseToken     pgtype.UUID        `json:"lease_token"`
+	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
+	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
+	Error          pgtype.Text        `json:"error"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PreannotationUnit struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	WorkflowID    pgtype.UUID        `json:"workflow_id"`
+	AttachmentID  pgtype.UUID        `json:"attachment_id"`
+	Ordinal       int32              `json:"ordinal"`
+	Region        []byte             `json:"region"`
+	TaskID        pgtype.UUID        `json:"task_id"`
+	Status        string             `json:"status"`
+	AttemptCount  int32              `json:"attempt_count"`
+	Result        []byte             `json:"result"`
+	ResultDigest  pgtype.Text        `json:"result_digest"`
+	Error         pgtype.Text        `json:"error"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PreannotationWorkflow struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	IssueID              pgtype.UUID        `json:"issue_id"`
+	AgentID              pgtype.UUID        `json:"agent_id"`
+	CvatTaskID           string             `json:"cvat_task_id"`
+	Status               string             `json:"status"`
+	SourceManifestSha256 string             `json:"source_manifest_sha256"`
+	LabelSpec            []byte             `json:"label_spec"`
+	ModelConfigSha256    string             `json:"model_config_sha256"`
+	ExpectedItems        int32              `json:"expected_items"`
+	LeaseToken           pgtype.UUID        `json:"lease_token"`
+	LeaseExpiresAt       pgtype.Timestamptz `json:"lease_expires_at"`
+	NextAttemptAt        pgtype.Timestamptz `json:"next_attempt_at"`
+	Attempts             int32              `json:"attempts"`
+	ImportIdempotencyKey pgtype.Text        `json:"import_idempotency_key"`
+	ImportRequestID      pgtype.Text        `json:"import_request_id"`
+	ImportReceipt        []byte             `json:"import_receipt"`
+	LastError            pgtype.Text        `json:"last_error"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	SourceIssueID        pgtype.UUID        `json:"source_issue_id"`
+	AccountableUserID    pgtype.UUID        `json:"accountable_user_id"`
+	ConnectionName       string             `json:"connection_name"`
+	ActiveUnitID         pgtype.UUID        `json:"active_unit_id"`
+	CvatBaseline         []byte             `json:"cvat_baseline"`
+	Enabled              bool               `json:"enabled"`
+	ModelConfig          []byte             `json:"-"`
+	Instructions         string             `json:"instructions"`
+}
+
 type Project struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

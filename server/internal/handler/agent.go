@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	"io"
 	"log/slog"
 	"net/http"
@@ -359,6 +360,7 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
+	Preannotation             *pa.Batch              `json:"preannotation,omitempty"`
 	NativeInputTaskID         string                 `json:"native_input_task_id,omitempty"`
 	CapabilityProtocolVersion string                 `json:"capability_protocol_version,omitempty"`
 	RequiredCapabilities      []string               `json:"required_capabilities,omitempty"`
@@ -803,6 +805,7 @@ func visibleTaskHistory(tasks []db.AgentTaskQueue) []db.AgentTaskQueue {
 // derivation; pass "" only on daemon-facing paths that genuinely don't have
 // it, in which case RelativeWorkDir falls back to the existing WorkDir.
 func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
+
 	var cancellation struct {
 		TaskID string `json:"comment_change_cancelled_task_id"`
 	}

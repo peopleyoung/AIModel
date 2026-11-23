@@ -205,6 +205,7 @@ allowlist の正確な判定順序は[ログインとサインアップ](/auth-s
 | `MULTICA_LLM_BASE_URL` | 空 | OpenAI 互換の endpoint |
 | `MULTICA_LLM_DEFAULT_MODEL` | `gpt-5.6-luna` | サーバー LLM 呼び出しで許可する唯一のモデル |
 | `MULTICA_LLM_CAPABILITIES_JSON` | 空 | 検証済みのネイティブ能力。空の場合はネイティブ実行を無効化 |
+| `MULTICA_PREANNOTATION_CONNECTIONS_JSON` | 空 | 再開可能な AI 事前アノテーション向けのワークスペース単位 CVAT 接続。未設定時は無効 |
 | `MULTICA_LLM_LIMITS_JSON` | 組み込み上限 | 全 API レプリカ・用途で PostgreSQL クォータを共有。SDK リトライは別途計数 |
 | `MULTICA_LLM_MAX_RETRIES` | `2` | 1 回の呼び出しあたりのリトライ上限。`0` はリトライ無効、`1`〜`5` は最大 N 回 |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | 補助生成リクエストに `chat_template_kwargs: {"enable_thinking": false}` を付加。このフィールドを解釈する gateway 用 |

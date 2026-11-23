@@ -205,6 +205,7 @@ Ce déploiement utilise un seul endpoint et modèle compatibles OpenAI pour l’
 | `MULTICA_LLM_BASE_URL` | vide | Point de terminaison compatible OpenAI |
 | `MULTICA_LLM_DEFAULT_MODEL` | `gpt-5.6-luna` | Seul modèle autorisé pour les appels LLM du serveur |
 | `MULTICA_LLM_CAPABILITIES_JSON` | vide | Capacités natives vérifiées ; vide désactive les exécutions natives |
+| `MULTICA_PREANNOTATION_CONNECTIONS_JSON` | vide | Origines CVAT et jetons facultatifs, limités à un espace ; vide désactive le flux de préannotation reprenable |
 | `MULTICA_LLM_LIMITS_JSON` | Limites intégrées | Quotas PostgreSQL partagés par toutes les répliques API et tous les usages ; chaque nouvelle tentative SDK est comptée |
 | `MULTICA_LLM_MAX_RETRIES` | `2` | Plafond de nouvelles tentatives par appel ; `0` désactive les nouvelles tentatives, `1`–`5` les plafonnent à N |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | `chat_template_kwargs: {"enable_thinking": false}` |

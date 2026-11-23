@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	"io"
 	"net/http"
 	"strings"
@@ -85,6 +86,9 @@ func (h *Handler) AcquireNativeSession(w http.ResponseWriter, r *http.Request) {
 		scopeType, scopeID = "chat", task.ChatSessionID
 	} else if task.IssueID.Valid {
 		scopeType, scopeID = "issue", task.IssueID
+	}
+	if batch, _ := pa.TaskBatch(task.Context); batch != nil {
+		scopeType, scopeID = "run", task.ID
 	}
 	workspace := parseUUID(middleware.DaemonWorkspaceIDFromContext(r.Context()))
 	row, err := h.Queries.AcquireNativeSession(r.Context(), db.AcquireNativeSessionParams{WorkspaceID: workspace, AgentID: task.AgentID, ScopeType: scopeType, ScopeID: scopeID, DaemonID: middleware.DaemonIDFromContext(r.Context()), WorkDir: req.WorkDir, ActiveTaskID: task.ID, ActiveDispatch: task.DispatchedAt, LeaseToken: leaseToken, FreshStart: task.ForceFreshSession && !task.RerunOfTaskID.Valid && !task.RetryOfTaskID.Valid})

@@ -50,7 +50,7 @@ deploy/harness/compose.sh up -d --no-deps backend
 ## 隔离与验证
 
 - Compose 项目：`multica-harness`。
-- 当前发布：`harness-native-watch-20261116t084139z`。后端、前端和 Native 守护进程
+- 当前发布：`harness-preannotation-20261119t033740z`。后端、前端和 Native 守护进程
   均来自当前 checkout，页面、API 与运行时版本一致；独立作业服务保持原进程。
 - 数据卷：`multica-harness_pgdata`、`multica-harness_backend_uploads`。
 - 网络：`multica-harness_default`。
@@ -66,7 +66,35 @@ curl --noproxy '*' -fsS http://172.16.66.249:23000/readyz
 应返回数据库和迁移检查均为 `ok`。构建日志和部署前容器快照位于
 仓库内被忽略的 `.multica/harness-deploy/`。
 
+2026-11-19 已部署平台托管的 CVAT 预标注批处理基础设施：逐图/逐裁片数据库状态、租约续跑、受限 Native 视觉运行、结构化幂等回执、CVAT 异步导入轮询与回读验证、进度及控制 API。迁移 `595–603` 已应用。23000 readiness、登录/Cookie 隔离、任务/运行/预标注查询、四容器健康、Native runtime 版本和数据库索引有效性均已核验；已有模型配置和任务记录未变，13000 及其他 72 个容器未重启。预标注 CVAT 连接仍为空，未启动真实模型或业务任务，因此本次部署不代表 task 391 已运行预标注。CVAT 2.18 的读写间并发修改保护仍需通过独立且禁止人工编辑的 task 或支持条件写入的端点解决。备份、版本哈希及验收证据位于 `.multica/harness-deploy/rollout-preannotation-20261119t033740z/`。
+
 ## 备份和更新
+
+2026-11-18 已发布 Native 图片批次历史校验修复。运行
+`01a1ec46-66ff-7433-9373-cf1b3315fb3a` 的 checkpoint 保存在累计到第 5 个图片批次时，
+触发了原本只应约束单次模型请求的 4 张图片限制。现在完整 checkpoint 可保留跨批次图片引用，
+单次推理请求仍最多发送 4 张，并继续受 4 MiB 图片字节上限约束。新增请求、checkpoint 和
+HTTP 保存回归通过，`llm`、`agentstate` race 测试及 handler 数据库 race 测试通过。
+23000 新版本 readiness、四容器健康、登录/Cookie 隔离、任务/运行 API、前端及 Native 版本核验通过；
+迁移、模型配置、运行记录、限额、独立作业和其他实例未变。失败任务没有重试，未调用真实模型。
+发布证据位于 `.multica/harness-deploy/rollout-native-image-history-20261118t015200z/`。
+
+2026-11-18 已发布 Native checkpoint 摘要授权修复。运行
+`01a1ebf8-8144-7a64-b4cb-8932812dee67` 的日志确认，摘要 watcher 将完整历史中的最新图片引用误判为
+`checkpoint_history` 授权撤销，并在约 2 秒后取消模型请求。摘要现在只校验当前任务 claim 与 session lease；
+普通推理仍校验图片历史及 payload。相关 race 回归通过。23000 新版本 readiness、四容器健康、登录与
+Cookie 隔离、任务/运行 API、前端和 Native 版本均通过核验；迁移、模型配置、运行记录、限额、独立作业
+及其他实例状态未变。没有重跑失败业务或调用真实模型。数据库、附件、旧环境和守护进程备份及验收记录位于
+`.multica/harness-deploy/rollout-native-compaction-auth-20261118t005409z/`。
+
+2026-11-17 已发布默认 token 配额调整：全局和工作区每分钟 token 限额默认关闭，
+`MULTICA_LLM_LIMITS_JSON` 中对应字段设为 `0` 关闭、正整数启用；并发 16/4、
+每分钟请求 600/60 和用量记账继续执行。四个容器健康，版本一致，原账号登录
+及任务/运行 API 读取通过；迁移、模型配置和任务状态未变。数据库、附件、
+旧环境及 daemon 备份、构建和验收证据位于
+`.multica/harness-deploy/rollout-token-budgets-20261117t060001z/`。
+13000 及其他 55 个运行容器未重启，独立作业服务和隧道未更换。本次未重跑业务，
+附件上下文预算错误仍需独立修复。详见[默认值与恢复说明](../../docs/engineering/native-runtime-defaults-and-recovery.zh.md)。
 
 2026-11-14 已发布默认值与恢复优化，详情见 [实现与验证说明](../../docs/engineering/native-runtime-defaults-and-recovery.zh.md)。新建模型默认上下文 1,000,000、最大输出 256,000；工具参数/工具数保留 64 KiB / 128。已有模型配置不自动覆盖。临时配额等待、附件分页及重复历史投影、终止原因和失败用量诊断均已部署。
 

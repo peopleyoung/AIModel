@@ -1605,6 +1605,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 		r.Get("/tasks/{taskId}/status", h.GetTaskStatus)
 		r.Post("/tasks/{taskId}/native/inference", h.NativeInference)
+		r.Post("/tasks/{taskId}/native/preannotation/result", h.NativeSubmitPreannotation)
 		r.Post("/tasks/{taskId}/native/attachment", h.NativeReadAttachment)
 		r.Post("/tasks/{taskId}/native/session", h.AcquireNativeSession)
 		r.Post("/tasks/{taskId}/native/checkpoint/{operation}", h.NativeCheckpoint)
@@ -2061,6 +2062,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/subscribe", h.SubscribeToIssue)
 					r.Post("/unsubscribe", h.UnsubscribeFromIssue)
 					r.Post("/unsubscribe/subtree", h.UnsubscribeFromIssueSubtree)
+					r.Get("/preannotation", h.ListPreannotation)
+					r.Post("/preannotation", h.CreatePreannotation)
+					r.Post("/preannotation/{workflowID}/{action}", h.ControlPreannotation)
 					r.Get("/wakeups", h.ListIssueWakeups)
 					r.Post("/wakeups", h.CreateIssueWakeup)
 					r.Put("/wakeups/{wakeupID}", h.CreateIssueWakeup)

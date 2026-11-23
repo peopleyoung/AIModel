@@ -3664,6 +3664,16 @@ export const IssueWakeupSchema = z.object({
   paused_reason: z.enum(["max_fires", "loop", "rate"]).nullish().catch(null),
 });
 
+export const PreannotationProgressSchema = z.object({
+  id: z.string(), issue_id: z.string(), status: z.string(), enabled: z.boolean(),
+  expected_items: z.number().int().positive(),
+  counts: z.object({ detected:z.number().int().nonnegative(), no_detection:z.number().int().nonnegative(), needs_review:z.number().int().nonnegative(), unread:z.number().int().nonnegative(), processing:z.number().int().nonnegative(), failed:z.number().int().nonnegative() }),
+  total_units:z.number().int().nonnegative(), finished_units:z.number().int().nonnegative(),
+  active_unit_id:z.string().optional(), active_task_id:z.string().optional(), next_attempt_at:z.string().optional(),
+  last_error:z.string().optional(), import_request_id:z.string().optional(), import_receipt:z.unknown().optional(),
+  items:z.array(z.object({attachment_id:z.string(),filename:z.string(),sha256:z.string(),frame:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive(),status:z.string(),coverage:z.array(z.object({x:z.number().int(),y:z.number().int(),width:z.number().int().positive(),height:z.number().int().positive()})),annotations:z.array(z.object({label:z.string(),x1:z.number(),y1:z.number(),x2:z.number(),y2:z.number()}))})),
+});
+
 export const SystemWakeupSchema = z.object({
   id: z.string().default(""), revision: z.number().int().nonnegative().default(0),
   rule: z.literal("child_done"), enabled: z.boolean(), instruction: z.string().default(""),

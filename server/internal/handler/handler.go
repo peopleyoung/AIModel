@@ -207,6 +207,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	Preannotation          *service.PreannotationService
 	NativeCompactionPolicy agentstate.CompactionPolicy
 	Queries                *db.Queries
 	ReadSelector           *dbreader.Selector

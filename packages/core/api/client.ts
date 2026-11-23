@@ -4,7 +4,9 @@ import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelCo
 import type { ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
+import type { CreatePreannotationInput, PreannotationProgress } from "../types/preannotation";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
+import { PreannotationProgressSchema } from "./schemas";
 import type { InboxFilters } from "../inbox/filter-store";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { configStore } from "../config";
@@ -1348,6 +1350,27 @@ export class ApiClient {
 
   async createIssueWakeup(issueId: string, input: IssueWakeupInput): Promise<void> {
     await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups`, { method: "POST", body: JSON.stringify(input) });
+  }
+
+  async listPreannotation(issueId: string): Promise<PreannotationProgress[]> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation`);
+    const parsed = parseWithFallback<PreannotationProgress[] | null>(raw, PreannotationProgressSchema.array(), null, { endpoint: "GET /api/issues/:id/preannotation" });
+    if (!parsed) throw new Error("Could not load preannotation progress");
+    return parsed;
+  }
+
+  async createPreannotation(issueId: string, input: CreatePreannotationInput): Promise<PreannotationProgress> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation`, { method:"POST", body:JSON.stringify(input) });
+    const parsed = parseWithFallback<PreannotationProgress | null>(raw, PreannotationProgressSchema, null, { endpoint: "POST /api/issues/:id/preannotation" });
+    if (!parsed) throw new Error("Could not create preannotation workflow");
+    return parsed;
+  }
+
+  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"):Promise<PreannotationProgress>{
+    const raw=await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/${action}`,{method:"POST"});
+    const parsed=parseWithFallback<PreannotationProgress|null>(raw,PreannotationProgressSchema,null,{endpoint:"POST /api/issues/:id/preannotation/:id/:action"});
+    if(!parsed)throw new Error("Could not update preannotation workflow");
+    return parsed;
   }
 
   async listIssueSystemWakeups(issueId: string): Promise<SystemWakeup[]> {

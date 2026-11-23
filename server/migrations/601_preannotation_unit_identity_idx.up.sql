@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY preannotation_unit_identity_idx ON preannotation_unit(workflow_id,attachment_id,ordinal);

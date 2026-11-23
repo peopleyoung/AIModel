@@ -205,6 +205,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `MULTICA_LLM_BASE_URL` | 空 | OpenAI 兼容 endpoint |
 | `MULTICA_LLM_DEFAULT_MODEL` | `gpt-5.6-luna` | 服务端 LLM 调用唯一允许的模型 |
 | `MULTICA_LLM_CAPABILITIES_JSON` | 空 | 原生模型能力声明；留空时禁用原生执行 |
+| `MULTICA_PREANNOTATION_CONNECTIONS_JSON` | 空 | 可选的工作区级 CVAT 地址与令牌，用于可续跑 AI 预标注；留空时禁用该流程 |
 | `MULTICA_LLM_LIMITS_JSON` | 内置限额 | 所有 API 副本及模型用途共享 PostgreSQL 配额；SDK 重试单独计数 |
 | `MULTICA_LLM_MAX_RETRIES` | `2` | 单次调用的重试上限；`0` 表示禁用重试，`1`–`5` 表示最多重试 N 次 |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | 在辅助生成请求中附带 `chat_template_kwargs: {"enable_thinking": false}`，供支持该字段的网关关闭模型思考 |

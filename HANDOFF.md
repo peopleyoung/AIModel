@@ -1,16 +1,39 @@
 # Multica Native Runtime 交接
 
-更新时间：2026-11-17 10:32（北京时间）。Native 服务与容器状态仍是当日 08:00 的核查结果；CVAT task 391 空标注状态与流程配置已核验至 09:53，skill 导入格式说明随后完成回读。提交前相关后端回归检查已重新通过。继续操作前重读相应实时状态。历史验收只代表对应场景，不代表所有 Native 业务流程均已验收。
+2026-11-23 提交前核验：本轮整理默认 token 预算关闭、Native 图片历史/摘要授权修复、平台托管预标注批处理及相关部署文档。当前分支为 `feat/multica-native-runtime-20261110`；代码提交不代表重新部署或生产预标注已启用。两份统一资产管理计划仍未实现，保留为工作区未提交文件。
+
+最新续跑问题的代码与部署记录核对：普通 Native 运行在 `preannotations/` 写清单，结束后不会因 `unread` 自动创建下一轮；新调度器只扫描数据库中已登记的工作流。上次发布的 CVAT 连接配置为空，因此没有注册预标注调度任务，创建 API 返回 503；普通 Native 工具及 Web/Desktop 页面尚未接入工作流创建入口。本轮未查询线上实时数据库，不能确认用户报告的 11 张清单对应的当前 workflow 或 CVAT 状态。下一步须补创建入口与完整清单登记、核验并配置工作区 CVAT 连接、解决导入期间的人工并发编辑保护，再在隔离真实任务上验收像素送达、跨运行续跑与全量导入。保留旧候选及已撤回区域，不把未读区域记作无缺陷。
+
+本机 Go 工具链位于 `/home/hdzk/.local/share/go-1.26.9/bin/`，此前 `go: command not found` 是 PATH 缺失。提交前已通过 `preannotation`、`llm`、`agentstate`、`modelcontrol` 包竞态测试，相关 backend 包 `go vet`、core 全部 2,259 项测试、`pnpm typecheck`（缓存命中）及改动 core 文件的 ESLint。直接调用数据库服务测试因默认账号认证失败而跳过；随后通过 `make env-exec` 使用仓库管理的环境，两个预标注数据库竞态测试均通过。随后在同一管理环境中，handler 的 `TestModelControl`、Native 推理/摘要撤权和 session/checkpoint 恢复竞态回归全部通过。`make sqlc` 首次因 Go 校验服务网络超时失败，改用可访问的模块代理后生成成功；既有完整 handler/daemon 测试限制见下文。本轮未调用真实模型、修改 CVAT 或重启服务。
+
+更新时间：2026-11-19 12:09（北京时间）。预标注批处理已部署至 23000，版本 `harness-preannotation-20261119t033740z`；后端、前端和 Native daemon 版本及哈希一致，readiness、四容器健康、管理员登录/Cookie namespace、issue/task-runs/preannotation 查询均通过。数据库由 594 前进至迁移 603，8 个预标注索引全部有效。切换前已备份并校验 12 MB 数据库、375 MB 附件、`.env` 和 daemon；模型配置、全部任务记录未变，13000 和其他 72 个容器未重启。线上 `MULTICA_PREANNOTATION_CONNECTIONS_JSON` 仍为空；未调用真实模型、未运行预标注工作流，也未修改 task 391。部署证据和回滚文件在 `.multica/harness-deploy/rollout-preannotation-20261119t033740z/`。重要限制：CVAT 2.18 基线检查与 PUT 之间没有原子版本保护；工作流仍须保持生产连接关闭，直到使用独立且禁人工并发编辑的 task 或接入条件写入接口。完整部署细节见 [Harness 部署记录](deploy/harness/README.md)。
+
+更新时间：2026-11-19 09:55（北京时间）。按“平台强制、可自动续跑的预标注批处理”方案完成代码主流程：持久工作流/逐图/裁片记录及 DB 租约；单裁片 Native 视觉运行和结构化幂等回执；受限重试、取消后显式恢复及进程重启续跑；CVAT 单次异步导入、请求 ID 轮询、全量回读校验；按议题查询状态及暂停/恢复/取消 API。新增 migration 595–603 已应用到本仓库隔离开发数据库。审查时额外修正 CVAT 请求短暂 `unknown` 会立即暂停的问题：现在使用持久化导入意图时间最多轮询 24 小时，不重放 PUT；竞态集成测试覆盖响应丢失→unknown→finished 且确认仅写一次。通过 `go test -race ./internal/service -run '^TestPreannotation' -count=1 -v`、`go test -race ./pkg/preannotation -count=1`、scheduler 测试、daemon/handler 编译、相关包 `go vet`、`pnpm typecheck` 和 core API 23 项测试。完整 handler 测试另有两个失败：删除清单测试发现工作树已有 training 表未分类；模型连接测试等待 60 秒后被取消。daemon 全测另有宿主 Git 2.25.1 不支持 `git init -b` 的既有失败。没有真实模型/CVAT 验收，也未部署；生产连接配置继续留空。CVAT 2.18 导入仍缺读版本与写入间的原子 CAS，正式启用前须用独立且禁止人工并发编辑的 task，或接入支持条件写入的端点。`make up C=api` 因本机 5432 已由其他服务占用而未启动；未停止占用服务。详见[CVAT 流程实现与限制](docs/engineering/cvat-agent-workflow.zh.md)。
+
+更新时间：2026-11-18 10:02（北京时间）。23000 当前已部署 `harness-native-image-history-20261118t015200z`，后端、前端和 Native 守护进程版本一致，四个容器健康，`/readyz`、登录/Cookie 隔离、任务/运行 API 均通过。新任务 `01a1ec46-66ff-7433-9373-cf1b3315fb3a` 因 checkpoint 保存错误拒绝第 5 个累计图片批次；根因是单次模型请求的 4 张图片限制被误用于完整持久历史。现在 checkpoint 可以保存跨批次图片引用，单次推理请求仍最多发送 4 张并受 4 MiB 字节上限约束。新增回归及 race 测试通过。数据库迁移、模型配置、运行记录、配额、独立作业及其他容器未变；失败运行仍为 `failed`、attempt 1，没有自动或人工重试，也未调用真实模型。证据见 `.multica/harness-deploy/rollout-native-image-history-20261118t015200z/`。此前 task 391 核验为 86 张、零标注、6 个未开始 job；继续前须实时确认业务状态。历史验收只代表对应场景，不代表所有 Native 业务流程均已验收。
 
 ## 当前任务与结论
 
-**当前运行状态：** 23000 运行 `harness-native-watch-20261116t084139z`，`/readyz`、四个 Harness 容器及 Native daemon 均健康，daemon 与 API 版本一致。数据库迁移集合和已保存模型配置未改变，13000 及其他 72 个容器未受影响。最近核查时无活动运行、模型调用或 session lease；任务总数为 cancelled 4、completed 87、failed 51。发布证据见 `.multica/harness-deploy/rollout-native-watch-20261116t084139z/`。
+**10:02 Native 图片跨批次 checkpoint 修复已部署。** 运行 `01a1ec46-66ff-7433-9373-cf1b3315fb3a` 的日志显示，多次模型调用成功后，checkpoint/save 因 `llm: at most four workspace images per request` 返回 400；这是累计持久历史达到第 5 个图片批次触发的，而非当前推理请求携带了超过 4 张。校验现已分层：历史校验保留每条消息的图片格式、引用和单消息上限，`Request.Validate` 仅对当前图片批次执行单请求最多 4 张检查；4 MiB 图片字节预算不变。新增 `llm` 单请求/历史回归、`agentstate` checkpoint 转换回归和 HTTP checkpoint/save 集成回归。通过 `go test -race ./pkg/llm ./pkg/agentstate -count=1` 与 `go test -race ./internal/handler -run 'TestNativeSessionLeaseVersionAndRecovery|TestNativeInferenceHistoryMatchesBatchedWorkspaceImages|TestNativeContextCompaction|TestNativeInferenceRevocationCancelsAnOpenStream' -count=1`。23000 部署版本 `harness-native-image-history-20261118t015200z`，readiness、四容器、登录/API、前端版本、daemon 在线与 hash 校验通过；迁移、模型配置、限额和全部任务记录未变化。该失败任务仍 failed/attempt 1，未重跑。发布证据见 `.multica/harness-deploy/rollout-native-image-history-20261118t015200z/`。
+
+**09:07 Native checkpoint 授权误判修复已部署。** 线上日志为 `authorization_revoked / checkpoint_history`，模型请求在约 2 秒轮询后取消；不是 provider 输出限制、数据库不可用或 claim/lease 失效。摘要调用使用完整持久历史，而普通推理校验要求最新图片批次带有水合图片 payload，二者的校验语义不匹配。专用摘要 watcher 现在只检查实时任务 claim 与 Native session lease；摘要结束和 CAS 提交前的校验不变，普通推理的图片 digest 校验不变。race 回归命令 `go test -race ./internal/handler -run 'TestNativeInferenceWatch|TestNativeInferenceRevocationCancelsAnOpenStream|TestNativeContextCompaction' -count=1` 通过。23000 新版本完成健康、登录、API、前端版本、运行时版本验收，数据库迁移及业务数据未变化；没有重跑失败运行。发布证据见 `.multica/harness-deploy/rollout-native-compaction-auth-20261118t005409z/`。
+
+**11 月 17 日默认 token 限额调整发布（前一版本）。** 当时版本 `harness-token-budgets-20261117t060001z` 后端、前端和 Native 守护进程一致，四个容器健康，原账号与隔离 Cookie 登录、任务列表、YANG-18 任务/运行 API 均通过。线上 `MULTICA_LLM_LIMITS_JSON` 为空，构建源码确认全局/工作区 token 预算为 0；并发仍为 16/4、请求频率 600/60。数据库、345 MB 附件、旧环境及 daemon 已备份并校验；13000 及其他 55 个运行容器未变，独立作业服务和隧道未重启。证据见 `.multica/harness-deploy/rollout-token-budgets-20261117t060001z/`，当时未重跑生产业务或调用真实模型。
+
+**13:49 已完成取消默认 token 硬限制的源码与测试。** `modelcontrol.DefaultLimits` 现在两项 token 预算为 0，配置允许独立以 `0` 关闭、正整数启用；空配置或部分配置未指定的 token 项默认关闭，显式正数继续生效。同一运行互斥、预留与用量结算继续执行。配置解析和准入两个拒绝分支均已调整，`.env.example` 及五种语言配置文档同步更新。先用新增测试复现旧版拒绝，再通过 modelcontrol/llm 包竞态测试、管理环境数据库 `TestModelControl` 竞态回归及三包 go vet。此次无需数据库迁移。上下文预算不一致、单步输出预算、公平等待仍未修复。
+
+**11:57 最新运行错误已定位：两次平台配额争用，另一次附件上下文检查。** 数据工程师运行 `01a1e783-77aa-7811-b093-b4cf0a59f1aa`、`01a1e790-ecef-7afc-a386-275394f891a9` 分别于 11:33:46、11:35:50 以 `model_quota_exceeded / minute_budget` 失败；后者没有上游调用。backend 配额覆盖为空，工作区默认每分钟 1,000,000；按当前四图投影预留 512,000，队长同时预留约 643,133—743,762，六个检查点账本回放均超限。等待每 60 秒一次、最多两分钟且没有公平队列，成员失败还触发新的队长恢复运行。此前 11:17:36 的 `attachment_context_budget_exceeded` 来自 API 按文本 JSON 字节检查，而执行侧可复用 provider token 测量，口径不一致；失败请求真实 token 未测得。详见[配额与上下文诊断](docs/engineering/native-quota-contention-diagnosis-20261117.zh.md)。本轮未修改配置、重跑业务或部署。11:57 汇总 completed 97、failed 54、cancelled 4，无其他状态，有效活动模型调用为 0；未据此声明 session lease 或容器状态。
+
+**此前部署核验状态：** 23000 运行 `harness-native-watch-20261116t084139z`，08:00 核查的 `/readyz`、四个 Harness 容器及 Native daemon 均健康，daemon 与 API 版本一致。数据库迁移集合和已保存模型配置未改变，13000 及其他 72 个容器未受影响。当时无活动运行、模型调用或 session lease；任务总数为 cancelled 4、completed 87、failed 51。11:01 工作区运行汇总为 cancelled 4、completed 92、failed 51，无其他状态；未据此重新声明模型调用或 session lease 状态。发布证据见 `.multica/harness-deploy/rollout-native-watch-20261116t084139z/`。
 
 **当前业务任务：YANG-18「瑕疵检查模型训练」（issue id `01a1e32f-e480-7a34-861a-73e0e59c430d`）仍处于 `blocked`，等待标注与人工审核。** 11 月 17 日已恢复原 CVAT task 391/data 384：经 task backup 确认原先暂存的 30 张与本地原图逐一同哈希，只补传其余 56 张；再次备份核验 86 张文件名、大小和 SHA-256 全匹配后才执行 multipart finish。`create:task-391` 已 finished；最终 size=86、6 个 job（743–748）、标签 562/563，尺寸与 86 张原图一致，标注为空，job 尚未分派。没有训练、评测或绕过 `HUMAN_REVIEWED`。脚本误把 `Upload-Multiple` 的 HTTP 200 空正文当失败，之后重传已暂存的 `001.jpg` 并收到 500；重复登记与 CVAT 2.18 上游唯一约束相符，但没有服务端异常栈可确认异常类型。用户指出最近成功任务为 task 390；在线核对为 85 张、6 jobs，task 391 相比它多出的 `002.jpg` 正好是第 86 张。`标注平台对接` 智能体技能也已更新分阶段 HTTP 判定及恢复步骤。细节与 request id 见[task 391 上传排查](docs/engineering/cvat-task-391-upload-diagnosis-20261117.zh.md)，私有逐文件收据位于忽略目录 `.multica/harness-deploy/cvat-recovery-20261117/`。
 
-**其他待确认项：** 23000 任务列表已有全新隔离浏览器的登录、rows/facets 与 CSRF 验收，但用户自己的浏览器是否恢复尚未确认。Native watcher 修复已部署，不过原生产运行 `01a1e350-428f-7238-8701-114e40bf5ad5` 仍保留失败记录，错误为 `model_response_empty`；候选副本上的真实摘要成功，不能据此声称原运行原因已确定或生产任务已恢复。11 月 14 日记录的 quota 与 incomplete response 也只是历史故障，继续处理前先读取实时任务和账本。
+**其他待确认项：** 23000 任务列表已有全新隔离浏览器的登录、rows/facets 与 CSRF 验收，但用户自己的浏览器是否恢复尚未确认。Native watcher 修复已部署，不过原生产运行 `01a1e350-428f-7238-8701-114e40bf5ad5` 仍保留失败记录，错误为 `model_response_empty`；候选副本上的真实摘要成功，不能据此声称原运行原因已确定或生产任务已恢复。11 月 14 日的 incomplete response 仍为历史故障；quota 已于 11 月 17 日再次出现，按上文新证据处理。
 
 **最新要求与已完成流程修正：用户明确「不需要你来标注，只需要将智能体执行流程整好」。** 默认流程已在 23000 的小队、队长、数据与标注工程师及绑定 CVAT skill 四处保存并回读核验：AI 预标注 → 原图与预标注导入 CVAT → 人工审核修改 → 智能体回收最新修正、校验并发布内部不可变 `HUMAN_REVIEWED` 版本。原先允许直接纯人工的默认路线已改正；不能省略预标注或把媒体上传当成交付。审核后通过任务评论的提及选择器 @数据工程师或 @小队恢复，当前没有 CVAT 审核事件自动接入；证据齐全后无需重复申请已授权的内部发布。仅改指令/skill，未启动智能体、未部署服务；task 391 仍为 86 张、零标注，配置修改前后运行数量一致。本地候选草稿已停止且未导入，不算预标注成果。详情见 [CVAT 智能体数据流程](docs/engineering/cvat-agent-workflow.zh.md)。
+**17:56 批处理流程加固：** 对比 13000 的 task 349 历史执行后，已将本地脚本辅助的清单/哈希/裁片/坐标/格式校验、按附件 id 持久化逐图进度、跨 Native 运行恢复、导入前全量门槛及导入后回读核验，写入 23000 数据工程师、队长、小队与 CVAT skill 配置。明确 13000 面向极坐标图的专用阈值算法不能直接用于当前 5120×5120 的“露铜/脏污”数据；图像判断仍由当前视觉模型负责。Native 每轮最多 128 步，task 391 已有 4 张旧 `needs_review` 记录须迁移保留。四项配置回读匹配且其他字段未改；未运行真实智能体，未改 task 391 或本地进度，不能视为实际标注闭环已验收。证据位于忽略目录 `.multica/harness-deploy/preannotation-compare-20261117/`。
+
+**11:01 已补齐「当前模型直接预标注」执行路径。** 用户转述的数据工程师报告来自最新运行 `01a1e74e-d1f0-77d9-9b29-2d03af3323ea`；其前一运行 `01a1e743-e9ea-7f38-b39c-c2c633770f07` 实际用 `gpt-6-luna` 成功读取四图，运行时图片能力可用，却因无检测权重/库而停止。四处配置现明确当前多模态模型本身就是视觉智能体，无须另接模型或额外智能体；按完整清单分批读图，每批保存原图坐标框、疑点和进度，四张只是单次请求限制。高分辨率小缺陷裁片覆盖并回映坐标；区分 detected/no_detection/needs_review/unread/failed，不能将不确定等同失败或将未读当负样本。本次更新前后运行数不变，未执行标注；不能把配置验证当作全批准确率或业务闭环验收。
 
 **11 月 14 日 Native 摘要恢复发布（历史发布背景）。** 版本标签为 `harness-compaction-recovery-20261114t040048z`；发布验收时 API、web 和 Native daemon 在线，13000 的四个容器未变化。摘要默认输出预算 65,536；仅明确输出耗尽或空回复能共用一次受限重试，失败不提交摘要。真实隔离任务复用了失败运行的 62 条持久消息和 pinned `glm-5.3-flash`，摘要及三次执行调用均 HTTP 200，读取本地验收文件并完成答复；原始消息保持完整。没有重试或写回原生产任务，也未开展训练/标注业务。细节见 [摘要恢复实现与验收](docs/engineering/native-context-compaction-solutions-20261114.zh.md)。
 
@@ -34,7 +57,7 @@
 
 11 月 13 日已完成附件、模型准入、按需视觉输入、原图下载和队长静默结束修复，并部署到 **23000**。使用 YANG-13 的真实图片和当前 GPT 模型完成了实际验收。
 
-**历史 Native 运行问题：** 11 月 14 日记录到 `native model quota exceeded` 和 `native model response incomplete; no partial tool calls were executed`。没有新证据表明这些错误当前仍在发生；摘要恢复真实任务通过也不能证明它们已修复。若再次出现，按失败运行、模型调用和配额账本分别诊断，不要与任务列表 CSRF 或摘要空回复混为一谈。
+**历史 Native 运行问题：** 11 月 14 日记录到 `native model quota exceeded` 和 `native model response incomplete; no partial tool calls were executed`。摘要恢复真实任务通过不能证明它们已修复；11 月 17 日 quota 已复现并完成新诊断，incomplete response 尚无本轮复现证据。按失败运行、模型调用和配额账本分别诊断，不要与任务列表 CSRF 或摘要空回复混为一谈。
 
 ## 工作区与协作约束
 
@@ -53,6 +76,7 @@
 - Native 图片输入授权修复已于 2026-11-16 部署；图片引用与 payload SHA-256 校验已实现。计划要求的隔离真实图片推理验收仍待完成，摘要验收不等于图片授权验收，详见[图片输入授权修复计划](docs/engineering/native-image-input-authorization-fix-plan.zh.md)。
 - 2026-11-17 YANG-18 的 CVAT task 391 已完成 86 张媒体导入和完整性核验，job 743–748 已创建但未分派/标注；上传 skill 已修正。训练/评测及审核发布仍未进行。
 - 同日已完成四处智能体流程配置修正及 API 回读：默认预标注必经、人工审核完成证据、评论提及恢复、断点续接与防重复导入、审核后内部发布。配置以外字段保持不变；未做真实标注闭环验收，未触发业务运行。
+- 11:01 进一步补齐当前模型直接视觉预标注的六步操作及队长/小队验收要求，四处 API 回读匹配、其他字段未变；skill 基础结构通过。task 391 仍为 86 张、零标注，更新未产生新运行；仅改在线文本与文档，未改 Go/前端运行时代码。
 - 23000 的 CSRF 修复已通过隔离浏览器验证；用户自己的浏览器仍待确认。
 
 ### 通用能力建设背景
@@ -121,6 +145,7 @@ SHA-256：`316b9120fe388fca8abf83103ef2323b403438aef57692f946c2be6e5cc8df23`。
 - 最近成功 task 390 已在线核实为 85 张、6 jobs；task 391 相比其文件集合多出 `002.jpg`，对应本批 86 张。task 390 原上传 HTTP 记录未找到。
 - “标注平台对接”智能体技能已更新 Upload-Multiple（HTTP 200，空正文可成功）、multipart Finish（HTTP 202 + rq_id）、暂存盘点及完整性复核规则。
 - 后续先由配置后的数据智能体生成 AI 预标注，在既有 task 391 导入并完整回读，再交人工审核修改；不得交付空标注任务让人工从零开始。审核完成后回收最新修正、重新导出和拆分/校验，再发布内部版本；在此之前不要训练或评测。不得重复建 task、覆盖人工修改或绕过 `HUMAN_REVIEWED`。
+- 无专用检测器不再作为预标注阻塞：当前模型图片能力实际可用，走其自身视觉通路并按批持久化；仅在真实工具/权限/细节覆盖/预算受限时保留完成与剩余证据并报告具体缺项。不能只抽看四张就停止，也不能要求 AI 草稿先等同人工金标准。
 - 当前无 CVAT 审核完成事件接入。人工完成后须通过对应 Multica 任务评论的提及选择器 @数据与标注工程师或 @模型训练小队恢复；通知是执行触发，不是额外的内部发布审批。只改了配置与 skill，不能声称已建成强制工作流状态机或已验收真实闭环。
 - 当前没有可发布的 `HUMAN_REVIEWED` 数据版本、job 分派/审核证据或冻结的 train/val/test 清单。旧 YANG-3/YANG-13 数据版本不适用于本批数据。
 
@@ -130,10 +155,12 @@ SHA-256：`316b9120fe388fca8abf83103ef2323b403438aef57692f946c2be6e5cc8df23`。
 
 ### Native 模型错误：区分已修复机制与未解决结果
 
+- 11 月 17 日配额拒绝已再次实际出现，并通过六个历史检查点的准入 SQL 回放复现；不再仅为历史待观察项。需要分离单步输出预算与能力上限、修正过度预留和公平等待，并统一附件/API 与执行侧上下文检查。具体证据与待验收范围见[最新诊断](docs/engineering/native-quota-contention-diagnosis-20261117.zh.md)。
+- 本轮智能体已使用自身视觉能力并保存 `preannotations/progress.json`：4 张 needs_review、82 张 unread，没有框。实际执行目录是 `yang-18-9ec04b1dafd4/workdir/`；CVAT task 391 仍为 86 张、version 0、空标注。进度保留不等于业务完成，不要清空检查点或由维护方代做标注。
 - 授权 watcher 优化已部署，自动化测试和候选慢摘要通过；生产运行 `01a1e350-428f-7238-8701-114e40bf5ad5` 仍保留 `failed`，错误映射为 `model_response_empty`，checkpoint version 58。没有重试生产运行。
 - 候选副本上的真实摘要 HTTP 200（56,301 输入 / 887 输出 token，version 60→61），证明该历史可在候选环境完成摘要；不证明原生产空响应的原因，也不恢复生产 task。
 - 图片输入授权修复也已部署，但隔离真实图片推理验收仍待完成；不要把上述摘要请求当作图片通路验收。
-- 11 月 14 日记录的 quota exceeded 与 incomplete response 仍属历史故障，未据此认定当前仍在发生。后续先查实时 task、session、model_call 和 provider termination，再分别诊断空响应、配额拒绝与不完整终态；不要批量重跑或直接扩大配额。
+- 11 月 14 日的 incomplete response 仍是历史记录；11 月 17 日配额拒绝已有新证据。后续先查实时 task、session、model_call 和 provider termination，再分别诊断空响应、配额拒绝与不完整终态；不要批量重跑或直接扩大配额。
 
 ### 业务状态边界
 
@@ -141,10 +168,10 @@ YANG-18 上传阻塞已解决；当前 issue 仍为 `blocked`，原因转为 86 
 
 ## 下一步计划
 
-1. 本次仅修正并核验流程配置，按用户要求不触发标注。后续执行依 [CVAT 智能体数据流程](docs/engineering/cvat-agent-workflow.zh.md)：数据智能体先在 task 391 生成/导入预标注、完整回读并交人工审核 jobs 743–748；人工完成后评论提及恢复，智能体回收最新修正、重新导出、校验并发布已授权内部版本。按来源和近重复组隔离并冻结 train/val/test，人工审核发布前不得训练/评测。
+1. 本次仅修正并核验流程配置，按用户要求不触发标注。后续执行依 [CVAT 智能体数据流程](docs/engineering/cvat-agent-workflow.zh.md)：没有现成匹配检测器时，数据智能体直接用当前多模态模型遍历完整清单，逐批读图、保存原图框/疑点/状态与进度，在 task 391 导入预标注、完整回读并交人工审核 jobs 743–748；人工完成后评论提及恢复，智能体回收最新修正、重新导出、校验并发布已授权内部版本。按来源和近重复组隔离并冻结 train/val/test，人工审核发布前不得训练/评测。
 2. 完成 23000 任务列表的用户浏览器确认；失败时采集新请求证据，不沿用旧 CSRF 日志推断。
 3. 按[图片输入授权修复计划](docs/engineering/native-image-input-authorization-fix-plan.zh.md)完成隔离真实图片推理验收，核对授权图片进入 provider、checkpoint 保留规范引用，以及越权/篡改图片在 provider 调用前被拒绝。
-4. 若继续排查 Native 历史失败，先读取实时 task、session checkpoint、model_call outcome、provider termination、reserved/charged token 与配额窗口；分开处理 `model_response_empty`、quota exceeded 和 incomplete response。不要自动重试原生产 task。
+4. 默认 token 限额关闭已发布并验收服务状态，真实业务恢复依用户安排，不自动重试原生产 task。其余[11 月 17 日问题](docs/engineering/native-quota-contention-diagnosis-20261117.zh.md)继续独立优化：每步输出预算、可信用量预留、公平可恢复等待、队长恢复触发合并、统一媒体投影预算。历史 `model_response_empty` 和 incomplete response 另查。
 5. 后续部署使用唯一镜像版本和匹配的私有发布证据；变更 Native daemon 或远程作业服务前，确认活动任务及所有远程 namespace 作业并备份。
 6. CVAT 流程修正仅更新四处在线配置/skill 与文档，没有改仓库运行时代码；随后按用户要求将此前 Native 修复及本次文档分组提交到本地分支，未推送或重新部署。基础 skill 结构与配置回读检查不能代替真实业务闭环测试；未为此新增运行。
 
@@ -153,10 +180,10 @@ YANG-18 上传阻塞已解决；当前 issue 仍为 `blocked`，原因转为 86 
 | 项目 | 位置或标识 |
 | --- | --- |
 | 本次目标实例 | `http://172.16.66.249:23000` |
-| 当前运行版本标签 | `harness-native-watch-20261116t084139z` |
-| 当前发布证据 | `.multica/harness-deploy/rollout-native-watch-20261116t084139z/`，含新镜像 digest、备份、切换记录和候选真实摘要验收 |
+| 当前运行版本标签 | `harness-token-budgets-20261117t060001z` |
+| 当前发布证据 | `.multica/harness-deploy/rollout-token-budgets-20261117t060001z/`，含镜像/二进制哈希、备份、切换与 API 验证、编译默认值探针 |
 | 当前发布指针 | `.multica/harness-deploy/current-runtime-rollout` 指向当前活动目录；普通文本文件，不是 symlink |
-| 上一套私有目录 | `.multica/harness-deploy/rollout-compaction-recovery-20261114t040048z/`，不能作为 11 月 16 日 backend digest 证据 |
+| 上一套私有目录 | `.multica/harness-deploy/rollout-native-watch-20261116t084139z/`，不能作为 11 月 17 日 backend digest 证据 |
 | Compose 管理 | `deploy/harness/compose.sh`，固定项目 `multica-harness` |
 | API / Web / DB / nginx | `multica-harness-backend-1` / `multica-harness-frontend-1` / `multica-harness-postgres-1` / `multica-harness-proxy-1` |
 | 数据卷 | `multica-harness_pgdata`、`multica-harness_backend_uploads` |
@@ -171,7 +198,7 @@ YANG-18 上传阻塞已解决；当前 issue 仍为 `blocked`，原因转为 86 
 
 **13000 是另一个 Multica 实例，必须保持正常。** 不要使用根目录 selfhost 命令或假定 `make down` 可以管理本实例。开发 DB 测试仍使用仓库管理环境，不能混用线上数据库。
 
-当前发布目录 `.multica/harness-deploy/rollout-native-watch-20261116t084139z/` 中有 `release.json`、`verification.json`、`real-task-acceptance.json`、构建与切换日志、数据库和附件备份、旧环境和 daemon 备份，以及 `activate.py` 切换/回退脚本。原始附件备份沿前次发布保留；下载最新上传前需重新备份。
+当前发布目录 `.multica/harness-deploy/rollout-token-budgets-20261117t060001z/` 中有 `release.json`、`verification.json`、`api-verification.json`、`compiled-limits.json`、构建/切换日志、新数据库与附件备份、旧环境/daemon 及 `activate.py` 切换/回退脚本。真实摘要历史验收在上一发布目录，本次仅服务/API 和准入配置验收，未重跑业务。下载最新上传或下一次切换前需重新备份。
 
 远程作业服务升级记录位于前一个目录 `.multica/harness-deploy/rollout-native-attachment-workflow-20261113t103300z/` 的 `job-upgrade.json`、`upgrade-jobs.py`、`native-jobs-before`。平台版本回退不会自动回退这个独立服务；先核实活跃作业再操作。
 

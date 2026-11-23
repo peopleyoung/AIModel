@@ -205,6 +205,7 @@ reverse proxy 뒤에 배포한다면 실제 proxy 네트워크를 입력해야 �
 | `MULTICA_LLM_BASE_URL` | 비어 있음 | OpenAI 호환 endpoint |
 | `MULTICA_LLM_DEFAULT_MODEL` | `gpt-5.6-luna` | 서버 LLM 호출에 허용되는 유일한 모델 |
 | `MULTICA_LLM_CAPABILITIES_JSON` | 비어 있음 | 검증된 네이티브 모델 기능. 비워 두면 네이티브 실행 비활성화 |
+| `MULTICA_PREANNOTATION_CONNECTIONS_JSON` | 비어 있음 | 재개 가능한 AI 사전 주석 처리를 위한 워크스페이스별 CVAT 연결. 미설정 시 비활성화 |
 | `MULTICA_LLM_LIMITS_JSON` | 기본 한도 | 모든 API 복제본과 용도가 PostgreSQL 할당량 공유. SDK 재시도는 별도로 집계 |
 | `MULTICA_LLM_MAX_RETRIES` | `2` | 호출당 재시도 상한. `0`은 재시도 비활성화, `1`–`5`는 최대 N회 |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | 보조 생성 요청에 `chat_template_kwargs: {"enable_thinking": false}`를 첨부. 해당 필드를 해석하는 gateway용 |

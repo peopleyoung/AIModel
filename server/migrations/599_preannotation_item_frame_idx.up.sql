@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY preannotation_item_frame_idx ON preannotation_item(workflow_id,frame_index);

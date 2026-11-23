@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -26,6 +27,11 @@ import (
 // nativeAttachment always reads the storage object through the API. No signed
 // URL, redirect, raw path, or storage credential enters a model request.
 func (h *Handler) nativeAttachment(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, []byte, error) {
+	if batch, err := pa.TaskBatch(task.Context); err != nil {
+		return db.Attachment{}, nil, err
+	} else if batch != nil {
+		return h.nativePreannotationAttachment(r, task, id)
+	}
 	att, err := h.nativeAttachmentRecord(r, task, id)
 	if err != nil {
 		return db.Attachment{}, nil, err
@@ -167,6 +173,9 @@ func (h *Handler) hydrateNativeAttachments(r *http.Request, taskID string, req l
 				variant, err := prepareNativeAttachmentImage(r.Context(), att.ContentType, data)
 				if err != nil {
 					return llm.Request{}, err
+				}
+				if batch, _ := pa.TaskBatch(task.Context); batch != nil {
+					variant = llm.ImageInput{ContentType: "image/jpeg", Data: data}
 				}
 				total += len(variant.Data)
 				message.Images = append(message.Images, variant)

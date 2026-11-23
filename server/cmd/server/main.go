@@ -837,7 +837,17 @@ func main() {
 	// missing because of an unusual partial-migration state — by
 	// logging them on the tick that fails and retrying on the next
 	// cycle, so a temporary outage does not crash the server.
+	if err := h.ConfigurePreannotation(os.Getenv("MULTICA_PREANNOTATION_CONNECTIONS_JSON")); err != nil {
+		slog.Error("invalid preannotation configuration")
+		os.Exit(1)
+	}
 	schedulerMgr := scheduler.NewManager(pool, scheduler.Options{})
+	if h.Preannotation != nil {
+		if err := schedulerMgr.Register(scheduler.PreannotationJob(h.Preannotation)); err != nil {
+			slog.Error("scheduler: register preannotation", "error", err)
+			os.Exit(1)
+		}
+	}
 	if err := schedulerMgr.Register(scheduler.TaskUsageHourlyJob(pool)); err != nil {
 		slog.Warn("scheduler: failed to register task_usage_hourly rollup job", "error", err)
 	}

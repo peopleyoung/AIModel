@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS preannotation_workflow_active_issue_idx;

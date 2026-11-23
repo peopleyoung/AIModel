@@ -19,6 +19,9 @@ const (
 // teardown. Adding a table requires an explicit ownership decision here; the
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
+	"preannotation_workflow":             workspaceDelete,
+	"preannotation_item":                 workspaceDelete,
+	"preannotation_unit":                 workspaceDelete,
 	"model_call":                         workspaceDelete,
 	"activity_log":                       workspaceDelete,
 	"agent":                              workspaceDelete,

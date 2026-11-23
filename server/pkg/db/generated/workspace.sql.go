@@ -55,7 +55,13 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 }
 
 const deleteWorkspace = `-- name: DeleteWorkspace :exec
-WITH cleared_native_sessions AS (
+WITH cleared_preannotation_units AS (
+ DELETE FROM preannotation_unit WHERE workspace_id=$1
+), cleared_preannotation_items AS (
+ DELETE FROM preannotation_item WHERE workflow_id IN (SELECT id FROM preannotation_workflow WHERE workspace_id=$1)
+), cleared_preannotation_workflows AS (
+ DELETE FROM preannotation_workflow WHERE workspace_id=$1
+), cleared_native_sessions AS (
     DELETE FROM native_session WHERE workspace_id = $1
 ),
 cleared_workspace_models AS (
