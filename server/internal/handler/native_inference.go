@@ -163,30 +163,38 @@ func (h *Handler) loadNativeInferenceRun(r *http.Request, taskID string, req llm
 }
 
 func (h *Handler) authorizeNativeInference(r *http.Request, taskID string, req llm.NativeRequest) error {
-	task, err := h.loadNativeInferenceRun(r, taskID, req)
+	_, row, err := h.authorizeNativeInferenceLease(r, taskID, req)
 	if err != nil {
 		return err
-	}
-	sessionID, err := util.ParseUUID(req.SessionID)
-	if err != nil {
-		return nativeAuthorizationDeniedError("session_lease", "native inference requires a session")
-	}
-	lease, err := util.ParseUUID(req.LeaseToken)
-	if err != nil {
-		return nativeAuthorizationDeniedError("session_lease", "native inference requires a lease")
-	}
-	row, err := h.Queries.GetNativeSessionForClaim(r.Context(), db.GetNativeSessionForClaimParams{
-		ID: sessionID, WorkspaceID: parseUUID(middleware.DaemonWorkspaceIDFromContext(r.Context())),
-		AgentID: task.AgentID, TaskID: task.ID, DispatchedAt: task.DispatchedAt, LeaseToken: lease, ExpectedVersion: req.SessionVersion,
-	})
-	if err != nil {
-		return nativeAuthorizationQueryError("session_lease", err, "native inference lease is no longer current")
 	}
 	var checkpoint agentstate.Checkpoint
 	if json.Unmarshal(row.Checkpoint, &checkpoint) != nil || !nativeInferenceHistoryMatches(checkpoint, req.Input.Messages) {
 		return nativeAuthorizationDeniedError("checkpoint_history", "native inference must use the durable model history")
 	}
 	return nil
+}
+
+func (h *Handler) authorizeNativeInferenceLease(r *http.Request, taskID string, req llm.NativeRequest) (db.AgentTaskQueue, db.NativeSession, error) {
+	task, err := h.loadNativeInferenceRun(r, taskID, req)
+	if err != nil {
+		return db.AgentTaskQueue{}, db.NativeSession{}, err
+	}
+	sessionID, err := util.ParseUUID(req.SessionID)
+	if err != nil {
+		return db.AgentTaskQueue{}, db.NativeSession{}, nativeAuthorizationDeniedError("session_lease", "native inference requires a session")
+	}
+	lease, err := util.ParseUUID(req.LeaseToken)
+	if err != nil {
+		return db.AgentTaskQueue{}, db.NativeSession{}, nativeAuthorizationDeniedError("session_lease", "native inference requires a lease")
+	}
+	row, err := h.Queries.GetNativeSessionForClaim(r.Context(), db.GetNativeSessionForClaimParams{
+		ID: sessionID, WorkspaceID: parseUUID(middleware.DaemonWorkspaceIDFromContext(r.Context())),
+		AgentID: task.AgentID, TaskID: task.ID, DispatchedAt: task.DispatchedAt, LeaseToken: lease, ExpectedVersion: req.SessionVersion,
+	})
+	if err != nil {
+		return db.AgentTaskQueue{}, db.NativeSession{}, nativeAuthorizationQueryError("session_lease", err, "native inference lease is no longer current")
+	}
+	return task, row, nil
 }
 
 // Image bytes are transient transport data; durable references remain the
@@ -397,9 +405,20 @@ func (w *nativeInferenceWatchHandle) setCause(reason string) {
 // when authorization is denied. Transient lookup failures are retried a
 // bounded number of times because a failed query is not proof of revocation.
 func (h *Handler) watchNativeInference(ctx context.Context, cancel context.CancelFunc, r *http.Request, taskID string, req llm.NativeRequest, purpose string) *nativeInferenceWatchHandle {
+	return h.watchNativeModel(ctx, cancel, r, taskID, req, purpose, h.authorizeNativeInference)
+}
+
+func (h *Handler) watchNativeCompaction(ctx context.Context, cancel context.CancelFunc, r *http.Request, taskID string, req llm.NativeRequest) *nativeInferenceWatchHandle {
+	return h.watchNativeModel(ctx, cancel, r, taskID, req, "summary", func(r *http.Request, taskID string, req llm.NativeRequest) error {
+		_, _, err := h.authorizeNativeInferenceLease(r, taskID, req)
+		return err
+	})
+}
+
+func (h *Handler) watchNativeModel(ctx context.Context, cancel context.CancelFunc, r *http.Request, taskID string, req llm.NativeRequest, purpose string, authorize func(*http.Request, string, llm.NativeRequest) error) *nativeInferenceWatchHandle {
 	return watchNativeInferenceWithProbe(ctx, cancel, nativeInferenceAuthorizationPollInterval, nativeInferenceAuthorizationMaxFailures,
 		func() nativeAuthorizationCheck {
-			return nativeAuthorizationCheckFor(h.authorizeNativeInference(r.WithContext(ctx), taskID, req))
+			return nativeAuthorizationCheckFor(authorize(r.WithContext(ctx), taskID, req))
 		},
 		func(event nativeInferenceWatchEvent) {
 			if event.reason == "authorization_restored" {

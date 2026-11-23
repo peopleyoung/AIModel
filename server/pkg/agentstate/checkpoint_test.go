@@ -2,6 +2,8 @@ package agentstate
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/multica-ai/multica/server/pkg/llm"
@@ -87,5 +89,20 @@ func TestCheckpointTransitionPreservesJSONMeaning(t *testing.T) {
 	after.Messages[0].ToolCalls[0].Arguments = after.Tools[0].Call.Arguments
 	if ValidateTransition(before, after, 1024) == nil {
 		t.Fatal("changed large integer was accepted as unchanged history")
+	}
+}
+
+func TestCheckpointRetainsImageReferencesAcrossBatches(t *testing.T) {
+	before := Checkpoint{Messages: make([]llm.ModelMessage, 0, 4)}
+	for i := 0; i < 4; i++ {
+		before.Messages = append(before.Messages, llm.ModelMessage{Role: "user", Content: fmt.Sprintf("Analyze image batch %d", i+1), ImageRefs: []llm.ImageRef{{Path: fmt.Sprintf("frames/%d.png", i), SHA256: strings.Repeat("a", 64)}}})
+	}
+	after := before
+	after.Messages = append(append([]llm.ModelMessage(nil), before.Messages...), llm.ModelMessage{Role: "user", Content: "Analyze image batch 5", ImageRefs: []llm.ImageRef{{Path: "frames/4.png", SHA256: strings.Repeat("b", 64)}}})
+	if err := after.Validate(1024); err != nil {
+		t.Fatalf("durable history rejected the fifth image batch: %v", err)
+	}
+	if err := ValidateTransition(before, after, 1024); err != nil {
+		t.Fatalf("append-only image batch transition rejected: %v", err)
 	}
 }

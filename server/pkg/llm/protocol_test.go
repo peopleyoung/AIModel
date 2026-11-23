@@ -2,6 +2,8 @@ package llm
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -30,6 +32,30 @@ func TestHistoryPairsEveryCallExactlyOnce(t *testing.T) {
 				t.Fatalf("valid=%v error=%v", tc.valid, err)
 			}
 		})
+	}
+}
+
+func TestRequestLimitsImagesInCurrentBatchNotDurableHistory(t *testing.T) {
+	messages := make([]ModelMessage, 0, 5)
+	for i := 0; i < 5; i++ {
+		refs := []ImageRef{{Path: fmt.Sprintf("frames/%d.png", i), SHA256: strings.Repeat("a", 64)}}
+		if i == 4 {
+			refs = []ImageRef{
+				{Path: "frames/4a.png", SHA256: strings.Repeat("a", 64)},
+				{Path: "frames/4b.png", SHA256: strings.Repeat("b", 64)},
+				{Path: "frames/4c.png", SHA256: strings.Repeat("c", 64)},
+				{Path: "frames/4d.png", SHA256: strings.Repeat("d", 64)},
+			}
+		}
+		messages = append(messages, ModelMessage{Role: "user", Content: fmt.Sprintf("Analyze image batch %d", i+1), ImageRefs: refs})
+	}
+	request := Request{Messages: messages, MaxOutputTokens: 100}
+	if err := request.Validate(fixtureCapabilities()); err != nil {
+		t.Fatalf("request rejected historical image batches: %v", err)
+	}
+	request.Messages = append(request.Messages, ModelMessage{Role: "user", Content: "Additional current image", ImageRefs: []ImageRef{{Path: "frames/current.png", SHA256: strings.Repeat("e", 64)}}})
+	if err := request.Validate(fixtureCapabilities()); err == nil || !strings.Contains(err.Error(), "at most four workspace images per request") {
+		t.Fatalf("request with more than four current images was not rejected: %v", err)
 	}
 }
 

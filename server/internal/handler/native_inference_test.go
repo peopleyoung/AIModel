@@ -175,7 +175,12 @@ func TestNativeInferenceRevocationCancelsAnOpenStream(t *testing.T) {
 			dbfx.Insert(t, "daemon_token", testutil.Cols{"workspace_id": testWorkspaceID, "daemon_id": machine, "token_hash": auth.HashToken(token), "expires_at": time.Now().Add(time.Hour)})
 			input := llm.NativeRequest{Attempt: 1, DispatchedAt: dispatched.Format(time.RFC3339Nano), LeaseToken: uuid.NewString(), Input: llm.Request{MaxOutputTokens: 100, Messages: []llm.ModelMessage{{Role: "user", Content: "private request"}}}}
 			if compact {
-				input.Input.Messages = []llm.ModelMessage{{Role: "system", Content: "permissions"}, {Role: "user", Content: "prior request"}, {Role: "assistant", Content: "prior result"}, {Role: "user", Content: "private request"}}
+				input.Input.Messages = []llm.ModelMessage{
+					{Role: "system", Content: "permissions"},
+					{Role: "user", Content: "Analyze image batch 1 of 1", ImageRefs: []llm.ImageRef{{Path: "frames/frame.png", SHA256: strings.Repeat("a", 64)}}},
+					{Role: "assistant", Content: "prior result"},
+					{Role: "user", Content: "private request"},
+				}
 			}
 			history, _ := json.Marshal(map[string]any{"messages": input.Input.Messages})
 			input.SessionID = dbfx.Insert(t, "native_session", testutil.Cols{"workspace_id": testWorkspaceID, "agent_id": agentID, "scope_type": scopeType, "scope_id": scopeID,
@@ -210,6 +215,13 @@ func TestNativeInferenceRevocationCancelsAnOpenStream(t *testing.T) {
 				t.Fatalf("model step rejected before opening stream: %d %s", response.Code, response.Body.String())
 			case <-ctx.Done():
 				t.Fatal("model stream did not open")
+			}
+			if compact {
+				select {
+				case <-stopped:
+					t.Fatal("summary authorization rejected durable image references before revocation")
+				case <-time.After(2500 * time.Millisecond):
+				}
 			}
 			switch revoke {
 			case "issue":

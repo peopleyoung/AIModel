@@ -130,7 +130,6 @@ func ValidateHistory(messages []ModelMessage, maxArgumentBytes int, allowPending
 	seen := make(map[string]bool)
 	pending := make(map[string]bool)
 	totalImageBytes := 0
-	totalWorkspaceImages := 0
 	for i, m := range messages {
 		if m.Reasoning != nil {
 			if err := validateReasoning(m); err != nil {
@@ -149,10 +148,6 @@ func ValidateHistory(messages []ModelMessage, maxArgumentBytes int, allowPending
 		workspaceImages := len(m.ImageRefs)
 		if len(m.Images) > workspaceImages {
 			workspaceImages = len(m.Images)
-		}
-		totalWorkspaceImages += workspaceImages
-		if totalWorkspaceImages > 4 {
-			return errors.New("llm: at most four workspace images per request")
 		}
 		if (len(m.ImageRefs) > 0 || len(m.Images) > 0) && m.Role != "user" {
 			return errors.New("llm: image input requires a user message")
@@ -234,7 +229,34 @@ func (r Request) Validate(c Capabilities) error {
 	if r.requiredTool != "" && !names[r.requiredTool] {
 		return errors.New("llm: required tool is not available")
 	}
+	if err := validateWorkspaceImagesPerRequest(r.Messages); err != nil {
+		return err
+	}
 	return ValidateHistory(r.Messages, c.MaxToolArgumentBytes, false)
+}
+
+func validateWorkspaceImagesPerRequest(messages []ModelMessage) error {
+	latestImageBatch := -1
+	for i, message := range messages {
+		if strings.HasPrefix(message.Content, "Analyze image batch ") {
+			latestImageBatch = i
+		}
+	}
+	total := 0
+	for i, message := range messages {
+		if i < latestImageBatch && strings.HasPrefix(message.Content, "Analyze image batch ") {
+			continue
+		}
+		count := len(message.ImageRefs)
+		if len(message.Images) > count {
+			count = len(message.Images)
+		}
+		total += count
+		if total > 4 {
+			return errors.New("llm: at most four workspace images per request")
+		}
+	}
+	return nil
 }
 
 func validToolName(s string) bool {

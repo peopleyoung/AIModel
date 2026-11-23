@@ -30,6 +30,12 @@ func TestRepeatedReadProjectionKeepsLatestStateWritesAndAudit(t *testing.T) {
 	if err := llm.ValidateHistory(projected, 65536, false); err != nil {
 		t.Fatal(err)
 	}
+	projectedAgain := (Checkpoint{Messages: projected}).ModelMessages()
+	firstProjection, _ := json.Marshal(projected)
+	secondProjection, _ := json.Marshal(projectedAgain)
+	if string(firstProjection) != string(secondProjection) {
+		t.Fatal("repeated-read projection is not idempotent")
+	}
 	after, _ := json.Marshal(cp)
 	if string(original) != string(after) || !cp.MatchesMessages(projected) || !cp.MatchesMessages(cp.Messages) {
 		t.Fatal("projection mutated durable history or failed authorization")

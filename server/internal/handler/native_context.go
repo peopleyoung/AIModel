@@ -57,7 +57,7 @@ func (h *Handler) compactNativeCheckpoint(r *http.Request, task db.AgentTaskQueu
 	defer cancel()
 	ctx = llm.WithCallScope(ctx, llm.CallScope{WorkspaceID: uuidToString(current.WorkspaceID), TaskID: uuidToString(task.ID), SessionID: uuidToString(current.ID), Purpose: "summary"})
 	claim := llm.NativeRequest{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt.Time.Format(time.RFC3339Nano), SessionID: session.ID, SessionVersion: session.Version, LeaseToken: session.LeaseToken, Input: llm.Request{Messages: session.Checkpoint.ModelMessages()}}
-	watch := h.watchNativeInference(ctx, cancel, r, uuidToString(task.ID), claim, "summary")
+	watch := h.watchNativeCompaction(ctx, cancel, r, uuidToString(task.ID), claim)
 	defer watch.Stop(cancel)
 	response, err := client.Complete(ctx, request, nil)
 	// A summary has no tools and does not commit until CAS below. One shared

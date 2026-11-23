@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -61,6 +62,10 @@ func TestNativeSessionLeaseVersionAndRecovery(t *testing.T) {
 	testutil.Call(t, h.NativeCheckpoint, request(agentstate.CheckpointRequest{Claim: claim, Session: old}, "save")).Want(http.StatusConflict)
 	// A heartbeat racing a successful save/summary may carry the old version.
 	testutil.Call(t, h.NativeCheckpoint, request(agentstate.CheckpointRequest{Claim: claim, Session: old}, "renew")).Want(http.StatusOK)
+	for i := 0; i < 5; i++ {
+		session.Checkpoint.Messages = append(session.Checkpoint.Messages, llm.ModelMessage{Role: "user", Content: fmt.Sprintf("Analyze image batch %d", i+1), ImageRefs: []llm.ImageRef{{Path: fmt.Sprintf("frames/%d.png", i), SHA256: strings.Repeat("a", 64)}}})
+	}
+	testutil.Call(t, h.NativeCheckpoint, request(agentstate.CheckpointRequest{Claim: claim, Session: session}, "save")).Want(http.StatusOK).JSON(&session)
 	otherLease := old
 	otherLease.LeaseToken = uuid.NewString()
 	testutil.Call(t, h.NativeCheckpoint, request(agentstate.CheckpointRequest{Claim: claim, Session: otherLease}, "renew")).Want(http.StatusConflict)
