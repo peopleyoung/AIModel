@@ -30,11 +30,17 @@ type Limits struct {
 }
 
 func DefaultLimits() Limits {
-	return Limits{16, 4, 600, 60, 4_000_000, 1_000_000}
+	return Limits{
+		GlobalConcurrent:           16,
+		WorkspaceConcurrent:        4,
+		GlobalRequestsPerMinute:    600,
+		WorkspaceRequestsPerMinute: 60,
+	}
 }
 
-// ParseLimits overlays explicit positive limits onto the deployment defaults.
-// Configuration is shared by all API replicas; zero never disables a guard.
+// ParseLimits overlays explicit limits onto the deployment defaults.
+// Zero disables only the corresponding token budget. Concurrency and request
+// limits must stay positive. All API replicas must use the same configuration.
 func ParseLimits(raw string) (Limits, error) {
 	limits := DefaultLimits()
 	if strings.TrimSpace(raw) != "" {
@@ -47,8 +53,11 @@ func ParseLimits(raw string) (Limits, error) {
 			return Limits{}, errors.New("model limits must be one JSON object with known fields")
 		}
 	}
-	if limits.GlobalConcurrent < 1 || limits.WorkspaceConcurrent < 1 || limits.GlobalRequestsPerMinute < 1 || limits.WorkspaceRequestsPerMinute < 1 || limits.GlobalTokensPerMinute < 1 || limits.WorkspaceTokensPerMinute < 1 || limits.GlobalTokensPerMinute > 1_000_000_000_000 || limits.WorkspaceTokensPerMinute > 1_000_000_000_000 {
-		return Limits{}, errors.New("model limits must be positive and token limits at most 1000000000000")
+	if limits.GlobalConcurrent < 1 || limits.WorkspaceConcurrent < 1 || limits.GlobalRequestsPerMinute < 1 || limits.WorkspaceRequestsPerMinute < 1 {
+		return Limits{}, errors.New("model concurrency and request limits must be positive")
+	}
+	if limits.GlobalTokensPerMinute < 0 || limits.WorkspaceTokensPerMinute < 0 || limits.GlobalTokensPerMinute > 1_000_000_000_000 || limits.WorkspaceTokensPerMinute > 1_000_000_000_000 {
+		return Limits{}, errors.New("model token limits must be between 0 and 1000000000000; 0 disables the token budget")
 	}
 	return limits, nil
 }
@@ -126,11 +135,15 @@ func (c *Controller) Acquire(ctx context.Context, call llm.Call) (func(context.C
 		return nil, llm.ErrAdmissionUnavailable
 	}
 	l := c.limits
-	if call.ReservedTokens > l.GlobalTokensPerMinute || call.ReservedTokens > l.WorkspaceTokensPerMinute {
+	if (l.GlobalTokensPerMinute > 0 && call.ReservedTokens > l.GlobalTokensPerMinute) ||
+		(l.WorkspaceTokensPerMinute > 0 && call.ReservedTokens > l.WorkspaceTokensPerMinute) {
 		c.metrics.RecordModelAdmission(call.Scope.Purpose, "denied")
 		return nil, &llm.QuotaError{Reason: "request_exceeds_minute_budget"}
 	}
-	if totals.GlobalActive >= l.GlobalConcurrent || totals.WorkspaceActive >= l.WorkspaceConcurrent || totals.ScopeActive > 0 || totals.GlobalRequests >= l.GlobalRequestsPerMinute || totals.WorkspaceRequests >= l.WorkspaceRequestsPerMinute || call.ReservedTokens > l.GlobalTokensPerMinute-totals.GlobalTokens || call.ReservedTokens > l.WorkspaceTokensPerMinute-totals.WorkspaceTokens {
+	if totals.GlobalActive >= l.GlobalConcurrent || totals.WorkspaceActive >= l.WorkspaceConcurrent || totals.ScopeActive > 0 ||
+		totals.GlobalRequests >= l.GlobalRequestsPerMinute || totals.WorkspaceRequests >= l.WorkspaceRequestsPerMinute ||
+		(l.GlobalTokensPerMinute > 0 && call.ReservedTokens > l.GlobalTokensPerMinute-totals.GlobalTokens) ||
+		(l.WorkspaceTokensPerMinute > 0 && call.ReservedTokens > l.WorkspaceTokensPerMinute-totals.WorkspaceTokens) {
 		c.metrics.RecordModelAdmission(call.Scope.Purpose, "denied")
 		delay, reason := time.Minute, "minute_budget"
 		if totals.GlobalActive >= l.GlobalConcurrent || totals.WorkspaceActive >= l.WorkspaceConcurrent || totals.ScopeActive > 0 {

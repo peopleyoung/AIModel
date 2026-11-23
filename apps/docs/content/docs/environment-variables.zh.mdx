@@ -209,7 +209,9 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `MULTICA_LLM_MAX_RETRIES` | `2` | 单次调用的重试上限；`0` 表示禁用重试，`1`–`5` 表示最多重试 N 次 |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | 在辅助生成请求中附带 `chat_template_kwargs: {"enable_thinking": false}`，供支持该字段的网关关闭模型思考 |
 
-所有 API 副本必须设置相同限额。留空时，全局/工作区并发为 16/4，每分钟请求上限为 600/60，每分钟 Token 预算为 4,000,000/1,000,000。JSON 可部分覆盖正数配置：`global_concurrent`、`workspace_concurrent`、`global_requests_per_minute`、`workspace_requests_per_minute`、`global_tokens_per_minute`、`workspace_tokens_per_minute`。每次调用先预留输入字节数加输出上限，图片至少预留声明的上下文窗口；收到有效用量后结算，未报告用量时保留估算。这是 Token 准入预算，不是金额消费上限。
+所有 API 副本必须设置相同限额。留空时，全局/工作区并发为 16/4，每分钟请求上限为 600/60，两项 token 预算默认关闭。JSON 可部分覆盖：`global_concurrent`、`workspace_concurrent`、`global_requests_per_minute`、`workspace_requests_per_minute`、`global_tokens_per_minute`、`workspace_tokens_per_minute`。任一 token 字段设为正整数即启用对应预算，设为 `0` 则关闭；并发和请求频率限制必须为正数。已有显式正数 token 配置继续生效。修改配置后重启后端生效。
+
+关闭 token 预算后，准入和用量记账仍然执行。每次调用先记录文本字节数加输出上限的估算；图片请求剔除编码后的图片字节，每图增加 65,536 token，估算封顶为配置上下文。收到有效用量后结算，未报告用量时保留估算。可选 token 预算约束调用准入，不代表金额消费上限或提供方额度；模型上下文和输出限制仍然有效。
 
 在 API 服务中显式配置 `MULTICA_LLM_DEFAULT_MODEL` 和已经验证的 `MULTICA_LLM_CAPABILITIES_JSON`。以下数值仅为格式示例，不代表任何模型的实际限制：
 

@@ -209,7 +209,9 @@ allowlist の正確な判定順序は[ログインとサインアップ](/auth-s
 | `MULTICA_LLM_MAX_RETRIES` | `2` | 1 回の呼び出しあたりのリトライ上限。`0` はリトライ無効、`1`〜`5` は最大 N 回 |
 | `MULTICA_LLM_DISABLE_THINKING` | `false` | 補助生成リクエストに `chat_template_kwargs: {"enable_thinking": false}` を付加。このフィールドを解釈する gateway 用 |
 
-すべての API レプリカで同じ上限を設定してください。既定の全体/ワークスペース上限は、同時実行 16/4、毎分リクエスト 600/60、毎分 Token 4,000,000/1,000,000 です。JSON で `global_concurrent`、`workspace_concurrent`、`global_requests_per_minute`、`workspace_requests_per_minute`、`global_tokens_per_minute`、`workspace_tokens_per_minute` の正の値を部分指定できます。各試行前に入力バイト数と出力上限を予約し、画像では宣言済みコンテキスト長以上を予約します。有効な使用量で精算し、未報告時は見積もりを維持します。これは Token の受付予算であり、金額の支出上限ではありません。
+すべての API レプリカで同じ上限を設定してください。既定の全体/ワークスペース上限は、同時実行 16/4、毎分リクエスト 600/60 です。両方の token 予算は既定で無効です。JSON で `global_concurrent`、`workspace_concurrent`、`global_requests_per_minute`、`workspace_requests_per_minute`、`global_tokens_per_minute`、`workspace_tokens_per_minute` を部分指定できます。token フィールドは正の整数で対応する予算を有効化し、`0` で無効化します。同時実行とリクエストの上限は正の値が必要です。既存の明示的な正の token 予算は引き続き有効です。変更はバックエンドの再起動後に反映されます。
+
+token 予算を無効にしても、受付制御と使用量の記録は継続します。各試行ではテキストのバイト数と出力上限を見積もりとして記録します。画像リクエストはエンコード済み画像のバイト数を除外し、画像ごとに 65,536 token を加算し、設定済みコンテキスト長を見積もりの上限とします。有効な使用量で精算し、未報告時は見積もりを維持します。任意の token 予算は受付を制御するもので、支出額やプロバイダーの上限ではありません。モデルのコンテキストと出力上限は引き続き適用されます。
 
 API サーバーで `MULTICA_LLM_DEFAULT_MODEL` と検証済みの `MULTICA_LLM_CAPABILITIES_JSON` を明示してください。以下は形式例であり、モデルの制限値ではありません。
 
