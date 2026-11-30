@@ -203,7 +203,15 @@ EOF
 # a function aborts the script under `set -e` when fn's last command fails, and
 # "no process is listening" is the normal answer here, not an error.
 port_listener_pid() {
-  lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true
+  # Linux lsof 4.93 skips processes with parentheses in their names, including
+  # Next's process title. Read socket ownership directly with ss on Linux;
+  # macOS continues to use lsof. Both paths select listening sockets only.
+  if [ "$(uname -s)" = Linux ] && command -v ss >/dev/null 2>&1; then
+    ss -H -ltnp "sport = :$1" 2>/dev/null \
+      | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1 || true
+  else
+    lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true
+  fi
 }
 
 port_free() { [ -z "$(port_listener_pid "$1")" ]; }

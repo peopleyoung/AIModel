@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Registry-level behaviour of scripts/dev-env.sh, with no services started.
+# Registry-level behaviour of scripts/dev-env.sh, with no application services.
 #
 # Everything here runs against a throwaway MULTICA_DEV_HOME holding hand-written
-# manifests, so the verbs are exercised end to end without a database, a
-# backend, or a port.
+# manifests, so the verbs are exercised end to end without a database or
+# backend. A short-lived local TCP listener verifies real process ownership.
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -283,6 +283,40 @@ assert_listener_ownership nested owned 100 420 310
 assert_listener_ownership recorded owned 100 200 200 200
 assert_listener_ownership external external 100 999 999
 assert_nested_listener_is_recorded
+
+# Exercise a real listener with Next's process title. Older Linux lsof releases
+# skip processes whose names contain parentheses, even when their sockets and
+# parent tree are visible. Port detection must still establish actual ownership.
+assert_named_listener_is_detected() (
+  source "$root_dir/scripts/dev-env.sh"
+  STATE_DIR="$tmp_dir/named-listener"
+  mkdir -p "$STATE_DIR"
+  node -e '
+    const fs = require("node:fs");
+    const net = require("node:net");
+    process.title = "next-server (v16.3.8)";
+    const server = net.createServer();
+    server.listen(0, "127.0.0.1", () => {
+      fs.writeFileSync(process.argv[1], `${process.pid} ${server.address().port}\n`);
+    });
+  ' "$STATE_DIR/socket" &
+  local child=$! pid port attempt listener
+  trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true' EXIT
+  for attempt in $(seq 1 50); do
+    [ ! -s "$STATE_DIR/socket" ] || break
+    sleep 0.1
+  done
+  [ -s "$STATE_DIR/socket" ] || fail "named listener did not start"
+  read -r pid port < "$STATE_DIR/socket"
+  printf '%s\n' "$child" > "$(pid_file web)"
+  listener="$(port_listener_pid "$port")"
+  [ "$listener" = "$pid" ] || fail "named listener PID = $listener, want $pid"
+  record_component_listener web "$port" >/dev/null \
+    || fail "named listener ownership could not be recorded"
+  [ "$(cat "$(listener_pid_file web)")" = "$pid" ] \
+    || fail "named listener ownership record has the wrong PID"
+)
+assert_named_listener_is_detected
 
 # Stopping first records an owned nested listener before killing the launcher's
 # process group. An unrelated port occupant never receives a signal.
