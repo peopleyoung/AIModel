@@ -3,7 +3,7 @@ package protocol
 const (
 	// NativeRuntimeV1 covers claim generation, durable sessions and the
 	// authorized model/tool loop. Build labels cannot substitute for it.
-	DaemonCapabilityNativeRuntimeV1 = "native-runtime-v1"
+	DaemonCapabilityNativeRuntimeV1 = "deepseek-harness-v1"
 	NativeRuntimeVersion            = 1
 	MinimumNativeRuntimeVersion     = 1
 )

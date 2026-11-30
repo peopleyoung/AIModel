@@ -30,6 +30,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/awakeclock"
+	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
@@ -1055,7 +1056,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// Start workspace sync loop to discover newly created workspaces.
 	go d.workspaceSyncLoop(ctx)
 	go d.terminalReportReplayLoop(ctx)
-	go d.nativeJobWatchLoop(ctx)
 
 	taskWakeups := make(chan taskWakeup, 256)
 	go d.taskWakeupLoop(ctx, taskWakeups)
@@ -1146,7 +1146,7 @@ func (d *Daemon) findRuntime(id string) *Runtime {
 
 // nativeRuntimes returns the sole runtime hosted by this daemon.
 func (d *Daemon) nativeRuntimes() []map[string]string {
-	return []map[string]string{{"name": "Multica Native", "type": "native", "version": d.cfg.CLIVersion, "status": "online"}}
+	return []map[string]string{{"name": "DeepSeek Harness", "type": "native", "version": harness.Version, "status": "online"}}
 }
 
 func cloneRuntimeEntries(in []map[string]string) []map[string]string {
@@ -4637,7 +4637,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AgentName:                        agentName,
 		AgentInstructions:                instructions,
 		AgentSkills:                      convertSkillsForEnv(skills),
-		DisabledRuntimeSkills:            convertDisabledRuntimeSkillsForEnv(task.Agent, task.RuntimeID, provider),
 		Repos:                            convertReposForEnv(task.Repos),
 		ProjectID:                        task.ProjectID,
 		ProjectTitle:                     task.ProjectTitle,
@@ -4786,15 +4785,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		var err error
 		env, err = d.reuseExecutionEnvironment(prepareCtx, execenv.ReuseParams{
 			WorkspacesRoot: d.cfg.WorkspacesRoot,
-			Profile:        d.cfg.Profile,
 			// The canonical path the lock was taken on. Handing Reuse the raw
 			// PriorWorkDir instead would re-resolve it, so the directory we
 			// locked and the directory we use could differ.
-			WorkDir:         priorWorkDir,
-			Provider:        provider,
-			ResumeSessionID: task.PriorSessionID,
-			McpConfig:       effectiveMcpConfig,
-			Task:            taskCtx,
+			WorkDir:  priorWorkDir,
+			Provider: provider,
+			Task:     taskCtx,
 		})
 		if err != nil {
 			return TaskResult{}, asEnvironmentSetupFailure(fmt.Errorf("reuse execution environment: %w", err))
@@ -4814,14 +4810,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			}
 		}
 		// Reuse can decline (nil) and fall through to a fresh Prepare below.
-		// Whether it did decides whether an env-root-scoped session store — the
-		// Hermes overlay's task-local state.db — carried over from the prior task.
+		// Official Harness sessions are stored separately from the workdir.
 	}
 	if env == nil {
 		var err error
 		prepParams := execenv.PrepareParams{
 			WorkspacesRoot:  d.cfg.WorkspacesRoot,
-			Profile:         d.cfg.Profile,
 			WorkspaceID:     task.WorkspaceID,
 			WorkspaceSlug:   task.WorkspaceSlug,
 			TaskID:          task.ID,
@@ -4831,7 +4825,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			// it implies; preparation must not try to take it again.
 			EnvRootPreclaimed: true,
 			Provider:          provider,
-			McpConfig:         effectiveMcpConfig,
 			Task:              taskCtx,
 		}
 		if localAssignment.UsesWorktree() {
@@ -5166,13 +5159,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	for key, value := range sanitizeAgentEnv(agentCustomEnv) {
 		agentEnv[key] = value
 	}
-	backend, closeNative, err := d.nativeBackend(ctx, task, env.WorkDir, agentEnv, effectiveMcpConfig, nativeTrustedBrokerEndpoints(remoteMCPConfig))
+	backend, closeNative, err := d.harnessBackend(ctx, task, env.WorkDir, agentEnv, effectiveMcpConfig, runtimeBrief)
 	if err != nil {
 		return TaskResult{}, err
 	}
 	defer closeNative()
 	taskStart := time.Now()
-	execOpts := agent.ExecOptions{SystemPrompt: runtimeBrief, EnableTaskSupplement: taskSupplementNegotiated, Cwd: env.WorkDir, Timeout: d.cfg.AgentTimeout}
+	execOpts := agent.ExecOptions{EnableTaskSupplement: taskSupplementNegotiated, ResumeSessionID: task.PriorSessionID, Cwd: env.WorkDir, Timeout: d.cfg.AgentTimeout}
 	// A quick-actions refresh task from a server that predates server-side
 	// generation (MUL-5573). This daemon no longer has a suggestion pass to run
 	// it with, and it must NOT fall through to the ordinary chat path below:
@@ -5351,7 +5344,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			errMsg = fmt.Sprintf("%s execution %s", provider, result.Status)
 		}
 		if provider == "native" {
-			// Native recovery is driven by its journal and SQL checkpoint.
+			// Harness recovery uses its official local JSONL session.
 			// Text classifiers must not spawn a fresh run after a partial stream
 			// or reinterpret an unknown write as a retryable network failure.
 			return TaskResult{Status: "blocked", Comment: errMsg, SessionID: result.SessionID,
@@ -5442,7 +5435,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 
 	// Only negotiated sessions may claim additions. Stop and join delivery
 	// before the caller reports the task's terminal state to the server.
-	if opts.EnableTaskSupplement && (session.Supplement != nil || session.SupplementWithID != nil) && session.SupplementReady != nil {
+	if opts.EnableTaskSupplement && session.Supplement != nil && session.SupplementReady != nil {
 		supplementCtx, cancelSupplements := context.WithCancel(agentCtx)
 		supplementsDone := make(chan struct{})
 		wakeup, unsubscribe := d.taskSupplementSignals.subscribe(taskID)
@@ -5670,7 +5663,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 				lastActivityAt.Store(int64(awakeclock.Now()))
 				switch msg.Type {
 				case agent.MessageStatus:
-					// Native emits the session ID after the durable checkpoint
+					// Harness emits the session ID after the official prompt receipt
 					// exists. Pin it once for crash recovery.
 
 					if msg.SessionID != "" && !sessionPinned.Swap(true) {
@@ -6269,25 +6262,6 @@ func convertSkillsForEnv(skills []SkillData) []execenv.SkillContextForEnv {
 				Content: f.Content,
 			})
 		}
-	}
-	return result
-}
-
-func convertDisabledRuntimeSkillsForEnv(agentData *AgentData, runtimeID, provider string) []execenv.RuntimeSkillRefForEnv {
-	if agentData == nil || len(agentData.DisabledRuntimeSkills) == 0 {
-		return nil
-	}
-	result := make([]execenv.RuntimeSkillRefForEnv, 0, len(agentData.DisabledRuntimeSkills))
-	for _, skill := range agentData.DisabledRuntimeSkills {
-		if skill.RuntimeID != runtimeID || skill.Provider != provider {
-			continue
-		}
-		result = append(result, execenv.RuntimeSkillRefForEnv{
-			Root:   skill.Root,
-			Key:    skill.Key,
-			Name:   skill.Name,
-			Plugin: skill.Plugin,
-		})
 	}
 	return result
 }

@@ -38,6 +38,9 @@ archives:
       - LICENSE*
       - README*
       - NOTICE
+      - src: "packages/harness-runtime/release/{{ .Os }}-{{ .Arch }}/**/*"
+        dst: harness-runtime
+        strip_parent: false
     formats:
       - tar.gz
     format_overrides:
@@ -52,6 +55,9 @@ archives:
       - LICENSE*
       - README*
       - NOTICE
+      - src: "packages/harness-runtime/release/{{ .Os }}-{{ .Arch }}/**/*"
+        dst: harness-runtime
+        strip_parent: false
     formats:
       - tar.gz
     format_overrides:
@@ -88,5 +94,6 @@ brews:
     # identifier, so declaring "Apache-2.0" here would be a false claim.
     install: |
       bin.install "multica"
+      bin.install "harness-runtime"
     test: |
       system "#{bin}/multica", "version"

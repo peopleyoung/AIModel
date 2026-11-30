@@ -1106,7 +1106,7 @@ func (c *Client) Register(ctx context.Context, req map[string]any) (*RegisterRes
 	returnedNative := slices.ContainsFunc(resp.Runtimes, func(runtime Runtime) bool { return runtime.Provider == "native" })
 	if offeredNative || returnedNative {
 		if !resp.NativeRuntimeProtocol.Supports(protocol.NativeRuntimeVersion) || !slices.Contains(resp.ServerCapabilities, protocol.DaemonCapabilityNativeRuntimeV1) {
-			return nil, errors.New("server does not support native-runtime-v1; upgrade the API before registering a native daemon")
+			return nil, errors.New("server does not support deepseek-harness-v1; upgrade the API before registering a native daemon")
 		}
 		if offeredNative && !returnedNative {
 			return nil, errors.New("server did not register the offered native runtime")

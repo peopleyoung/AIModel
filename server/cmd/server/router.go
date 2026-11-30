@@ -43,7 +43,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/storage"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
-	"github.com/multica-ai/multica/server/pkg/agentstate"
 	composiosdk "github.com/multica-ai/multica/server/pkg/composio"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
@@ -261,10 +260,9 @@ type RouterOptions struct {
 	// switch. It follows its LLMMaxRetries sibling in being injected rather
 	// than read here, for the same fail-the-boot-in-main-only reason: the raw
 	// value is validated by parseLLMDisableThinking before the router exists.
-	LLMDisableThinking     bool
-	LLMCapabilities        llm.Capabilities
-	NativeCompactionPolicy agentstate.CompactionPolicy
-	LLMLimits              modelcontrol.Limits
+	LLMDisableThinking bool
+	LLMCapabilities    llm.Capabilities
+	LLMLimits          modelcontrol.Limits
 
 	// ComposioHTTPClient supplies the outbound transport for the Composio SDK.
 	// Nil uses the SDK default.
@@ -453,7 +451,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		LLMMaxRetries:            opts.LLMMaxRetries,
 		LLMDisableThinking:       opts.LLMDisableThinking,
 		LLMCapabilities:          opts.LLMCapabilities,
-		NativeCompactionPolicy:   opts.NativeCompactionPolicy,
 		LLMLimits:                opts.LLMLimits,
 		ModelCallMetrics:         opts.BusinessMetrics,
 		ServerVersion:            normalizeServerVersion(version),
@@ -1574,6 +1571,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 		r.Post("/register", h.DaemonRegister)
 		r.Get("/native/config", h.NativeModelConfig)
+		r.Post("/tasks/{taskId}/harness/{attempt}/{dispatch}/v1/*", h.HarnessModelProxy)
+		r.Post("/tasks/{taskId}/harness/preannotation/result", h.HarnessSubmitPreannotation)
+		r.Post("/tasks/{taskId}/harness/attachment", h.HarnessReadAttachment)
 		r.Post("/deregister", h.DaemonDeregister)
 		r.Post("/heartbeat", h.DaemonHeartbeat)
 		r.Get("/ws", h.DaemonWebSocket)
@@ -1604,13 +1604,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/runtimes/{runtimeId}/local-skills/import/{requestId}/result", h.ReportLocalSkillImportResult)
 
 		r.Get("/tasks/{taskId}/status", h.GetTaskStatus)
-		r.Post("/tasks/{taskId}/native/inference", h.NativeInference)
-		r.Post("/tasks/{taskId}/native/preannotation/result", h.NativeSubmitPreannotation)
-		r.Post("/tasks/{taskId}/native/attachment", h.NativeReadAttachment)
-		r.Post("/tasks/{taskId}/native/session", h.AcquireNativeSession)
-		r.Post("/tasks/{taskId}/native/checkpoint/{operation}", h.NativeCheckpoint)
-		r.Post("/tasks/{taskId}/native/write-result", h.NativeWriteResult)
-		r.Post("/tasks/{taskId}/native/job-event", h.NativeJobEvent)
 		r.Post("/tasks/{taskId}/start", h.StartTask)
 		r.Post("/tasks/{taskId}/supplements/claim", h.ClaimTaskSupplement)
 		r.Post("/tasks/{taskId}/supplements/{commentId}/ack", h.AckTaskSupplement)
@@ -1664,7 +1657,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cloudPATVerifier, cfSigner))
 		r.Use(middleware.RefreshCloudFrontCookies(cfSigner))
-		r.Use(h.NativeWrite)
 
 		// Plugin Action API. Called by the HOST PAGE on the signed-in user's
 		// session after a surface asks for something over the postMessage

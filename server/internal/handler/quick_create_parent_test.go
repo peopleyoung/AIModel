@@ -295,7 +295,7 @@ func TestQuickCreateIssueParentTrustBoundary(t *testing.T) {
 			t.Fatalf("set legacy daemon version: %v", err)
 		}
 		defer testPool.Exec(ctx,
-			`UPDATE agent_runtime SET provider='native', metadata = jsonb_build_object('cli_version', $1::text, 'capabilities', jsonb_build_array('native-runtime-v1')) WHERE id = $2`,
+			`UPDATE agent_runtime SET provider='native', metadata = jsonb_build_object('cli_version', $1::text, 'capabilities', jsonb_build_array('deepseek-harness-v1')) WHERE id = $2`,
 			agent.MinQuickCreateFieldsCLIVersion, runtimeID,
 		)
 

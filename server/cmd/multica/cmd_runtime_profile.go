@@ -8,29 +8,14 @@ import (
 	"os"
 
 	"sort"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
-// ---------------------------------------------------------------------------
-// `multica runtime profile ...` — custom runtime profiles (MUL-3284)
-//
-// A runtime profile lets a workspace declare a custom agent runtime built on
-// top of a supported protocol family (the routing backend) but launched via a
-// site-specific command_name (e.g. a wrapper that injects credentials). The
-// profile lives server-side and is workspace-scoped; the daemon resolves the
-// command_name on each host's PATH at registration time.
-//
-// `set-path` / `unset-path` are the per-machine escape hatch: they record a
-// profile_id -> absolute executable path mapping in this machine's local CLI
-// config so the daemon can launch a profile whose command isn't on PATH (or
-// pick a specific install among several). That mapping never leaves the
-// machine — it is not sent to the server.
-// ---------------------------------------------------------------------------
+// Historical profiles remain readable and removable. CLI profile writes are
+// rejected locally because only the managed Harness can execute tasks.
 
 var runtimeProfileCmd = &cobra.Command{
 	Use:   "profile",
@@ -117,22 +102,6 @@ func runtimeProfilesPath(workspaceID string) string {
 	return fmt.Sprintf("/api/workspaces/%s/runtime-profiles", workspaceID)
 }
 
-// validateProtocolFamily checks a protocol family against the canonical agent
-// whitelist client-side so an obvious typo fails fast with a helpful list
-// instead of an opaque server 400.
-func validateProtocolFamily(family string) error {
-	if !agent.IsSupportedType(family) {
-		return fmt.Errorf("invalid --protocol-family %q: must be one of %s",
-			family, strings.Join(agent.SupportedTypes, ", "))
-	}
-	return nil
-}
-
-// NOTE: a --visibility flag is intentionally NOT exposed in v1. The server
-// forces every profile to 'workspace' because the read paths do not yet
-// enforce 'private' (exposing it would leak "private" profiles). Re-add once
-// creator-visibility filtering exists. Follow-up: MUL-3308.
-
 func runRuntimeProfileList(cmd *cobra.Command, _ []string) error {
 	client, err := newAPIClient(cmd)
 	if err != nil {
@@ -193,16 +162,6 @@ func runRuntimeProfileDelete(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("delete runtime profile: %w", err)
 	}
 	fmt.Printf("Deleted runtime profile %s\n", profileID)
-	return nil
-}
-
-// outputRuntimeProfile renders a single profile honoring --output.
-func outputRuntimeProfile(cmd *cobra.Command, profile map[string]any) error {
-	output, _ := cmd.Flags().GetString("output")
-	if output == "json" {
-		return cli.PrintJSON(os.Stdout, profile)
-	}
-	printRuntimeProfileTable([]map[string]any{profile})
 	return nil
 }
 

@@ -6,9 +6,30 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+
+	openai "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
 )
+
+func TestOversizedAdmissionStopsSDKRetries(t *testing.T) {
+	upstream := &countingHTTPClient{}
+	ledger := &recordedAdmission{}
+	client := New(Config{BaseURL: "http://model.invalid", DefaultModel: "fixture", Admission: ledger, HTTPClient: upstream})
+	attempts := 0
+	_, err := client.sdk.Chat.Completions.New(context.Background(), openai.ChatCompletionNewParams{
+		Model: "fixture", MaxTokens: openai.Int(128),
+		Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage(strings.Repeat("A", MaxRequestBytes))},
+	}, option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		attempts++
+		return next(r)
+	}))
+	if !errors.Is(err, ErrRequestTooLarge) || attempts != 1 || upstream.requests.Load() != 0 || len(ledger.calls) != 0 {
+		t.Fatalf("deterministic size rejection retried or reached admission/upstream: attempts=%d upstream=%d reservations=%d error=%v", attempts, upstream.requests.Load(), len(ledger.calls), err)
+	}
+}
 
 type recordedAdmission struct {
 	mu         sync.Mutex

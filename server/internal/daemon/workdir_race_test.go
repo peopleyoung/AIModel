@@ -129,7 +129,8 @@ func TestRunTask_StartTaskCalledAfterWorkdirOnDisk(t *testing.T) {
 		runtimeIndex:   map[string]Runtime{"rt-1": {ID: "rt-1", Provider: "native"}},
 		activeEnvRoots: make(map[string]int),
 		cfg: Config{
-			WorkspacesRoot: workspacesRoot,
+			HarnessDistribution: filepath.Join(t.TempDir(), "missing-harness"),
+			WorkspacesRoot:      workspacesRoot,
 			Agents: map[string]AgentEntry{
 				"native": {Path: missingBin, Model: ""},
 			},
@@ -172,8 +173,9 @@ func TestRunTask_InjectsPrivateTaskTempDir(t *testing.T) {
 		WorkspaceID: workspaceID, TaskID: taskID})
 
 	captureFile := filepath.Join(t.TempDir(), "agent-env.txt")
-	srv := httptest.NewServer(newNativeLifecycleFixture(t, `if [ -d "$TMPDIR" ]; then tmpdir_exists=yes; else tmpdir_exists=no; fi
-printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP" "$tmpdir_exists" > "$CAPTURE_FILE"`))
+	fixture, harnessRoot := newHarnessLifecycleFixture(t, `if [ -d "$TMPDIR" ]; then tmpdir_exists=yes; else tmpdir_exists=no; fi
+printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP" "$tmpdir_exists" > "$CAPTURE_FILE"`)
+	srv := httptest.NewServer(fixture)
 	t.Cleanup(srv.Close)
 
 	d := &Daemon{
@@ -183,10 +185,11 @@ printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP"
 		runtimeIndex:   map[string]Runtime{"rt-1": {ID: "rt-1", Provider: "native"}},
 		activeEnvRoots: make(map[string]int),
 		cfg: Config{
-			WorkspacesRoot:   workspacesRoot,
-			NativeAllowShell: true,
-			AgentTimeout:     5 * time.Second,
-			ServerBaseURL:    srv.URL,
+			HarnessDistribution: harnessRoot,
+			WorkspacesRoot:      workspacesRoot,
+			NativeAllowShell:    true,
+			AgentTimeout:        5 * time.Second,
+			ServerBaseURL:       srv.URL,
 			Agents: map[string]AgentEntry{
 				"native": {},
 			},
@@ -194,14 +197,15 @@ printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP"
 	}
 
 	task := Task{
-		ID:                   taskID,
-		NativeInputTaskID:    taskID,
-		RemoteMCPDaemonToken: "mdt_fixture",
-		WorkspaceID:          workspaceID,
-		RuntimeID:            "rt-1",
-		IssueID:              "issue-private-temp",
-		AgentID:              "agent-private-temp",
-		AuthToken:            "mat_private_temp",
+		ID:                        taskID,
+		CapabilityProtocolVersion: "deepseek-harness-v1",
+		NativeInputTaskID:         taskID,
+		RemoteMCPDaemonToken:      "mdt_fixture",
+		WorkspaceID:               workspaceID,
+		RuntimeID:                 "rt-1",
+		IssueID:                   "issue-private-temp",
+		AgentID:                   "agent-private-temp",
+		AuthToken:                 "mat_private_temp",
 		Agent: &AgentData{
 			ID:            "agent-private-temp",
 			RuntimeConfig: []byte(`{"shell":true}`),
@@ -400,8 +404,9 @@ func TestRunTask_TaskTempBaseOverride(t *testing.T) {
 	taskID := "task-temp-base"
 
 	captureFile := filepath.Join(t.TempDir(), "agent-env.txt")
-	srv := httptest.NewServer(newNativeLifecycleFixture(t, `if [ -d "$TMPDIR" ]; then tmpdir_exists=yes; else tmpdir_exists=no; fi
-printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP" "$tmpdir_exists" > "$CAPTURE_FILE"`))
+	fixture, harnessRoot := newHarnessLifecycleFixture(t, `if [ -d "$TMPDIR" ]; then tmpdir_exists=yes; else tmpdir_exists=no; fi
+printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP" "$tmpdir_exists" > "$CAPTURE_FILE"`)
+	srv := httptest.NewServer(fixture)
 	t.Cleanup(srv.Close)
 
 	d := &Daemon{
@@ -411,10 +416,11 @@ printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP"
 		runtimeIndex:   map[string]Runtime{"rt-1": {ID: "rt-1", Provider: "native"}},
 		activeEnvRoots: make(map[string]int),
 		cfg: Config{
-			WorkspacesRoot:   workspacesRoot,
-			NativeAllowShell: true,
-			AgentTimeout:     5 * time.Second,
-			ServerBaseURL:    srv.URL,
+			HarnessDistribution: harnessRoot,
+			WorkspacesRoot:      workspacesRoot,
+			NativeAllowShell:    true,
+			AgentTimeout:        5 * time.Second,
+			ServerBaseURL:       srv.URL,
 			Agents: map[string]AgentEntry{
 				"native": {},
 			},
@@ -422,14 +428,15 @@ printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\nTMPDIR_EXISTS=%s\n' "$TMPDIR" "$TMP" "$TEMP"
 	}
 
 	task := Task{
-		ID:                   taskID,
-		NativeInputTaskID:    taskID,
-		RemoteMCPDaemonToken: "mdt_fixture",
-		WorkspaceID:          workspaceID,
-		RuntimeID:            "rt-1",
-		IssueID:              "issue-temp-base",
-		AgentID:              "agent-temp-base",
-		AuthToken:            "mat_temp_base",
+		ID:                        taskID,
+		CapabilityProtocolVersion: "deepseek-harness-v1",
+		NativeInputTaskID:         taskID,
+		RemoteMCPDaemonToken:      "mdt_fixture",
+		WorkspaceID:               workspaceID,
+		RuntimeID:                 "rt-1",
+		IssueID:                   "issue-temp-base",
+		AgentID:                   "agent-temp-base",
+		AuthToken:                 "mat_temp_base",
 		Agent: &AgentData{
 			ID:            "agent-temp-base",
 			RuntimeConfig: []byte(`{"shell":true}`),
@@ -513,9 +520,10 @@ printf 'ran\n' > "$CAPTURE_FILE"
 		runtimeIndex:   map[string]Runtime{"rt-1": {ID: "rt-1", Provider: "native"}},
 		activeEnvRoots: make(map[string]int),
 		cfg: Config{
-			WorkspacesRoot: workspacesRoot,
-			AgentTimeout:   5 * time.Second,
-			ServerBaseURL:  srv.URL,
+			HarnessDistribution: filepath.Join(t.TempDir(), "missing-harness"),
+			WorkspacesRoot:      workspacesRoot,
+			AgentTimeout:        5 * time.Second,
+			ServerBaseURL:       srv.URL,
 			Agents: map[string]AgentEntry{
 				"native": {Path: fakeBin, Model: ""},
 			},
@@ -598,7 +606,8 @@ func TestRunTask_ExtendsPrepareLeaseDuringStartTask(t *testing.T) {
 		activeEnvRoots:      make(map[string]int),
 		prepareLeaseRefresh: 10 * time.Millisecond,
 		cfg: Config{
-			WorkspacesRoot: workspacesRoot,
+			HarnessDistribution: filepath.Join(t.TempDir(), "missing-harness"),
+			WorkspacesRoot:      workspacesRoot,
 			Agents: map[string]AgentEntry{
 				"native": {Path: missingBin, Model: ""},
 			},
@@ -718,7 +727,8 @@ func prepareTimeoutStopsLeaseDuringBlockedStart(t *testing.T, budget time.Durati
 		taskPrepareTimeout:  budget,
 		prepareLeaseRefresh: leaseRefresh,
 		cfg: Config{
-			WorkspacesRoot: workspacesRoot,
+			HarnessDistribution: filepath.Join(t.TempDir(), "missing-harness"),
+			WorkspacesRoot:      workspacesRoot,
 			Agents: map[string]AgentEntry{
 				"native": {Path: fakeBin},
 			},

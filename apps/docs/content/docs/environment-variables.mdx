@@ -197,7 +197,7 @@ For setup steps, see [GitHub integration](/github-integration#self-hosting-setup
 
 ## Server-side LLM
 
-This deployment configures one OpenAI-compatible endpoint and model for auxiliary generation and Multica Native execution. The API server holds the upstream credential; native daemons send authorized model steps to the API server.
+Environment LLM variables configure the fallback for server model calls. Workspace settings can instead supply multiple enabled model configurations, selected per agent. Provider keys remain on the API server; the daemon uses the authorized task model gateway.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -220,7 +220,7 @@ Set an explicit `MULTICA_LLM_DEFAULT_MODEL` and verified `MULTICA_LLM_CAPABILITI
 {"streaming_tool_calls":true,"json_object":true,"context_tokens":32768,"max_output_tokens":4096,"max_tool_argument_bytes":65536,"max_tools":64}
 ```
 
-Open Runtimes and select the execution computer. Each computer registers Multica Native. Creating an agent uses the deployment model; arbitrary model overrides and CLI profiles are rejected. File writes and shell commands are disabled by default. Enable `MULTICA_NATIVE_ALLOW_WRITE=true` and `MULTICA_NATIVE_ALLOW_SHELL=true` separately when needed. Shell tools run with the daemon user’s operating system permissions; use a container, VM or dedicated user when isolation is required.
+Open Runtimes and select the execution computer. Each computer registers the built-in DeepSeek Harness. Agents select an enabled workspace model or follow its default. External AI CLI profiles are retired. File writes and shell commands are disabled by default. Enable `MULTICA_NATIVE_ALLOW_WRITE=true` and `MULTICA_NATIVE_ALLOW_SHELL=true` separately when needed. Shell tools run with the daemon user’s operating system permissions; use a container, VM or dedicated user when isolation is required.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -230,9 +230,9 @@ Open Runtimes and select the execution computer. Each computer registers Multica
 
 MCP tools support stdio and remote HTTP/SSE under existing permissions. Stdio requires shell permission. Sampling, resources and prompts are not exposed. Native sessions persist model/tool history and checkpoints on the server; skills are loaded through native tools.
 
-Auxiliary generation sends the first chat message for titles and up to six tail messages for follow-up suggestions. Native execution sends its system instructions, conversation, tool definitions, and tool results. Empty API key AND base URL disable all these server model calls; auxiliary UI features degrade, while native runs report missing configuration. Existing deployments must complete the documented drain and binding migration before restarting daemons on this release.
+Clearing environment credentials disables that fallback; it does not disable separately saved workspace models. A run without any usable model configuration reports a configuration error.
 
-Native streams never retry after a partial response or restart an entire run automatically. Transport retries before response headers follow `MULTICA_LLM_MAX_RETRIES`. `MULTICA_LLM_DISABLE_THINKING` applies to auxiliary generation only.
+The model gateway forwards one admitted request. Official Harness owns model retries; partial streams and uncertain business writes are never replayed by Multica. `MULTICA_LLM_MAX_RETRIES` and `MULTICA_LLM_DISABLE_THINKING` configure auxiliary server generation.
 
 ## Daemon configuration
 

@@ -402,8 +402,6 @@ DELETE FROM agent_runtime WHERE id = $1;
 -- FK cannot block an otherwise dependency-free delete.
 WITH target AS (
     SELECT agent.id, agent.workspace_id FROM agent WHERE agent.runtime_id = $1 AND agent.kind = 'system'
-), cleared_native_sessions AS (
-    DELETE FROM native_session s USING target t WHERE s.agent_id = t.id AND s.workspace_id = t.workspace_id
 )
 DELETE FROM agent WHERE agent.id IN (SELECT target.id FROM target);
 

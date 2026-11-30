@@ -2,10 +2,9 @@ import { app } from "electron";
 import { execFile } from "child_process";
 import { createHash } from "crypto";
 import { createReadStream, createWriteStream, existsSync } from "fs";
-import { chmod, mkdir, rename, rm } from "fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm } from "fs/promises";
 import { join, dirname } from "path";
 import { pipeline } from "stream/promises";
-import { tmpdir } from "os";
 import { Readable } from "stream";
 
 import { selectPlatformReleaseAssetName } from "./cli-release-asset";
@@ -102,8 +101,9 @@ async function installFresh(): Promise<string> {
   }
   const url = `${GITHUB_LATEST_BASE}/${assetName}`;
 
-  const workDir = join(tmpdir(), `multica-cli-${Date.now()}`);
-  await mkdir(workDir, { recursive: true });
+  await mkdir(dirname(target), { recursive: true });
+  const workDir = await mkdtemp(join(dirname(target), "multica-cli-install-"));
+  let keepBackup = false;
 
   try {
     const archivePath = join(workDir, assetName);
@@ -123,10 +123,44 @@ async function installFresh(): Promise<string> {
       );
     }
 
+    const runtimeSource = join(workDir, "harness-runtime");
+    if (!existsSync(join(runtimeSource, "manifest.json"))) {
+      throw new Error(`archive ${assetName} did not contain the managed Harness runtime`);
+    }
     await mkdir(dirname(target), { recursive: true });
-    await rm(target, { force: true }).catch(() => {});
-    await rename(extractedBin, target);
-    await chmod(target, 0o755);
+    const runtimeTarget = join(dirname(target), "harness-runtime");
+    const runtimeBackup = join(workDir, "previous-runtime");
+    const binaryBackup = join(workDir, "previous-binary");
+    const hadRuntime = existsSync(runtimeTarget);
+    const hadBinary = existsSync(target);
+    if (hadRuntime) await rename(runtimeTarget, runtimeBackup);
+    try {
+      if (hadBinary) await rename(target, binaryBackup);
+      await rename(runtimeSource, runtimeTarget);
+      await rename(extractedBin, target);
+      await chmod(target, 0o755);
+    } catch (error) {
+      const restores = await Promise.allSettled([
+        (async () => {
+          await rm(runtimeTarget, { recursive: true, force: true });
+          if (hadRuntime) await rename(runtimeBackup, runtimeTarget);
+        })(),
+        (async () => {
+          if (existsSync(binaryBackup)) {
+            await rm(target, { force: true });
+            await rename(binaryBackup, target);
+          } else if (!hadBinary) {
+            await rm(target, { force: true });
+          }
+        })(),
+      ]);
+      const failures = restores.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+      if (failures.length) {
+        keepBackup = true;
+        throw new AggregateError([error, ...failures], `CLI restore failed; backup retained at ${workDir}`);
+      }
+      throw error;
+    }
 
     // macOS: ad-hoc sign so spawning the child never hits a gatekeeper quirk.
     // Non-fatal: unsigned binaries still execute when the parent app is trusted.
@@ -139,7 +173,7 @@ async function installFresh(): Promise<string> {
     console.log(`[cli-bootstrap] installed CLI at ${target}`);
     return target;
   } finally {
-    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    if (!keepBackup) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -152,6 +186,6 @@ export async function ensureManagedCli(
   options: { forceInstall?: boolean } = {},
 ): Promise<string> {
   const target = managedCliPath();
-  if (existsSync(target) && !options.forceInstall) return target;
+  if (existsSync(target) && existsSync(join(dirname(target), "harness-runtime", "manifest.json")) && !options.forceInstall) return target;
   return installFresh();
 }

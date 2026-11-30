@@ -717,9 +717,6 @@ func (q *Queries) DeleteChatDraftRestoresBySystemRuntimeAgents(ctx context.Conte
 const deleteChatSession = `-- name: DeleteChatSession :exec
 WITH target AS (
     SELECT chat_session.id FROM chat_session WHERE chat_session.id = $1 AND chat_session.workspace_id = $2
-), cleared_native_sessions AS (
-    DELETE FROM native_session WHERE workspace_id = $2 AND scope_type = 'chat'
-      AND scope_id IN (SELECT id FROM target)
 )
 DELETE FROM chat_session WHERE chat_session.id IN (SELECT target.id FROM target)
 `

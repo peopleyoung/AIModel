@@ -33,6 +33,10 @@ for (const [platform, arch, goos, goarch, foreignCaller] of [
         mkdirSync(bin);
         mkdirSync(join(root, "server"));
         mkdirSync(caller);
+        const harness = join(root, "packages", "harness-runtime", "dist", `${platform}-${arch}`);
+        mkdirSync(harness, { recursive: true });
+        writeFileSync(join(harness, "manifest.json"), JSON.stringify({harness_version:"0.2.2-alpha.2",node_version:"24.9.0",protocol:1,platform,arch}));
+        writeFileSync(join(harness, "test-runtime"), "managed artifact");
         for (const name of ["bundle-cli.mjs", "package.mjs"]) {
           copyFileSync(join(scriptDir, name), join(scripts, name));
         }
@@ -70,6 +74,7 @@ else if (args[0] === "build") {
         assert.equal(build.cgo, "0");
         const artifact = platform === "win32" ? "multica.exe" : "multica";
         assert.equal(readFileSync(join(root, "apps", "desktop", "resources", "bin", artifact), "utf8"), "fake artifact");
+        assert.equal(readFileSync(join(root, "apps", "desktop", "resources", "bin", "harness-runtime", "test-runtime"), "utf8"), "managed artifact");
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

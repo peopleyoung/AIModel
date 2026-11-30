@@ -552,9 +552,9 @@ func TestWorktreeClaimGateCancelPersistsReason(t *testing.T) {
 func seedWorktreeGateClaimFixture(t *testing.T, ctx context.Context, label, daemonID, cliVersion string) (runtimeID, taskID string) {
 	t.Helper()
 
-	metadata := `{"capabilities":["native-runtime-v1"]}`
+	metadata := `{"capabilities":["deepseek-harness-v1"]}`
 	if cliVersion != "" {
-		metadata = `{"capabilities":["native-runtime-v1"],"cli_version":"` + cliVersion + `"}`
+		metadata = `{"capabilities":["deepseek-harness-v1"],"cli_version":"` + cliVersion + `"}`
 	}
 	if err := testPool.QueryRow(ctx, `
 		INSERT INTO agent_runtime (
@@ -719,7 +719,7 @@ func TestClaimTask_WorktreeGateAllowsCurrentRuntime(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/claim", nil, testWorkspaceID, daemonID)
-	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityLocalWorktreeV1+",native-runtime-v1")
+	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityLocalWorktreeV1+",deepseek-harness-v1")
 	req = withURLParam(req, "runtimeId", runtimeID)
 	testHandler.ClaimTaskByRuntime(w, req)
 
@@ -997,9 +997,9 @@ func TestDaemonRegisterPersistsCapabilities(t *testing.T) {
 			},
 		}, testWorkspaceID, daemonID)
 		if capabilities != "" {
-			req.Header.Set("X-Client-Capabilities", capabilities+",native-runtime-v1")
+			req.Header.Set("X-Client-Capabilities", capabilities+",deepseek-harness-v1")
 		} else {
-			req.Header.Set("X-Client-Capabilities", "native-runtime-v1")
+			req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
 		}
 		testHandler.DaemonRegister(w, req)
 		if w.Code != http.StatusOK {

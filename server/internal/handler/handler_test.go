@@ -136,7 +136,7 @@ func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, s
 		INSERT INTO agent_runtime (
 			workspace_id, daemon_id, name, runtime_mode, provider, status, device_info, metadata, owner_id, last_seen_at
 		)
-		VALUES ($1, 'handler-test-machine', $2, 'cloud', $3, 'online', $4, '{"capabilities":["native-runtime-v1"]}'::jsonb, $5, now())
+		VALUES ($1, 'handler-test-machine', $2, 'cloud', $3, 'online', $4, '{"capabilities":["deepseek-harness-v1"]}'::jsonb, $5, now())
 		RETURNING id
 	`, workspaceID, "Handler Test Runtime", "native", "Handler test runtime", userID).Scan(&runtimeID); err != nil {
 		return "", "", err
@@ -195,7 +195,7 @@ func newRequest(method, path string, body any) *http.Request {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-User-ID", testUserID)
 	req.Header.Set("X-Workspace-ID", testWorkspaceID)
-	req.Header.Set("X-Client-Capabilities", "native-runtime-v1")
+	req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
 	return req
 }
 

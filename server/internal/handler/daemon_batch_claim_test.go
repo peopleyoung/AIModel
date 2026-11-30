@@ -67,7 +67,7 @@ func batchClaimRequest(t *testing.T, workspaceID string, runtimeIDs []string, ma
 	req := newDaemonTokenRequest(http.MethodPost, "/api/daemon/tasks/claim",
 		map[string]any{"daemon_id": machine, "runtime_ids": runtimeIDs, "max_tasks": maxTasks}, workspaceID, machine)
 	if capabilities != "" {
-		req.Header.Set("X-Client-Capabilities", capabilities+",native-runtime-v1")
+		req.Header.Set("X-Client-Capabilities", capabilities+",deepseek-harness-v1")
 	}
 	return req
 }
@@ -243,7 +243,7 @@ func TestClaimTasksByRuntime_SkipsCrossWorkspaceRuntime(t *testing.T) {
 	var foreignRT, foreignAgent, foreignIssue string
 	if err := testPool.QueryRow(ctx, `
 		INSERT INTO agent_runtime (workspace_id, daemon_id, name, runtime_mode, provider, status, device_info, metadata, last_seen_at, visibility, owner_id)
-		VALUES ($1, NULL, 'Foreign RT', 'cloud', 'native', 'online', 'x', '{"capabilities":["native-runtime-v1"]}'::jsonb, now(), 'private', $2)
+		VALUES ($1, NULL, 'Foreign RT', 'cloud', 'native', 'online', 'x', '{"capabilities":["deepseek-harness-v1"]}'::jsonb, now(), 'private', $2)
 		RETURNING id`, foreignWS, foreignUser).Scan(&foreignRT); err != nil {
 		t.Fatalf("foreign runtime: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestClaimTasksByRuntime_CancelsTaskWhenRuntimeOwnerMissing(t *testing.T) {
 	var rtNull string
 	if err := testPool.QueryRow(ctx, `
 		INSERT INTO agent_runtime (workspace_id, daemon_id, name, runtime_mode, provider, status, device_info, metadata, last_seen_at, visibility, owner_id)
-		VALUES ($1, NULL, 'Ownerless RT', 'cloud', 'native', 'online', 'x', '{"capabilities":["native-runtime-v1"]}'::jsonb, now(), 'private', NULL)
+		VALUES ($1, NULL, 'Ownerless RT', 'cloud', 'native', 'online', 'x', '{"capabilities":["deepseek-harness-v1"]}'::jsonb, now(), 'private', NULL)
 		RETURNING id`, testWorkspaceID).Scan(&rtNull); err != nil {
 		t.Fatalf("ownerless runtime: %v", err)
 	}

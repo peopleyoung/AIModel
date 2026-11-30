@@ -1,16 +1,6 @@
-// Package llm owns deployment-configured model transport. OpenAI SDK types stay
-// in this package. Native execution uses Request, Event and Response; auxiliary
-// callers use GenerateText and GenerateJSON. Every path uses the same endpoint,
-// credentials and model, and disabled clients make zero upstream requests.
-//
-// Native Complete is a model step, not a tool executor: it buffers function-call
-// fragments until a valid terminal response, and never replays an opened stream.
-// Explicit capabilities gate native execution; model names do not establish
-// context limits or tool support. DisableThinking applies only to auxiliary calls.
-//
-// Consumers include native daemon execution, chat_title.go (first user text,
-// no attachments), and chat_quick_actions_generate.go (capped message text).
-// Existing AI CLI runtimes remain separate until the staged migration completes.
+// Package llm owns workspace model configuration, quota admission and utility calls.
+// Harness execution forwards standard HTTP requests; the official adapter owns
+// provider conversion, tool-call assembly and model history.
 package llm
 
 import (
@@ -174,14 +164,16 @@ type RetryBudget struct {
 // Client is a configured, reusable LLM caller. It is safe for concurrent use;
 // the underlying SDK client holds no per-request state.
 type Client struct {
-	sdk             openai.Client
-	defaultModel    string
-	enabled         bool
-	disableThinking bool
-	retry           RetryBudget
-	capabilities    Capabilities
-	configErr       error
-	responseSource  string
+	proxyBase, proxyKey string
+	proxyHTTP           option.HTTPClient
+	sdk                 openai.Client
+	defaultModel        string
+	enabled             bool
+	disableThinking     bool
+	retry               RetryBudget
+	capabilities        Capabilities
+	configErr           error
+	responseSource      string
 }
 
 // New builds a Client from cfg. It never returns an error: an unconfigured
@@ -213,23 +205,22 @@ func New(cfg Config) *Client {
 	// Always set it explicitly, even for the default, so the budget the SDK
 	// enforces and the one RetryBudget reports are the same number.
 	opts = append(opts, option.WithMaxRetries(retry.MaxRetries))
-	if cfg.HTTPClient != nil {
-		opts = append(opts, option.WithHTTPClient(cfg.HTTPClient))
-	}
 
 	defaultModel := strings.TrimSpace(cfg.DefaultModel)
 	if defaultModel == "" {
 		defaultModel = FallbackModel
 	}
-	if cfg.Admission != nil {
-		upstream := cfg.HTTPClient
-		if upstream == nil {
-			upstream = http.DefaultClient
-		}
-		opts = append(opts, option.WithHTTPClient(&admittedClient{upstream: upstream, admission: cfg.Admission, model: defaultModel, contextTokens: cfg.Capabilities.ContextTokens}))
+	proxyHTTP := cfg.HTTPClient
+	if proxyHTTP == nil {
+		proxyHTTP = http.DefaultClient
 	}
+	proxyHTTP = &uploadBoundClient{upstream: proxyHTTP, timeout: ModelUploadTimeout}
+	if cfg.Admission != nil {
+		proxyHTTP = &admittedClient{upstream: proxyHTTP, admission: cfg.Admission, model: defaultModel, contextTokens: cfg.Capabilities.ContextTokens}
+	}
+	opts = append(opts, option.WithHTTPClient(proxyHTTP))
 
-	return &Client{
+	return &Client{proxyBase: base, proxyKey: strings.TrimSpace(cfg.APIKey), proxyHTTP: proxyHTTP,
 		sdk:          openai.NewClient(opts...),
 		defaultModel: defaultModel,
 		// A deployment is "configured" if it gave us either a key or a base

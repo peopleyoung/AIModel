@@ -23,6 +23,7 @@ for (const [name, files, selected] of [
   ["mobile UI", ["apps/mobile/app/index.tsx"], ["quality"]],
   ["migration only", ["server/migrations/999_example.up.sql"], ["backend", "sqlc"]],
   ["agent process code", ["server/pkg/agent/cursor_background.go"], ["backend", "runtime"]],
+  ["managed Harness plugin", ["packages/harness-runtime/plugins/lifecycle.mjs"], ["frontend", "backend", "runtime", "quality"]],
   ["daemon dependency", ["server/internal/skill/service.go"], ["backend", "runtime"]],
   ["native test compilation dependency", ["server/pkg/db/generated/issues.sql.go"], ["backend", "sqlc", "runtime"]],
   ["Go dependencies", ["server/go.mod", "server/go.sum"], ["backend", "runtime"]],

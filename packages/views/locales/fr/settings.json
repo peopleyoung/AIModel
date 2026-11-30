@@ -1476,10 +1476,19 @@
     "save_failed": "Impossible d’enregistrer le modèle",
     "delete_failed": "Impossible de supprimer le modèle",
     "connection": {
+      "not_passed": "Échec",
+      "passed": "Réussi",
+      "check_detail": "{{stage}} : {{result}} ({{ms}} ms).",
+      "request_too_large": "La requête dépasse la taille autorisée par la passerelle.",
+      "images_failed": "Échec de la vérification des images. Vérifiez leur prise en charge.",
+      "runtime_failed": "Le runtime intégré n’a pas pu terminer. Vérifiez son installation et les journaux du serveur.",
+      "image_result": "Image renvoyée par l’outil",
+      "image_input": "Entrée image",
+      "runtime": "Démarrage du runtime",
       "test": "Tester la connexion",
       "testing": "Test en cours…",
-      "wait": "Vérification du texte et des outils (60 secondes maximum).",
-      "success": "Texte et appels d’outils validés ({{ms}} ms).",
+      "wait": "Vérification du runtime, du texte, des outils et des images activées. Chaque requête peut prendre jusqu’à 3 minutes.",
+      "success": "Vérifications de compatibilité réussies ({{ms}} ms).",
       "failure_detail": "{{stage}} : {{message}} ({{ms}} ms).",
       "text": "Réponse texte",
       "tool_call": "Appel d’outil",
@@ -1492,7 +1501,7 @@
       "transport_failed": "API inaccessible. Vérifiez l’URL et le réseau.",
       "tools_failed": "Échec du cycle d’appel d’outil. Vérifiez sa prise en charge.",
       "failed": "Échec du test. Vérifiez le point d’accès, le protocole, les identifiants et les limites, puis réessayez.",
-      "help": "Teste le texte et des outils simulés sans enregistrer ni exécuter de tâches. Consomme un peu de quota API."
+      "help": "Vérifie les réglages via le runtime intégré sans enregistrer ni exécuter de tâches. Inclut les images si activées et consomme du quota API. Les capacités maximales déclarées ne sont pas testées en charge."
     }
   }
 }

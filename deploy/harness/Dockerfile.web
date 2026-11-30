@@ -13,6 +13,7 @@ COPY packages/ui/package.json packages/ui/
 COPY packages/views/package.json packages/views/
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/eslint-config/package.json packages/eslint-config/
+COPY packages/plugin-sdk/package.json packages/plugin-sdk/
 COPY apps/mobile/patches/ apps/mobile/patches/
 
 RUN corepack enable && \
@@ -38,7 +39,12 @@ COPY --from=deps /app ./
 # Copy source
 COPY package.json turbo.json pnpm-workspace.yaml ./
 COPY apps/web/ apps/web/
-COPY packages/ packages/
+COPY packages/core/ packages/core/
+COPY packages/ui/ packages/ui/
+COPY packages/views/ packages/views/
+COPY packages/tsconfig/ packages/tsconfig/
+COPY packages/eslint-config/ packages/eslint-config/
+COPY packages/plugin-sdk/ packages/plugin-sdk/
 COPY deploy/harness/namespace-cookies.mjs /tmp/namespace-cookies.mjs
 
 # Keep browser cookies independent from the other instance on the same LAN IP.

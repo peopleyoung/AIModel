@@ -6,10 +6,9 @@ import {
   nativeRuntimeConfigReady,
   parseNativeRuntimeConfig,
   parseNativeRuntimeLimits,
-  type NativeRuntimeService,
+  nativeRuntimeConfigRetired,
 } from "@multica/core/agents";
 import { Button } from "@multica/ui/components/ui/button";
-import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { toast } from "sonner";
@@ -50,18 +49,12 @@ export function NativeRuntimeConfigTab({
     );
     previous.current = original;
   }, [original]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(original);
+  const retired = nativeRuntimeConfigRetired(agent.runtime_config);
+  const dirty = retired || JSON.stringify(draft) !== JSON.stringify(original);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
   const ready = nativeRuntimeConfigReady(draft, limits);
-  const editService = (index: number, update: Partial<NativeRuntimeService>) =>
-    setDraft((current) => ({
-      ...current,
-      services: current.services.map((service, i) =>
-        i === index ? { ...service, ...update } : service,
-      ),
-    }));
   const save = async () => {
     if (!ready || saving || !canConfigure) return;
     setSaving(true);
@@ -89,31 +82,12 @@ export function NativeRuntimeConfigTab({
           {t(($) => $.tab_body.native_runtime.offline)}
         </p>
       )}
-      <fieldset disabled={!canConfigure || saving} className="space-y-5">
-        <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="native-remote">
-            {t(($) => $.tab_body.native_runtime.remote_environment)}
-          </Label>
-          <Switch
-            id="native-remote"
-            checked={draft.environment === "multica_jobs"}
-            disabled={
-              !canConfigure ||
-              saving ||
-              (draft.environment !== "multica_jobs" &&
-                !draft.services.some((service) => service.name === "multica_jobs"))
-            }
-            onCheckedChange={(checked) =>
-              setDraft((value) => ({
-                ...value,
-                environment: checked ? "multica_jobs" : "local",
-              }))
-            }
-          />
-        </div>
-        <p className="text-caption text-muted-foreground">
-          {t(($) => $.tab_body.native_runtime.remote_environment_help)}
+      {retired && (
+        <p role="alert" className="text-caption text-destructive">
+          {t(($) => $.tab_body.native_runtime.retired_config)}
         </p>
+      )}
+      <fieldset disabled={!canConfigure || saving} className="space-y-5">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="native-write">
             {t(($) => $.tab_body.native_runtime.write_files)}
@@ -163,141 +137,6 @@ export function NativeRuntimeConfigTab({
               : $.tab_body.native_runtime.host_disabled,
           )}
         </p>
-        <div className="space-y-3">
-          <h3 className="text-body-sm font-medium">
-            {t(($) => $.tab_body.native_runtime.services)}
-          </h3>
-          <p className="break-words text-caption text-muted-foreground">
-            {t(($) => $.tab_body.native_runtime.approved_origins)}:{" "}
-            {limits.http_origins.join(", ") ||
-              t(($) => $.tab_body.native_runtime.none)}
-          </p>
-          {draft.services.map((service, index) => (
-            <fieldset key={index} className="space-y-3 rounded-md border p-3">
-              <legend className="px-1 text-caption">
-                {t(($) => $.tab_body.native_runtime.service_number, {
-                  number: index + 1,
-                })}
-              </legend>
-              <div className="space-y-1">
-                <Label htmlFor={`service-name-${index}`}>
-                  {t(($) => $.tab_body.native_runtime.name)}
-                </Label>
-                <Input
-                  id={`service-name-${index}`}
-                  value={service.name}
-                  onChange={(e) => editService(index, { name: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`service-url-${index}`}>
-                  {t(($) => $.tab_body.native_runtime.base_url)}
-                </Label>
-                <Input
-                  id={`service-url-${index}`}
-                  type="url"
-                  value={service.base_url}
-                  onChange={(e) =>
-                    editService(index, { base_url: e.target.value })
-                  }
-                  placeholder="https://cvat.example/api"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`service-env-${index}`}>
-                  {t(($) => $.tab_body.native_runtime.token_env)}
-                </Label>
-                <Input
-                  id={`service-env-${index}`}
-                  value={service.token_env}
-                  onChange={(e) =>
-                    editService(index, { token_env: e.target.value })
-                  }
-                  placeholder={t(
-                    ($) => $.tab_body.native_runtime.token_env_placeholder,
-                  )}
-                  autoComplete="off"
-                />
-              </div>
-              <p className="text-caption text-muted-foreground">
-                {t(($) => $.tab_body.native_runtime.env_help)}
-              </p>
-              <div className="space-y-1">
-                <Label htmlFor={`service-auth-${index}`}>
-                  {t(($) => $.tab_body.native_runtime.auth_scheme)}
-                </Label>
-                <select
-                  id={`service-auth-${index}`}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-body-sm"
-                  value={service.auth_scheme || "Bearer"}
-                  onChange={(e) =>
-                    editService(index, {
-                      auth_scheme:
-                        e.target.value === "Token" ? "Token" : "Bearer",
-                    })
-                  }
-                >
-                  <option value="Bearer">
-                    {t(($) => $.tab_body.native_runtime.auth_bearer)}
-                  </option>
-                  <option value="Token">
-                    {t(($) => $.tab_body.native_runtime.auth_token)}
-                  </option>
-                </select>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <Label htmlFor={`service-write-${index}`}>
-                  {t(($) => $.tab_body.native_runtime.service_write)}
-                </Label>
-                <Switch
-                  id={`service-write-${index}`}
-                  checked={service.allow_write}
-                  disabled={!canConfigure || saving}
-                  onCheckedChange={(checked) =>
-                    editService(index, { allow_write: checked })
-                  }
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setDraft((value) => ({
-                    ...value,
-                    services: value.services.filter((_, i) => i !== index),
-                  }))
-                }
-              >
-                {t(($) => $.tab_body.native_runtime.remove_service)}
-              </Button>
-            </fieldset>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              draft.services.length >= 8 || limits.http_origins.length === 0
-            }
-            onClick={() =>
-              setDraft((value) => ({
-                ...value,
-                services: [
-                  ...value.services,
-                  {
-                    name: "",
-                    base_url: "",
-                    token_env: "",
-                    auth_scheme: "Token",
-                    allow_write: false,
-                  },
-                ],
-              }))
-            }
-          >
-            {t(($) => $.tab_body.native_runtime.add_service)}
-          </Button>
-        </div>
       </fieldset>
       {!ready && (
         <p role="alert" className="text-caption text-destructive">

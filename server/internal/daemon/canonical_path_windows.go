@@ -103,18 +103,6 @@ func canonicalPath(path string) (string, error) {
 	}
 }
 
-func discoveredExecutablePath(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return path
-	}
-	return abs
-}
-
-func canonicalConfiguredExecutablePath(path string) string {
-	return discoveredExecutablePath(path)
-}
-
 var executablePathForLaunch = executablePathForLaunchWindows
 
 func executablePathForLaunchWindows(path string) (string, bool, error) {

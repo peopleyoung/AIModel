@@ -54,7 +54,7 @@ func TestClaimTaskByRuntime_OnlyCurrentBuiltinSkills(t *testing.T) {
 
 			req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil, testWorkspaceID, runtimeDaemonID(t, runtimeID))
 			if tc.capabilities != "" {
-				req.Header.Set("X-Client-Capabilities", tc.capabilities+",native-runtime-v1")
+				req.Header.Set("X-Client-Capabilities", tc.capabilities+",deepseek-harness-v1")
 			}
 			req = withURLParam(req, "runtimeId", runtimeID)
 

@@ -17,12 +17,19 @@ export const WorkspaceModelSchema = z.object({
   is_default: z.boolean().default(false), enabled: z.boolean().default(false),
 });
 
+const ModelConnectionStageSchema = z.enum(["runtime", "text", "tool_call", "tool_result", "image_input", "image_result", "complete", "unknown"]).catch("unknown").default("unknown");
+
 export const ModelConnectionResultSchema = z.object({
   ok: z.boolean(),
-  stage: z.enum(["text", "tool_call", "tool_result", "complete", "unknown"]).catch("unknown").default("unknown"),
+  stage: ModelConnectionStageSchema,
   code: z.string().default("unknown"),
   duration_ms: z.number().int().nonnegative(),
-}).refine((value) => !value.ok || (value.stage === "complete" && value.code === "ok"));
+  checks: z.array(z.object({
+    ok: z.boolean(), stage: ModelConnectionStageSchema,
+    code: z.string().default("unknown"), duration_ms: z.number().int().nonnegative(),
+  })).optional(),
+  runtime_version: z.string().optional(),
+}).refine((value) => !value.ok || (value.stage === "complete" && value.code === "ok" && (value.checks?.every((check) => check.ok && check.code === "ok") ?? true)));
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
   AgentBuilderRuntimeSwitch,

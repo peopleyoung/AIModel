@@ -1211,26 +1211,6 @@ type ModelCall struct {
 	HttpStatus     pgtype.Int4        `json:"http_status"`
 }
 
-type NativeSession struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	AgentID          pgtype.UUID        `json:"agent_id"`
-	ScopeType        string             `json:"scope_type"`
-	ScopeID          pgtype.UUID        `json:"scope_id"`
-	DaemonID         string             `json:"daemon_id"`
-	WorkDir          string             `json:"work_dir"`
-	Checkpoint       []byte             `json:"checkpoint"`
-	Version          int64              `json:"version"`
-	ActiveTaskID     pgtype.UUID        `json:"active_task_id"`
-	ActiveDispatch   pgtype.Timestamptz `json:"active_dispatch"`
-	LeaseToken       pgtype.UUID        `json:"lease_token"`
-	LeaseUntil       pgtype.Timestamptz `json:"lease_until"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	GenerationTaskID pgtype.UUID        `json:"generation_task_id"`
-	WriteOutcomes    []byte             `json:"write_outcomes"`
-}
-
 type NotificationPreference struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
@@ -1848,9 +1828,7 @@ type Workspace struct {
 	IssueCounter int32              `json:"issue_counter"`
 	AvatarUrl    pgtype.Text        `json:"avatar_url"`
 	// When TRUE, an agent run that resolves to no precise accountable human (would be owner_fallback) is refused at enqueue instead of degrading to the agent owner (MUL-4302 §3.5). Default FALSE = owner_fallback. Never affects authorization (originator_user_id).
-	AttributionFailClosed  bool   `json:"attribution_fail_closed"`
-	NativeMigrationState   string `json:"native_migration_state"`
-	NativeMigrationReceipt []byte `json:"native_migration_receipt"`
+	AttributionFailClosed bool `json:"attribution_fail_closed"`
 }
 
 type WorkspaceInvitation struct {

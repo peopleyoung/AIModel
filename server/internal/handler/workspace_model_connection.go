@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/modelprobe"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
@@ -71,7 +72,11 @@ func (h *Handler) TestWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := llm.WithCallScope(r.Context(), llm.CallScope{WorkspaceID: workspace, Purpose: "connection_test"})
 	// All attempts share the workspace quota and ledger with real executions.
-	result := llm.New(config).TestConnection(ctx)
+	check := h.ModelConnectionCheck
+	if check == nil {
+		check = modelprobe.Check
+	}
+	result := check(ctx, config)
 	if ctx.Err() == context.Canceled {
 		return
 	}

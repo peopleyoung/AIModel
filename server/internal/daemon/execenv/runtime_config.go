@@ -403,7 +403,7 @@ func CleanupRuntimeConfig(workDir, provider string) error {
 // is now the only path.
 func buildMetaSkillContent(provider string, ctx TaskContextForEnv) string {
 	if provider == "native" {
-		return buildNativeBrief(ctx)
+		return buildHarnessBrief(ctx)
 	}
 	return buildMetaSkillContentSlim(provider, ctx)
 }

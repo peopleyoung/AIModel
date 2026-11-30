@@ -14,6 +14,8 @@ import (
 // upstream errors can contain credentials, request bodies or private URLs.
 func FailureCode(err error) string {
 	switch {
+	case errors.Is(err, ErrUploadTimeout):
+		return "model_transport_error"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "model_step_cancelled"
 	case errors.Is(err, ErrQuotaExceeded):

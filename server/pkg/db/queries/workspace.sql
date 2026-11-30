@@ -1,8 +1,7 @@
 -- name: ListWorkspaces :many
 SELECT w.id, w.name, w.slug, w.description, w.settings,
        w.created_at, w.updated_at, w.context, w.repos,
-       w.issue_prefix, w.issue_counter, w.avatar_url, w.attribution_fail_closed,
-       w.native_migration_state, w.native_migration_receipt
+       w.issue_prefix, w.issue_counter, w.avatar_url, w.attribution_fail_closed
 FROM member m
 JOIN workspace w ON w.id = m.workspace_id
 WHERE m.user_id = $1
@@ -103,8 +102,6 @@ WITH cleared_preannotation_units AS (
  DELETE FROM preannotation_item WHERE workflow_id IN (SELECT id FROM preannotation_workflow WHERE workspace_id=$1)
 ), cleared_preannotation_workflows AS (
  DELETE FROM preannotation_workflow WHERE workspace_id=$1
-), cleared_native_sessions AS (
-    DELETE FROM native_session WHERE workspace_id = $1
 ),
 cleared_workspace_models AS (
     DELETE FROM workspace_model WHERE workspace_id = $1

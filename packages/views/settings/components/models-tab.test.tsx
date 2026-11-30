@@ -60,6 +60,18 @@ afterEach(() => {
 });
 
 describe("ModelsTab", () => {
+  it("shows runtime and image failures with completed checks", async () => {
+    vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: false, stage: "image_result", code: "model_image_input_failed", duration_ms: 123, checks: [{ ok: true, stage: "text", code: "ok", duration_ms: 12 }] });
+    renderModels();
+    const button = await screen.findByRole("button", { name: "Test connection First model" });
+    const resultArea = button.closest("li")?.querySelector('[data-slot="model-connection-result"]');
+    expect(resultArea).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tool image result: Image verification failed.");
+    expect(screen.getByText("Text response: Passed (12 ms).")).toBeVisible();
+    expect(button.closest("li")?.querySelector('[data-slot="model-connection-result"]')).toBe(resultArea);
+    expect(screen.getByRole("button", { name: "Edit First model" })).toBeEnabled();
+  });
   it("preserves an existing credential when saving and keeps the draft after failure", async () => {
     vi.mocked(api.saveWorkspaceModel)
       .mockRejectedValueOnce(new Error("Save failed; retry"))
@@ -131,7 +143,7 @@ describe("ModelsTab", () => {
     expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ model: "upstream-a" }), "model-1", expect.any(AbortSignal));
     expect(vi.mocked(api.testWorkspaceModel).mock.calls[0]?.[1]).not.toHaveProperty("api_key");
     await act(async () => resolve({ ok: true, stage: "complete", code: "ok", duration_ms: 123 }));
-    expect(await screen.findByText("Text and tool calls passed (123 ms).")).toBeVisible();
+    expect(await screen.findByText("Runtime compatibility checks passed (123 ms).")).toBeVisible();
     expect(api.saveWorkspaceModel).not.toHaveBeenCalled();
   });
 
@@ -150,7 +162,7 @@ describe("ModelsTab", () => {
     await userEvent.type(dialog.getByLabelText("Model ID"), "-changed");
     expect(signal?.aborted).toBe(true);
     await act(async () => resolve({ ok: true, stage: "complete", code: "ok", duration_ms: 123 }));
-    expect(screen.queryByText("Text and tool calls passed (123 ms).")).not.toBeInTheDocument();
+    expect(screen.queryByText("Runtime compatibility checks passed (123 ms).")).not.toBeInTheDocument();
     expect(api.saveWorkspaceModel).not.toHaveBeenCalled();
   });
 
@@ -174,12 +186,12 @@ describe("ModelsTab", () => {
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.click(dialog.getByLabelText("Remove saved key"));
     await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));
-    expect(await dialog.findByText("Text and tool calls passed (12 ms).")).toBeVisible();
+    expect(await dialog.findByText("Runtime compatibility checks passed (12 ms).")).toBeVisible();
     expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ api_key: "" }), "model-1", expect.any(AbortSignal));
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Edit First model" }));
-    expect(screen.queryByText("Text and tool calls passed (12 ms).")).not.toBeInTheDocument();
+    expect(screen.queryByText("Runtime compatibility checks passed (12 ms).")).not.toBeInTheDocument();
   });
 
   it("shows a localized request failure without exposing raw errors or retrying", async () => {
@@ -205,6 +217,6 @@ describe("ModelsTab", () => {
     expect(signal?.aborted).toBe(true);
     await act(async () => resolve({ ok: true, stage: "complete", code: "ok", duration_ms: 12 }));
     await userEvent.click(screen.getByRole("button", { name: "Edit First model" }));
-    expect(screen.queryByText("Text and tool calls passed (12 ms).")).not.toBeInTheDocument();
+    expect(screen.queryByText("Runtime compatibility checks passed (12 ms).")).not.toBeInTheDocument();
   });
 });

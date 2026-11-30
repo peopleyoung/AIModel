@@ -21,6 +21,7 @@ func TestNativeProtocolRegistration(t *testing.T) {
 		want                      int
 	}{
 		{"old daemon", "", "", http.StatusUpgradeRequired},
+		{"retired harness", "native-runtime-v1", "", http.StatusUpgradeRequired},
 		{"unknown future capability", "native-runtime-v2", "", http.StatusUpgradeRequired},
 		{"CLI profile", protocol.DaemonCapabilityNativeRuntimeV1, "fixture-profile", http.StatusBadRequest},
 		{"current daemon", protocol.DaemonCapabilityNativeRuntimeV1, "", http.StatusOK},
@@ -78,11 +79,11 @@ func TestNativeProtocolClaimsRejectBeforeMutation(t *testing.T) {
 			name, header, metadata string
 			want                   int
 		}{
-			{"downgraded binary", "", `{"capabilities":["native-runtime-v1"]}`, http.StatusUpgradeRequired},
+			{"downgraded binary", "", `{"capabilities":["deepseek-harness-v1"]}`, http.StatusUpgradeRequired},
 			{"stale registration", protocol.DaemonCapabilityNativeRuntimeV1, `{}`, http.StatusUpgradeRequired},
-			{"malformed registration", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":"native-runtime-v1"}`, http.StatusUpgradeRequired},
-			{"future capability only", "native-runtime-v2", `{"capabilities":["native-runtime-v1"]}`, http.StatusUpgradeRequired},
-			{"current", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["native-runtime-v1"]}`, http.StatusOK},
+			{"malformed registration", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":"deepseek-harness-v1"}`, http.StatusUpgradeRequired},
+			{"future capability only", "native-runtime-v2", `{"capabilities":["deepseek-harness-v1"]}`, http.StatusUpgradeRequired},
+			{"current", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["deepseek-harness-v1"]}`, http.StatusOK},
 		} {
 			t.Run(mode+"/"+tc.name, func(t *testing.T) {
 				machine := "native-protocol-claim"
@@ -165,11 +166,11 @@ func TestNativeProtocolStartRequiresCurrentDaemonAndClaim(t *testing.T) {
 		legacy                          bool
 		want                            int
 	}{
-		{"downgraded", "", `{"capabilities":["native-runtime-v1"]}`, "native-start", false, http.StatusUpgradeRequired},
+		{"downgraded", "", `{"capabilities":["deepseek-harness-v1"]}`, "native-start", false, http.StatusUpgradeRequired},
 		{"stale registration", protocol.DaemonCapabilityNativeRuntimeV1, `{}`, "native-start", false, http.StatusUpgradeRequired},
-		{"unfenced start", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["native-runtime-v1"]}`, "native-start", true, http.StatusBadRequest},
-		{"peer machine", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["native-runtime-v1"]}`, "peer-machine", false, http.StatusForbidden},
-		{"current", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["native-runtime-v1"]}`, "native-start", false, http.StatusOK},
+		{"unfenced start", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["deepseek-harness-v1"]}`, "native-start", true, http.StatusBadRequest},
+		{"peer machine", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["deepseek-harness-v1"]}`, "peer-machine", false, http.StatusForbidden},
+		{"current", protocol.DaemonCapabilityNativeRuntimeV1, `{"capabilities":["deepseek-harness-v1"]}`, "native-start", false, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rid := dbfx.Runtime(t, tc.name, testutil.Cols{"provider": "native", "daemon_id": "native-start", "metadata": tc.metadata})

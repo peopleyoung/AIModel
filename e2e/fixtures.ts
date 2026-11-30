@@ -96,7 +96,7 @@ export class TestApiClient {
 
   async registerModelTestRuntime() {
     const res = await this.authedFetch("/api/daemon/register", {
-      method: "POST", headers: { "X-Client-Capabilities": "native-runtime-v1" },
+      method: "POST", headers: { "X-Client-Capabilities": "deepseek-harness-v1" },
       body: JSON.stringify({ workspace_id: this.workspaceId, daemon_id: `models-e2e-${Date.now()}`, device_name: "Models UI fixture", runtimes: [{ name: "Models UI fixture", type: "native", version: "fixture", status: "online" }] }),
     });
     if (!res.ok) throw new Error(`Register model fixture runtime failed: ${res.status}`);

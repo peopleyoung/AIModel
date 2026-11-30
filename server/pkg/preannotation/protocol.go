@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
@@ -28,9 +29,8 @@ func DecodeResult(raw []byte, result *Result) error {
 }
 
 type SubmitRequest struct {
-	Claim  llm.NativeRequest `json:"claim"`
-	CallID string            `json:"call_id"`
-	Result Result            `json:"result"`
+	Claim  harness.Claim `json:"claim"`
+	Result Result        `json:"result"`
 }
 
 func TaskBatch(raw []byte) (*Batch, error) {

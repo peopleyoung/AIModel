@@ -4,6 +4,14 @@ set -euo pipefail
 deployment_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repository_dir="$(cd -- "$deployment_dir/../.." && pwd)"
 build_dir="$repository_dir/.multica/harness-deploy"
+requested_version="${MULTICA_BUILD_VERSION:-}"
+set -a
+source "$deployment_dir/.env"
+set +a
+if [[ -n "$requested_version" && "$requested_version" != "${MULTICA_BUILD_VERSION:-}" ]]; then
+  echo 'MULTICA_BUILD_VERSION must match deploy/harness/.env.' >&2
+  exit 1
+fi
 go_version=1.26.9
 go_checksum=42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d
 
@@ -35,7 +43,7 @@ mkdir -p "$source_dir"
 cp -a "$repository_dir/server/." "$source_dir/"
 node "$deployment_dir/namespace-cookies.mjs" backend "$source_dir"
 cd "$source_dir"
-for binary in server multica migrate native-migration native-reconcile native-jobs account-admin maintenance backfill_task_usage_hourly backfill_codex_usage_cache; do
+for binary in server multica migrate account-admin maintenance backfill_task_usage_hourly backfill_codex_usage_cache; do
   echo "Building $binary ($commit)"
   "$build_dir/go/bin/go" build -p 4 \
     -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$build_date" \
@@ -46,6 +54,10 @@ if ! grep -aFq 'multica_auth_harness_23000' "$build_dir/backend/bin/server"; the
   echo 'The specialized backend binary is missing the 23000 cookie namespace.' >&2
   exit 1
 fi
+
+node "$repository_dir/packages/harness-runtime/scripts/package.mjs"
+rm -rf "$build_dir/backend/bin/harness-runtime"
+cp -a "$repository_dir/packages/harness-runtime/dist/linux-x64" "$build_dir/backend/bin/harness-runtime"
 
 mkdir -p "$build_dir/backend/migrations"
 cp -a "$repository_dir/server/migrations/." "$build_dir/backend/migrations/"

@@ -18,6 +18,22 @@ When raising the security floor, update all Go workflows and the pinned
 Go builder image in `Dockerfile` together so shipped binaries also receive
 the fixes.
 
+## Bundled Harness
+
+The release workflow builds each official Harness distribution on its target
+OS and architecture with the pinned Node version, then verifies it against a
+local fake model before publishing. GoReleaser includes the complete
+`harness-runtime` directory in both archive names; Homebrew and Desktop install
+it beside the CLI. Never publish a standalone CLI binary as a complete runtime.
+Linux runtime containers require glibc. Cross-compiled Go binaries require a
+prebuilt matching Harness package; npm native dependencies cannot be selected
+by setting GOOS/GOARCH alone.
+
+Drain native runs and take the backups in the
+[cutover guide](../docs/engineering/deepseek-harness-runtime.zh.md) before applying
+migration 604. It archives old checkpoints and clears incompatible resume IDs;
+its down migration does not reconstruct them.
+
 ## Emergency vulnerability-scan bypass
 
 Use the bypass only when `govulncheck` itself or its live vulnerability database

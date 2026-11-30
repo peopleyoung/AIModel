@@ -47,7 +47,6 @@ const runtime: AgentRuntime = {
     native_limits: {
       write_files: true,
       shell: true,
-      http_origins: ["https://cvat.example"],
     },
   },
   owner_id: "owner",
@@ -60,6 +59,7 @@ function setup(
   canConfigure = true,
   target = runtime,
   onSave = vi.fn().mockResolvedValue(undefined),
+  source = agent,
 ) {
   render(
     <I18nProvider
@@ -67,7 +67,7 @@ function setup(
       resources={{ en: { agents: enAgents, common: enCommon } }}
     >
       <NativeRuntimeConfigTab
-        agent={agent}
+        agent={source}
         runtime={target}
         canConfigure={canConfigure}
         onSave={onSave}
@@ -77,38 +77,12 @@ function setup(
   return onSave;
 }
 describe("NativeRuntimeConfigTab", () => {
-  it("saves effective execution options and a service credential reference", async () => {
+  it("saves only the supported Harness permissions", async () => {
     const user = userEvent.setup();
     const onSave = setup();
     await user.click(screen.getByRole("switch", { name: /write files/i }));
-    await user.click(screen.getByRole("button", { name: /add service/i }));
-    await user.type(screen.getByLabelText("Service name"), "cvat");
-    await user.type(
-      screen.getByLabelText("API base URL"),
-      "https://cvat.example/api",
-    );
-    await user.type(
-      screen.getByLabelText("Credential environment variable"),
-      "CVAT_TOKEN",
-    );
     await user.click(screen.getByRole("button", { name: /^save$/i }));
-    await waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith({
-        runtime_config: {
-          write_files: true,
-          shell: false,
-          services: [
-            {
-              name: "cvat",
-              base_url: "https://cvat.example/api",
-              token_env: "CVAT_TOKEN",
-              auth_scheme: "Token",
-              allow_write: false,
-            },
-          ],
-        },
-      }),
-    );
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ runtime_config: { write_files: true, shell: false } }));
   });
   it("does not offer host powers when limits are missing or the actor is not the owner", () => {
     setup(false, { ...runtime, metadata: {} });
@@ -122,6 +96,14 @@ describe("NativeRuntimeConfigTab", () => {
       screen.queryByRole("button", { name: /^save$/i }),
     ).not.toBeInTheDocument();
   });
+  it("requires an explicit save to replace retired configuration", async () => {
+    const user = userEvent.setup();
+    const onSave = setup(true, runtime, vi.fn().mockResolvedValue(undefined), { ...agent, runtime_config: { environment: { kind: "remote" } } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/previous remote environment/i);
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({runtime_config:{write_files:false,shell:false}}));
+  });
   it("keeps the edited settings after a failed save", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockRejectedValue(new Error("unavailable"));
@@ -133,16 +115,4 @@ describe("NativeRuntimeConfigTab", () => {
     );
     expect(screen.getByRole("switch", { name: /write files/i })).toBeChecked();
   });
-});
-
-
-it("saves a remote execution environment shared by files and commands", async () => {
-  const user = userEvent.setup();
-  const onSave = setup();
-  await user.click(screen.getByRole("button", { name: /add service/i }));
-  await user.type(screen.getByLabelText("Service name"), "multica_jobs");
-  await user.type(screen.getByLabelText("API base URL"), "https://cvat.example");
-  await user.click(screen.getByRole("switch", { name: /remote execution environment/i }));
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
-  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ runtime_config: expect.objectContaining({ environment: "multica_jobs" }) }));
 });

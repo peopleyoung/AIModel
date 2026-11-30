@@ -71,6 +71,9 @@ func init() {
 }
 
 func resolveToken(cmd *cobra.Command) string {
+	if v := strings.TrimSpace(os.Getenv("DSH_MULTICA_TOKEN")); v != "" {
+		return v
+	}
 	if v := strings.TrimSpace(os.Getenv("MULTICA_TOKEN")); v != "" {
 		return v
 	}

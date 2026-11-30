@@ -111,7 +111,7 @@ test("workspace models and native execution settings apply per agent", async ({ 
       env.MULTICA_DAEMON_ID = slug;
       env.MULTICA_NATIVE_ALLOW_WRITE = "true";
       env.MULTICA_NATIVE_ALLOW_SHELL = "true";
-      env.MULTICA_NATIVE_HTTP_ORIGINS = new URL(endpoint).origin;
+
       daemon = spawn(process.env.MULTICA_NATIVE_E2E_BINARY, ["daemon", "start", "--foreground", "--profile", slug, "--server-url", daemonURL, "--workspaces-root", join(scratch, "workspaces"), "--no-auto-update", "--no-auto-reload", "--poll-interval", "1s", "--heartbeat-interval", "2s"], { cwd: scratch, env, stdio: "ignore" });
       await expect.poll(async () => {
         if (daemon!.exitCode !== null) throw new Error("Fixture daemon exited before registration");

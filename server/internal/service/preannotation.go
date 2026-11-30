@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/multica-ai/multica/server/pkg/agentstate"
-	"github.com/multica-ai/multica/server/pkg/llm"
 	"slices"
 	"time"
 
@@ -340,57 +338,11 @@ func (s *PreannotationService) Control(ctx context.Context, workspace, id, user 
 func (s *PreannotationService) Submit(ctx context.Context, workspace, taskID pgtype.UUID, result pa.Result) (string, error) {
 	return s.submit(ctx, workspace, taskID, result, nil)
 }
-func (s *PreannotationService) SubmitNative(ctx context.Context, workspace, taskID pgtype.UUID, req pa.SubmitRequest) (string, error) {
+func (s *PreannotationService) SubmitRun(ctx context.Context, workspace, taskID pgtype.UUID, req pa.SubmitRequest) (string, error) {
 	return s.submit(ctx, workspace, taskID, req.Result, func(q *db.Queries, task db.AgentTaskQueue, unit db.PreannotationUnit) error {
-		dispatched, e := time.Parse(time.RFC3339Nano, req.Claim.DispatchedAt)
-		if e != nil || task.Attempt != req.Claim.Attempt || !task.DispatchedAt.Valid || !task.DispatchedAt.Time.Equal(dispatched) {
+		dispatched, err := time.Parse(time.RFC3339Nano, req.Claim.DispatchedAt)
+		if err != nil || task.Status != "running" || task.Attempt != req.Claim.Attempt || !task.DispatchedAt.Valid || !task.DispatchedAt.Time.Equal(dispatched) {
 			return ErrPreannotationConflict
-		}
-		session, e := util.ParseUUID(req.Claim.SessionID)
-		if e != nil {
-			return ErrPreannotationConflict
-		}
-		lease, e := util.ParseUUID(req.Claim.LeaseToken)
-		if e != nil {
-			return ErrPreannotationConflict
-		}
-		if _, e = q.LockPreannotationSession(ctx, db.LockPreannotationSessionParams{ID: session, WorkspaceID: workspace}); e != nil {
-			return e
-		}
-		row, e := q.GetNativeSessionForClaim(ctx, db.GetNativeSessionForClaimParams{ID: session, WorkspaceID: workspace, AgentID: task.AgentID, TaskID: task.ID, DispatchedAt: task.DispatchedAt, LeaseToken: lease, ExpectedVersion: req.Claim.SessionVersion})
-		if e != nil {
-			return ErrPreannotationConflict
-		}
-		var cp agentstate.Checkpoint
-		if json.Unmarshal(row.Checkpoint, &cp) != nil {
-			return ErrPreannotationConflict
-		}
-		var call *llm.ToolCall
-		for _, tool := range cp.Tools {
-			if tool.Call.ID == req.CallID && tool.Call.Name == pa.SubmitToolName && tool.State == agentstate.ToolStarted {
-				value := tool.Call
-				call = &value
-				break
-			}
-		}
-		if call == nil {
-			return ErrPreannotationConflict
-		}
-		var expected pa.Result
-		if e = pa.DecodeResult(call.Arguments, &expected); e != nil {
-			return e
-		}
-		if preannotationHash(expected) != preannotationHash(req.Result) {
-			return ErrPreannotationConflict
-		}
-		inspected := false
-		for _, message := range cp.ModelMessages() {
-			for _, ref := range message.Attachments {
-				inspected = inspected || ref.ID == util.UUIDToString(unit.ID)
-			}
-		}
-		if !inspected {
-			return errors.New("preannotation: missing durable crop inspection")
 		}
 		return nil
 	})

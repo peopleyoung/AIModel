@@ -1,0 +1,18 @@
+{
+  "name": "@multica/harness-runtime",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.9.0" },
+  "scripts": {
+    "build": "node scripts/package.mjs",
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "node --check scripts/package.mjs",
+    "lint": "node --check scripts/package.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-alpha.2",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.2-alpha.2",
+    "@deepseek-ai/dsh-session-checkpoint-policy": "0.2.2-alpha.2"
+  }
+}

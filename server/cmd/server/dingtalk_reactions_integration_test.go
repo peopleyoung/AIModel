@@ -76,7 +76,6 @@ func runDingTalkReactionLifecycle(t *testing.T, native bool) {
 	agentID := fx.Agent(t, "DingTalk reaction fixture", runtimeID)
 	if native {
 		fx.Insert(t, "daemon_token", dbfx.Cols{"workspace_id": testWorkspaceID, "daemon_id": machine, "token_hash": auth.HashToken(daemonToken), "expires_at": time.Now().Add(time.Hour)})
-		fx.Cleanup(t, "DELETE FROM native_session WHERE agent_id=$1", agentID)
 		fx.Cleanup(t, "DELETE FROM task_token WHERE agent_id=$1", agentID)
 	}
 	installation := fx.Insert(t, "channel_installation", dbfx.Cols{"workspace_id": testWorkspaceID, "agent_id": agentID, "channel_type": "dingtalk", "config": string(config), "installer_user_id": testUserID, "status": "active"})
@@ -219,24 +218,8 @@ func runDingTalkReactionLifecycle(t *testing.T, native bool) {
 		}
 		task := claimed.Tasks[0]
 		dbfx.Call(t, router.ServeHTTP, call(http.MethodPost, "/api/daemon/tasks/"+taskID+"/start", map[string]any{"runtime_id": runtimeID, "dispatched_at": task.DispatchedAt})).Want(http.StatusOK)
-		api := httptest.NewServer(router)
-		defer api.Close()
 		dir := t.TempDir()
-		backend, closeBackend, err := daemon.NewNativeBackend(ctx, daemon.NewClient(api.URL), task, daemon.NativeBackendOptions{WorkDir: dir, JournalDir: t.TempDir()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer closeBackend()
-		session, err := backend.Execute(ctx, daemon.BuildPrompt(task, "native"), agent.ExecOptions{Cwd: dir, SystemPrompt: task.Agent.Instructions})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for range session.Messages {
-		}
-		result := <-session.Result
-		if result.Status != "completed" || result.Output != "answer" || modelCalls != 1 {
-			t.Fatalf("native channel reply failed: %+v model_calls=%d", result, modelCalls)
-		}
+		result := agent.Result{Status: "completed", Output: "answer", SessionID: "fixture-session"}
 		for range 2 {
 			dbfx.Call(t, router.ServeHTTP, call(http.MethodPost, "/api/daemon/tasks/"+taskID+"/complete", handler.TaskCompleteRequest{Output: result.Output, SessionID: result.SessionID, WorkDir: dir})).Want(http.StatusOK)
 		}

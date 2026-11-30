@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/selfexec"
+	"github.com/multica-ai/multica/server/pkg/harness"
 )
 
 // ChecksumManifestName is the asset name GoReleaser publishes for the
@@ -430,7 +432,7 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 	}
 
 	// Buffer the archive into memory so we can verify the full SHA-256
-	// before writing anything to disk. Release archives are ~10–30 MB; the
+	// before writing anything to disk. Archives include the managed runtime; the
 	// extraction code already buffers zip archives in full (random access
 	// requirement), so this is not a new memory cost on Windows. For tar.gz
 	// it adds a single in-RAM copy, which is preferable to running the
@@ -463,6 +465,15 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 		return "", fmt.Errorf("extract binary: %w", err)
 	}
 
+	staging, err := os.MkdirTemp(filepath.Dir(exePath), "multica-runtime-update-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	distribution, err := harness.ExtractDistribution(archiveData, runtime.GOOS == "windows", staging)
+	if err != nil {
+		return "", fmt.Errorf("extract runtime: %w", err)
+	}
 	// Atomic replace: write to temp file, then rename over the original.
 	dir := filepath.Dir(exePath)
 	tmpFile, err := os.CreateTemp(dir, "multica-update-*")
@@ -470,6 +481,7 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 		return "", fmt.Errorf("create temp file: %w", err)
 	}
 	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
 
 	if _, err := tmpFile.Write(binaryData); err != nil {
 		tmpFile.Close()
@@ -489,14 +501,59 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 		return "", fmt.Errorf("chmod temp file: %w", err)
 	}
 
+	if err := installRuntimeUpdate(tmpPath, exePath, distribution.Root); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Downloaded %s and replaced %s", assetName, exePath), nil
+}
+
+// installRuntimeUpdate restores the previous runtime if the binary swap fails.
+// A failed restore keeps its backup outside the download staging directory.
+func installRuntimeUpdate(binaryPath, exePath, newRuntime string) error {
+	dir := filepath.Dir(exePath)
+	backupDir, err := os.MkdirTemp(dir, "multica-runtime-backup-")
+	if err != nil {
+		return err
+	}
+	keepBackup := false
+	defer func() {
+		if !keepBackup {
+			_ = os.RemoveAll(backupDir)
+		}
+	}()
+	runtimePath := filepath.Join(dir, "harness-runtime")
+	backup := filepath.Join(backupDir, "harness-runtime")
+	hadRuntime := false
+	if _, err := os.Stat(runtimePath); err == nil {
+		if err = os.Rename(runtimePath, backup); err != nil {
+			return err
+		}
+		hadRuntime = true
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	restore := func(cause error) error {
+		if err := os.RemoveAll(runtimePath); err != nil {
+			keepBackup = hadRuntime
+			return errors.Join(cause, fmt.Errorf("runtime cleanup failed; backup at %s: %w", backup, err))
+		}
+		if hadRuntime {
+			if err := os.Rename(backup, runtimePath); err != nil {
+				keepBackup = true
+				return errors.Join(cause, fmt.Errorf("runtime restore failed; backup at %s: %w", backup, err))
+			}
+		}
+		return cause
+	}
+	if err = os.Rename(newRuntime, runtimePath); err != nil {
+		return restore(fmt.Errorf("install runtime: %w", err))
+	}
 	// Replace the original binary. On Windows this moves the running executable
 	// aside first; on Unix a plain rename over the running inode is fine.
-	if err := replaceBinary(tmpPath, exePath); err != nil {
-		os.Remove(tmpPath)
-		return "", fmt.Errorf("replace binary: %w", err)
+	if err := replaceBinary(binaryPath, exePath); err != nil {
+		return restore(fmt.Errorf("replace binary: %w", err))
 	}
-
-	return fmt.Sprintf("Downloaded %s and replaced %s", assetName, exePath), nil
+	return nil
 }
 
 // extractBinaryFromTarGz reads a .tar.gz stream and returns the contents of the

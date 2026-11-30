@@ -40,6 +40,26 @@ describe("ApiClient model connection tests", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: false, stage: "future-stage", duration_ms: 10 }), { status: 200 })));
     expect(await new ApiClient("https://api.example.test").testWorkspaceModel("ws-1", input)).toEqual({ ok: false, stage: "unknown", code: "unknown", duration_ms: 10 });
   });
+  it("parses runtime/image checks and strips unexpected secrets", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ok: false, stage: "image_result", code: "model_image_input_failed", duration_ms: 500,
+      runtime_version: "0.2.2-alpha.2",
+      checks: [{ ok: true, stage: "text", code: "ok", duration_ms: 100 }, { ok: false, stage: "image_result", code: "model_image_input_failed", duration_ms: 400, api_key: "private" }],
+    }), { status: 200 })));
+    const result = await new ApiClient("https://api.example.test").testWorkspaceModel("ws-1", input);
+    expect(result?.stage).toBe("image_result");
+    expect(result?.runtime_version).toBe("0.2.2-alpha.2");
+    expect(result?.checks).toHaveLength(2);
+    expect(result?.checks?.[1]).not.toHaveProperty("api_key");
+  });
+  it.each([null, [{ ok: true, duration_ms: -1 }], "invalid"])("rejects malformed runtime checks: %j", async (checks) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true, stage: "complete", code: "ok", duration_ms: 1, checks }), { status: 200 })));
+    expect(await new ApiClient("https://api.example.test").testWorkspaceModel("ws-1", input)).toBeNull();
+  });
+  it("rejects a success result containing a failed runtime check", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true, stage: "complete", code: "ok", duration_ms: 1, checks: [{ ok: false, stage: "tool_result", code: "model_tool_result_failed", duration_ms: 1 }] }), { status: 200 })));
+    expect(await new ApiClient("https://api.example.test").testWorkspaceModel("ws-1", input)).toBeNull();
+  });
 });
 
 describe("ApiClient status reorder", () => {

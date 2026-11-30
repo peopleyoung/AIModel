@@ -6,13 +6,13 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/middleware"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/nativeruntime"
+	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func writeNativeProtocolRequired(w http.ResponseWriter) {
 	writeJSON(w, http.StatusUpgradeRequired, map[string]any{
-		"error":                    "update and re-register the Multica daemon; native execution requires native-runtime-v1",
+		"error":                    "update and re-register the Multica daemon; native execution requires deepseek-harness-v1",
 		"code":                     "native_runtime_protocol_required",
 		"required_capability":      protocol.DaemonCapabilityNativeRuntimeV1,
 		"minimum_protocol_version": protocol.MinimumNativeRuntimeVersion,
@@ -32,8 +32,8 @@ func validateNativeAgentOptions(w http.ResponseWriter, provider string, config, 
 		return true
 	}
 	raw, err := json.Marshal(config)
-	_, parseErr := nativeruntime.Parse(raw)
-	if err != nil || parseErr != nil || !emptyNativeOption(args, false) || thinking != "" || tier != "" {
+	_, parseErr := harness.Parse(raw)
+	if err != nil || parseErr != nil || !emptyNativeArgs(args) || thinking != "" || tier != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "native agents do not accept CLI configuration; use native runtime settings and clear custom_args, thinking_level and service_tier",
 			"code":  "native_cli_config_not_supported",
@@ -43,7 +43,7 @@ func validateNativeAgentOptions(w http.ResponseWriter, provider string, config, 
 	return true
 }
 
-func emptyNativeOption(value any, object bool) bool {
+func emptyNativeArgs(value any) bool {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return false
@@ -54,10 +54,6 @@ func emptyNativeOption(value any, object bool) bool {
 	}
 	if decoded == nil {
 		return true
-	}
-	if object {
-		values, ok := decoded.(map[string]any)
-		return ok && len(values) == 0
 	}
 	values, ok := decoded.([]any)
 	return ok && len(values) == 0
@@ -89,12 +85,12 @@ func (h *Handler) authorizeNativeRuntimeConfig(w http.ResponseWriter, r *http.Re
 		return true
 	}
 	data, _ := json.Marshal(raw)
-	cfg, err := nativeruntime.Parse(data)
+	cfg, err := harness.Parse(data)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid native runtime configuration")
 		return false
 	}
-	if !cfg.WriteFiles && !cfg.Shell && len(cfg.Services) == 0 {
+	if !cfg.WriteFiles && !cfg.Shell {
 		return true
 	}
 	actorType, _ := h.resolveActor(r, requestUserID(r), uuidToString(runtime.WorkspaceID))

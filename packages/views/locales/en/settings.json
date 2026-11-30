@@ -1476,10 +1476,19 @@
     "save_failed": "Cannot save model",
     "delete_failed": "Cannot delete model",
     "connection": {
+      "not_passed": "Failed",
+      "passed": "Passed",
+      "check_detail": "{{stage}}: {{result}} ({{ms}} ms).",
+      "request_too_large": "The request exceeds the model gateway’s size limit.",
+      "images_failed": "Image verification failed. Check the model’s image support.",
+      "runtime_failed": "The built-in runtime could not complete the check. Check its installation and server logs.",
+      "image_result": "Tool image result",
+      "image_input": "Image input",
+      "runtime": "Runtime startup",
       "test": "Test connection",
       "testing": "Testing…",
-      "wait": "Checking text and tool calls (up to 60 seconds).",
-      "success": "Text and tool calls passed ({{ms}} ms).",
+      "wait": "Checking the runtime, text, tools, and enabled image input. Each model request may take up to 3 minutes.",
+      "success": "Runtime compatibility checks passed ({{ms}} ms).",
       "failure_detail": "{{stage}}: {{message}} ({{ms}} ms).",
       "text": "Text response",
       "tool_call": "Tool call",
@@ -1492,7 +1501,7 @@
       "transport_failed": "Cannot reach the API. Check the URL and network.",
       "tools_failed": "The tool call round trip failed. Check model tool support.",
       "failed": "Connection test failed. Check the endpoint, protocol, credentials, and capability limits, then retry.",
-      "help": "Tests text and simulated tool calls without saving settings or running tasks. Uses a small amount of model API quota."
+      "help": "Tests the current settings through the built-in runtime without saving or running tasks. Includes images when enabled and uses model API quota. Declared capacity limits are not stress-tested."
     }
   }
 }

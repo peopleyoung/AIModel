@@ -161,15 +161,16 @@ Full walkthrough: [Quickstart](https://multica.ai/docs/cloud-quickstart) · [Tut
 
 ## Runtimes
 
-Multica Native runs the execution loop and tools directly. The API server holds the deployment's
-single model and credentials; daemons receive run-scoped authorization. Configure
-`MULTICA_LLM_BASE_URL`, `MULTICA_LLM_API_KEY`, `MULTICA_LLM_DEFAULT_MODEL` and
-`MULTICA_LLM_CAPABILITIES_JSON` on the API server. File writes and Shell access require
-separate permissions on the daemon host.
+The built-in runtime wraps the pinned official DeepSeek Harness. Its complete CLI
+package includes Node, the SDK and native helpers. The daemon manages tasks and
+processes; the official Harness manages tools, model steps and local JSONL history.
+Workspace model credentials remain on the API server. File writes and shell use
+separate agent permissions bounded by the daemon host.
 
-For existing deployments, drain active runs and migrate bindings before replacing daemons.
-Historical messages, artifacts and project directories remain available; external CLI sessions
-start a new native conversation. See the [migration guide](docs/engineering/native-runtime-migration.zh.md).
+For existing deployments, drain active native runs and back up the database,
+attachments and session files before replacing daemons. Old Multica checkpoints
+are archived and cannot be resumed by the new runtime. See the
+[cutover guide](docs/engineering/deepseek-harness-runtime.zh.md).
 
 [Connect Multica Native](https://multica.ai/docs/install-agent-runtime) ·
 [Deployment model](https://multica.ai/docs/providers)

@@ -91,8 +91,6 @@ RETURNING *;
 -- path from ever deleting a user-authored agent.
 WITH target AS (
     SELECT agent.id, agent.workspace_id FROM agent WHERE agent.id = $1 AND agent.kind = 'system' AND agent.system_key LIKE 'agent_builder:%'
-), cleared_native_sessions AS (
-    DELETE FROM native_session s USING target t WHERE s.agent_id = t.id AND s.workspace_id = t.workspace_id
 )
 DELETE FROM agent WHERE agent.id IN (SELECT target.id FROM target);
 

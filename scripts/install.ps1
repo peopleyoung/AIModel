@@ -310,6 +310,11 @@ function Install-CliBinary {
         Write-Fail "multica.exe not found in downloaded archive."
     }
 
+    $runtimeSrc = Join-Path $tmpDir "harness-runtime"
+    if (-not (Test-Path (Join-Path $runtimeSrc "manifest.json"))) { throw "Release is missing the managed Harness runtime" }
+    $runtimeDest = Join-Path $binDir "harness-runtime"
+    if (Test-Path $runtimeDest) { Remove-Item $runtimeDest -Recurse -Force }
+    Copy-Item $runtimeSrc $runtimeDest -Recurse -Force
     Copy-Item $exeSrc (Join-Path $binDir "multica.exe") -Force
     Remove-Item $tmpDir -Recurse -Force
 

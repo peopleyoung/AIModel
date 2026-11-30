@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,11 +15,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/daemon"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/modelcontrol"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
-	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
@@ -135,10 +135,12 @@ func TestWorkspaceModelsCredentialsPermissionsAndLifecycle(t *testing.T) {
 	testutil.Call(t, h.DeleteWorkspaceModel, req).Want(204)
 }
 
-// Two real daemon backends must use their assigned endpoint, model and key.
+// Harness gateways use the assigned endpoint, model and key with shared accounting.
 // Editing agent/model settings after configuration must not change the run.
-func TestWorkspaceModelsRouteNativeRunsAndPinConfiguration(t *testing.T) {
+func TestWorkspaceModelsRouteHarnessRunsAndPinConfiguration(t *testing.T) {
 	h := modelTestHandler(t)
+	h.ModelAdmission = modelcontrol.New(testPool, modelcontrol.DefaultLimits(), nil)
+	dbfx.Cleanup(t, "DELETE FROM model_call WHERE workspace_id=$1", testWorkspaceID)
 	const machine = "multi-model-test"
 	const token = "mdt_multi_model_fixture"
 	rt := dbfx.Runtime(t, "multi model", testutil.Cols{"provider": "native", "daemon_id": machine})
@@ -150,9 +152,7 @@ func TestWorkspaceModelsRouteNativeRunsAndPinConfiguration(t *testing.T) {
 		})
 	})
 	router.Get("/api/daemon/native/config", h.NativeModelConfig)
-	router.Post("/api/daemon/tasks/{taskId}/native/inference", h.NativeInference)
-	router.Post("/api/daemon/tasks/{taskId}/native/session", h.AcquireNativeSession)
-	router.Post("/api/daemon/tasks/{taskId}/native/checkpoint/{operation}", h.NativeCheckpoint)
+	router.Post("/api/daemon/tasks/{taskId}/harness/{attempt}/{dispatch}/v1/*", h.HarnessModelProxy)
 	api := httptest.NewServer(router)
 	defer api.Close()
 	for i := range 3 {
@@ -191,29 +191,48 @@ func TestWorkspaceModelsRouteNativeRunsAndPinConfiguration(t *testing.T) {
 			dispatched := time.Now().UTC().Truncate(time.Microsecond)
 			chatID := dbfx.ChatSession(t, a)
 			taskID := dbfx.Task(t, a, testutil.Cols{"chat_session_id": chatID, "runtime_id": rt, "status": "running", "attempt": 1, "dispatched_at": dispatched})
-			task := daemon.Task{ID: taskID, NativeInputTaskID: taskID, AgentID: a, WorkspaceID: testWorkspaceID, Attempt: 1, DispatchedAt: dispatched.Format(time.RFC3339Nano), RemoteMCPDaemonToken: token}
-			dbfx.Cleanup(t, "DELETE FROM native_session WHERE agent_id=$1", a)
-			dir := t.TempDir()
-			backend, closeBackend, err := daemon.NewNativeBackend(context.Background(), daemon.NewClient(api.URL), task, daemon.NativeBackendOptions{WorkDir: dir, JournalDir: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
+			configReq, _ := http.NewRequest(http.MethodGet, api.URL+"/api/daemon/native/config?task_id="+taskID, nil)
+			configReq.Header.Set("Authorization", "Bearer "+token)
+			configResponse, e := http.DefaultClient.Do(configReq)
+			if e != nil {
+				t.Fatal(e)
 			}
-			defer closeBackend()
+			configResponse.Body.Close()
+			if configResponse.StatusCode != 200 {
+				t.Fatalf("config %d", configResponse.StatusCode)
+			}
+
 			changed := modelTestBody(model, "http://127.0.0.1:1", "wrong-model", "wrong-key", conf.Default)
 			saveModelForTest(t, h, changed, conf.ID, 200)
 			if _, err := testPool.Exec(context.Background(), "UPDATE agent SET model='' WHERE id=$1", a); err != nil {
 				t.Fatal(err)
 			}
-			session, err := backend.Execute(context.Background(), "hello", agent.ExecOptions{Cwd: dir})
-			if err != nil {
-				t.Fatal(err)
+			route := "chat/completions"
+			body := map[string]any{"model": model, "max_tokens": int64(1024), "stream": true, "messages": []any{map[string]any{"role": "user", "content": "hello"}}}
+			if i == 2 {
+				route = "responses"
+				delete(body, "max_tokens")
+				delete(body, "messages")
+				body["max_output_tokens"] = 1024
+				body["input"] = "hello"
 			}
-			for range session.Messages {
+			raw, _ := json.Marshal(body)
+			request, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/daemon/tasks/%s/harness/1/%s/v1/%s", api.URL, taskID, dispatched.Format(time.RFC3339Nano), route), bytes.NewReader(raw))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response, e := http.DefaultClient.Do(request)
+			if e != nil {
+				t.Fatal(e)
 			}
-			result := <-session.Result
-			if result.Status != "completed" || result.Output != "done" || calls != 1 {
-				t.Fatalf("selected model not executed: %+v calls=%d", result, calls)
+			output, _ := io.ReadAll(response.Body)
+			response.Body.Close()
+			if response.StatusCode != 200 || !bytes.Contains(output, []byte("done")) || calls != 1 {
+				t.Fatalf("proxy response %d %s calls=%d", response.StatusCode, output, calls)
 			}
+			var accounted int
+			if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM model_call WHERE workspace_id=$1 AND task_id=$2 AND purpose='execution' AND outcome='completed' AND http_status=200 AND finished_at IS NOT NULL`, parseUUID(testWorkspaceID), parseUUID(taskID)).Scan(&accounted); err != nil || accounted != 1 {
+				t.Fatalf("Harness request missing from execution ledger: count=%d error=%v", accounted, err)
+			}
+
 			row, err := h.Queries.GetAgentTask(context.Background(), parseUUID(taskID))
 			if err != nil || len(row.NativeModelConfig) == 0 || bytes.Contains(row.NativeModelConfig, []byte(key)) {
 				t.Fatal("missing or plaintext run snapshot")

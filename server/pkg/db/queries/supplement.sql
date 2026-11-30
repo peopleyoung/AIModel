@@ -181,7 +181,7 @@ WITH next AS MATERIALIZED (
     JOIN task_supplement_capability cap ON cap.task_id = t.id
     JOIN agent_runtime r ON r.id = t.runtime_id
     WHERE s.task_id = @task_id
-      AND (s.status = 'pending' OR (r.provider = 'native' AND s.status = 'delivering'))
+      AND s.status = 'pending'
       AND t.status = 'running'
       AND cap.capability = 'task-supplement-v1'
     ORDER BY s.created_at, s.comment_id

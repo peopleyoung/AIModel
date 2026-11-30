@@ -190,8 +190,6 @@ func (q *Queries) DeleteAgentRuntime(ctx context.Context, id pgtype.UUID) error 
 const deleteSystemAgentsByRuntime = `-- name: DeleteSystemAgentsByRuntime :exec
 WITH target AS (
     SELECT agent.id, agent.workspace_id FROM agent WHERE agent.runtime_id = $1 AND agent.kind = 'system'
-), cleared_native_sessions AS (
-    DELETE FROM native_session s USING target t WHERE s.agent_id = t.id AND s.workspace_id = t.workspace_id
 )
 DELETE FROM agent WHERE agent.id IN (SELECT target.id FROM target)
 `

@@ -24,9 +24,11 @@ export type ModelConnectionInput = Pick<WorkspaceModel, "base_url" | "model" | "
 
 export interface ModelConnectionResult {
   ok: boolean;
-  stage: "text" | "tool_call" | "tool_result" | "complete" | "unknown";
+  stage: "runtime" | "text" | "tool_call" | "tool_result" | "image_input" | "image_result" | "complete" | "unknown";
   code: string;
   duration_ms: number;
+  checks?: { ok: boolean; stage: ModelConnectionResult["stage"]; code: string; duration_ms: number }[];
+  runtime_version?: string;
 }
 
 export type WorkspaceModelInput = Omit<WorkspaceModel, "id" | "has_api_key"> & {

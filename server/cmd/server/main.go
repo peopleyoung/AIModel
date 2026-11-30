@@ -32,7 +32,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/scheduler"
 	"github.com/multica-ai/multica/server/internal/selfhosttelemetry"
 	"github.com/multica-ai/multica/server/internal/service"
-	"github.com/multica-ai/multica/server/pkg/agentstate"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
@@ -674,11 +673,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	nativeCompactionPolicy, err := agentstate.ParseCompactionPolicy(os.Getenv("MULTICA_NATIVE_COMPACTION_POLICY_JSON"))
-	if err != nil {
-		slog.Error("invalid MULTICA_NATIVE_COMPACTION_POLICY_JSON", "error", err)
-		os.Exit(1)
-	}
 	llmLimits, err := modelcontrol.ParseLimits(os.Getenv("MULTICA_LLM_LIMITS_JSON"))
 	if err != nil {
 		slog.Error("invalid MULTICA_LLM_LIMITS_JSON", "error", err)
@@ -695,22 +689,21 @@ func main() {
 	}
 
 	r, h := NewRouterWithOptions(pool, hub, bus, analyticsClient, storeRedis, RouterOptions{
-		HTTPMetrics:            httpMetrics,
-		BusinessMetrics:        businessMetrics,
-		ChannelLeaseMetrics:    channelLeaseMetrics,
-		ChannelLeaseRedis:      channelLeaseRedis,
-		WecomMetrics:           wecomMetrics,
-		DaemonHub:              daemonHub,
-		DaemonWakeup:           daemonWakeup,
-		WecomSenders:           wecomSenders,
-		WecomRelayOutbound:     wecomRelayOutbound,
-		FeatureFlags:           flags,
-		HeartbeatScheduler:     heartbeatScheduler,
-		LLMMaxRetries:          llmMaxRetries,
-		LLMDisableThinking:     llmDisableThinking,
-		LLMCapabilities:        llmCapabilities,
-		NativeCompactionPolicy: nativeCompactionPolicy,
-		LLMLimits:              llmLimits,
+		HTTPMetrics:         httpMetrics,
+		BusinessMetrics:     businessMetrics,
+		ChannelLeaseMetrics: channelLeaseMetrics,
+		ChannelLeaseRedis:   channelLeaseRedis,
+		WecomMetrics:        wecomMetrics,
+		DaemonHub:           daemonHub,
+		DaemonWakeup:        daemonWakeup,
+		WecomSenders:        wecomSenders,
+		WecomRelayOutbound:  wecomRelayOutbound,
+		FeatureFlags:        flags,
+		HeartbeatScheduler:  heartbeatScheduler,
+		LLMMaxRetries:       llmMaxRetries,
+		LLMDisableThinking:  llmDisableThinking,
+		LLMCapabilities:     llmCapabilities,
+		LLMLimits:           llmLimits,
 	})
 	var replicaQueries *db.Queries
 	if replicaPool != nil {

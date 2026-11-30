@@ -93,8 +93,6 @@ FROM preannotation_unit u LEFT JOIN agent_task_queue t ON t.id=u.task_id WHERE u
 -- name: LockPreannotationTask :one
 SELECT * FROM agent_task_queue WHERE id=$1 FOR UPDATE;
 
--- name: LockPreannotationSession :one
-SELECT id FROM native_session WHERE id=$1 AND workspace_id=$2 FOR UPDATE;
 
 -- name: ResetPreannotationUnitsForResume :exec
 UPDATE preannotation_unit u SET status='failed',attempt_count=0,next_attempt_at=NULL,error=NULL

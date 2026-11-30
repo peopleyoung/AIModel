@@ -417,7 +417,7 @@ export function ModelsTab() {
               {models.data.map((model) => (
                 <li
                   key={model.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-4"
+                  className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-body font-medium">
@@ -438,8 +438,8 @@ export function ModelsTab() {
                     </p>
                   </div>
                   {canManage && (
-                    <div className="flex flex-wrap items-start gap-2">
-                      <ModelConnectionTest wsId={wsId} modelId={model.id} config={model} name={model.name} />
+                    <div className="w-full min-w-0 sm:w-96 sm:shrink-0">
+                      <ModelConnectionTest wsId={wsId} modelId={model.id} config={model} name={model.name} actions={<>
                       <DialogTrigger
                         render={
                           <Button
@@ -461,6 +461,7 @@ export function ModelsTab() {
                       >
                         {t(($) => $.models.delete)}
                       </Button>
+                      </>} />
                     </div>
                   )}
                 </li>

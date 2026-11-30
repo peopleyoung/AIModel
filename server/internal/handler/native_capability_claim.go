@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const nativeCapabilityProtocolVersion = "1"
+const nativeCapabilityProtocolVersion = "deepseek-harness-v1"
 
 func nativeClaimRequirements(raw json.RawMessage) ([]string, error) {
 	if len(raw) == 0 {

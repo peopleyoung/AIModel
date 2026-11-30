@@ -80,8 +80,62 @@ jobs:
         if: ${{ vars.ALLOW_VULN_BYPASS_FOR_TAG == github.ref_name }}
         run: echo "::warning::govulncheck was explicitly skipped for ${GITHUB_REF_NAME}; see .github/RELEASING.md"
 
-  release:
+  harness-runtime:
     needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+          - os: macos-15-intel
+            platform: darwin
+            arch: amd64
+          - os: macos-15
+            platform: darwin
+            arch: arm64
+          - os: windows-latest
+            platform: windows
+            arch: amd64
+          - os: windows-11-arm
+            platform: windows
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.9.0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "~1.26.9"
+          cache-dependency-path: server/go.sum
+      - name: Build managed runtime
+        shell: bash
+        run: node packages/harness-runtime/scripts/package.mjs
+      - name: Verify official SDK with fake model
+        shell: bash
+        run: |
+          runtime_dir="$(node -p 'process.platform + "-" + process.arch')"
+          export MULTICA_TEST_HARNESS_DIR="$GITHUB_WORKSPACE/packages/harness-runtime/dist/$runtime_dir"
+          cd server
+          go test ./pkg/agent -run TestHarnessDistribution -count=1 -v
+      - name: Pack runtime with executable modes
+        shell: bash
+        run: |
+          runtime_dir="$(node -p 'process.platform + "-" + process.arch')"
+          tar -czf harness-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz -C "packages/harness-runtime/dist/$runtime_dir" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness-${{ matrix.platform }}-${{ matrix.arch }}
+          path: harness-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz
+
+  release:
+    needs: [verify, harness-runtime]
     # Only run on the canonical upstream repo. Forks don't have the
     # HOMEBREW_TAP_GITHUB_TOKEN secret and should not be publishing to
     # `multica-ai/homebrew-tap` anyway. Without this guard, every fork's
@@ -106,6 +160,20 @@ jobs:
 
       - name: Record Go toolchain
         run: go version
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: harness-*
+          path: .harness-artifacts
+          merge-multiple: true
+      - name: Unpack target runtimes
+        run: |
+          for archive in .harness-artifacts/harness-*.tar.gz; do
+            target="${archive##*/harness-}"
+            target="${target%.tar.gz}"
+            mkdir -p "packages/harness-runtime/release/$target"
+            tar -xzf "$archive" -C "packages/harness-runtime/release/$target"
+          done
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
@@ -444,6 +512,23 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: harness-*
+          path: .harness-artifacts
+          merge-multiple: true
+      - name: Unpack desktop runtimes
+        shell: bash
+        run: |
+          for archive in .harness-artifacts/harness-*.tar.gz; do
+            target="${archive##*/harness-}"
+            target="${target%.tar.gz}"
+            target="${target/windows-/win32-}"
+            target="${target/amd64/x64}"
+            mkdir -p "packages/harness-runtime/dist/$target"
+            tar -xzf "$archive" -C "packages/harness-runtime/dist/$target"
+          done
 
       - name: Package Desktop installers (${{ matrix.target }})
         working-directory: apps/desktop

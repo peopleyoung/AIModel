@@ -52,22 +52,7 @@ type PrepareParams struct {
 	// JSON boundary back to the daemon. The claim therefore has to be held by
 	// the parent, whose lifetime is the task run.
 	EnvRootPreclaimed bool
-	// Profile is the daemon's profile name (empty = default). It namespaces the
-	// per-issue Codex session store so a second profile-daemon sharing the same
-	// ~/.codex cannot see or GC this daemon's stores (MUL-4424).
-	Profile      string
-	Provider     string // agent provider (determines runtime config and skill injection paths)
-	CodexVersion string // detected Codex CLI version (only used when Provider == "codex")
-
-	// McpConfig is the agent's saved `mcp_config` JSON, forwarded to the
-	// provider-specific config preparer when that provider materialises MCP
-	// via a per-task config file. Cursor, OpenClaw, and OMP consume it here;
-	// other providers wire MCP via ExecOptions.McpConfig in the agent backend.
-	McpConfig json.RawMessage
-	// CursorMcpAuthSource is an explicit opt-in path to a Cursor mcp-auth.json
-	// file, or the Cursor project data directory containing it. Only Cursor's
-	// managed MCP path consumes it.
-	CursorMcpAuthSource string
+	Provider          string // selects context and skill paths
 
 	// LocalWorkDir, when non-empty, redirects the agent's working directory
 	// to a user-supplied absolute path instead of the synthesised envRoot/
@@ -84,42 +69,7 @@ type PrepareParams struct {
 	// Mutually exclusive with LocalWorkDir — the daemon picks one based on the
 	// resource's execution_mode.
 	LocalWorktree *LocalWorktreeParams
-	// HermesSourceHome is the shared Hermes home the per-task overlay is seeded
-	// from — resolved by the daemon via execenv.ResolveHermesProfile so it honors
-	// the agent's custom_env HERMES_HOME and any -p/--profile or sticky selection.
-	// Only used for the hermes provider; empty falls back to the platform default.
-	HermesSourceHome string
-	// HermesSourceMustExist fails the overlay build closed when HermesSourceHome
-	// is absent — set when an explicit named profile was requested so a typo
-	// doesn't silently seed from an empty home and drop the user's auth/config.
-	HermesSourceMustExist bool
-	// HermesMemoryStore is the agent's persistent Hermes memory store
-	// (HermesMemoryStorePath) the overlay links memories/ to, so memory outlives
-	// the task. Empty keeps memories/ task-local — no agent to key on, or the
-	// Multica profile dir could not be resolved.
-	HermesMemoryStore string
-	// HermesSessionStore is the conversation's persistent Hermes session store
-	// (HermesSessionStorePath) the overlay links state.db to, so the transcript
-	// outlives the task and a follow-up turn can actually resume it. Empty keeps
-	// state.db task-local — no agent or conversation to key on, or the Multica
-	// profile dir could not be resolved.
-	HermesSessionStore string
-	// HermesEnv is the sanitized effective env (agent custom_env minus the daemon
-	// blocklisted keys) used to expand ${VAR} in Hermes external_dirs so it
-	// matches what the Hermes child process actually sees. Only used for hermes.
-	HermesEnv map[string]string
-	// ReasonixEnv is the sanitized agent custom_env, layered over the daemon's
-	// own environment exactly as the child's env is built. The per-task
-	// reasonix.toml restates the permissions from the user config that env
-	// resolves to, so an agent that re-points (or clears) REASONIX_HOME moves the
-	// daemon's read with it. Only used for reasonix.
-	ReasonixEnv map[string]string
-	// CodexCustomArgs are the effective Codex CLI args this task launches with
-	// (daemon defaults + profile-fixed + per-agent custom_args). Only the
-	// Windows sandbox decision reads them, to honor a `-c windows.sandbox=...`
-	// override that never lands in config.toml (MUL-4957).
-	CodexCustomArgs []string
-	Task            TaskContextForEnv // context data for writing files
+	Task          TaskContextForEnv // context data for writing files
 }
 
 // TaskContextForEnv is the subset of task context used for writing context files.
@@ -141,7 +91,7 @@ type TaskContextForEnv struct {
 	PriorSessionResumed bool   // true when the daemon will resume an existing provider session for this task
 	// PriorSessionResumeUnavailable is true when this task carried a prior
 	// session the daemon expected to resume but could NOT (the reused workdir was
-	// gone, or the Codex rollout was not present in the task CODEX_HOME). The
+	// gone, or its upstream session files were unavailable). The
 	// brief surfaces this so the agent tells the user its previous conversation
 	// context is gone and this run starts fresh — turning a silent context loss
 	// into a user-visible one (MUL-4424). Distinct from an ordinary cold start,
@@ -149,9 +99,8 @@ type TaskContextForEnv struct {
 	PriorSessionResumeUnavailable bool
 	AgentID                       string // unique ID of the dispatched agent
 	AgentName                     string
-	AgentInstructions             string // agent identity/persona instructions, injected into CLAUDE.md
+	AgentInstructions             string // agent identity/persona instructions included in the runtime brief
 	AgentSkills                   []SkillContextForEnv
-	DisabledRuntimeSkills         []RuntimeSkillRefForEnv
 	Repos                         []RepoContextForEnv     // workspace repos available for checkout
 	ProjectID                     string                  // active project for this task, when present
 	ProjectTitle                  string                  // human-readable project title
@@ -284,61 +233,7 @@ type Environment struct {
 	// agent exits to commit leftovers, drop the worktree, and learn the
 	// branch name to report as the task's result.
 	LocalWorktree *LocalWorktree
-	// CodexHome is the path to the per-task CODEX_HOME directory (set only for codex provider).
-	CodexHome string
-	// ClaudeSettingsPath is a task-local --settings JSON file that applies
-	// disabled runtime-skill policy without mutating the user's Claude config.
-	ClaudeSettingsPath string
-	// OpenclawConfigPath is the path to the per-task synthesized OpenClaw
-	// config (set only for openclaw provider). The daemon exports this as
-	// OPENCLAW_CONFIG_PATH on the openclaw subprocess so its native skill
-	// scanner pins workspaceDir to WorkDir.
-	OpenclawConfigPath string
-	// OpenclawIncludeRoot is the directory of the user's active OpenClaw
-	// config (set only for openclaw provider with an on-disk user config).
-	// The daemon must prepend it to OPENCLAW_INCLUDE_ROOTS so OpenClaw is
-	// allowed to follow the wrapper's `$include` link out of envRoot into
-	// the user's config — by default OpenClaw confines `$include` to the
-	// directory holding the wrapper file. Empty when no $include is
-	// emitted (fresh install).
-	OpenclawIncludeRoot string
-	// CursorDataDir is the per-task Cursor data directory (set only for
-	// cursor provider when the agent has managed mcp_config). The daemon
-	// exports this as CURSOR_DATA_DIR so project-level MCP approvals are
-	// isolated from the user's persistent ~/.cursor/projects state.
-	CursorDataDir string
-	// HermesHome is the path to the per-task HERMES_HOME overlay (set only for
-	// the hermes provider, and only when the agent has skills bound — empty
-	// otherwise, leaving the user's real home in place). It mirrors ~/.hermes/
-	// via symlink, derives a config.yaml that references the user's real skills
-	// as an external root, and holds the bound skills in its skills/ subdir. The
-	// daemon exports it as HERMES_HOME so the hermes CLI discovers those skills
-	// natively — Hermes has no workspace-relative discovery, so the previous
-	// .agent_context/skills/ fallback was never read (issue #5242). See
-	// hermes_home.go.
-	HermesHome string
-	// HermesSessionStore is the conversation's session store this task's
-	// state.db is actually linked to, or "" when the session database stayed
-	// task-local (no store to key on, or a host that could not create the
-	// link).
-	HermesSessionStore string
-	// HermesSessionHistoryPresent reports that the mounted store actually holds
-	// a session database — a prior turn's transcript this task can resume.
-	// Mounting alone does not imply it: a conversation's first turn, a store the
-	// GC reclaimed between turns, a switched Hermes profile and an operator's
-	// `rm` all mount cleanly onto nothing. The daemon reads THIS, not the store
-	// path, as the answer to "can a prior session id still resolve here?" — see
-	// gateResumeToReachableSession.
-	HermesSessionHistoryPresent bool
-	// QwenpawWorkspace is the path to the per-task QwenPaw workspace directory
-	// (set only for the qwenpaw provider). It is populated with the bound skills
-	// and their skill.json manifest with enabled: true, so the skills are
-	// immediately effective. The daemon passes --workspace <dir> to
-	// `qwenpaw acp` so the QwenPaw agent discovers the skills natively.
-	// See qwenpaw_workspace.go.
-	QwenpawWorkspace string
-
-	logger *slog.Logger // for cleanup logging
+	logger        *slog.Logger // for cleanup logging
 	// lockFile holds the env root's exclusive execution lock for as long as
 	// this Environment is alive. Released by Cleanup. See claimEnvRoot.
 	lockFile *os.File
@@ -619,7 +514,6 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 		}
 	}
 
-
 	if err := writeSidecarManifest(envRoot, manifest); err != nil {
 		// In place the manifest is the ONLY record of what we wrote into the
 		// user's own directory, so losing it strands the sidecar tree there
@@ -640,61 +534,14 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 	return env, nil
 }
 
-// ReuseParams describes the inputs to Reuse. It mirrors PrepareParams for
-// the per-provider knobs (CodexVersion, OpenclawBin) so callers can pass
-// the same resolved binary path on both first-run and reuse paths.
+// ReuseParams refreshes an existing task workdir without owning its model session.
 type ReuseParams struct {
-	// WorkspacesRoot is the daemon-owned root under which all task envs live.
-	// Passed on reuse so the root-level fail-closed marker is self-healed here
-	// too — a marker removed while the daemon runs is restored before a reused
-	// task spawns, not only on the fresh-Prepare path.
 	WorkspacesRoot string
 	WorkDir        string
 	Provider       string
-	CodexVersion   string // only used when Provider == "codex"
-	// ResumeSessionID is the prior Codex thread/session ID this reused task
-	// intends to resume, when any. Only consulted when Provider == "codex" and
-	// only used while migrating a legacy per-task home whose sessions/ still
-	// symlinks the shared ~/.codex/sessions — the single rollout for this ID is
-	// exposed into the new task-local sessions dir so thread/resume still finds
-	// it. Empty means a fresh thread. See prepareCodexSessionsDir (MUL-4424).
-	ResumeSessionID string
-
-	// McpConfig is the agent's saved `mcp_config` JSON. Reused on reuse so a
-	// freshly-saved managed set re-materialises into the wrapper before the
-	// task starts — without this a stale wrapper from a prior run would keep
-	// the old MCP set in play.
-	McpConfig json.RawMessage
-	// CursorMcpAuthSource mirrors PrepareParams.CursorMcpAuthSource on reuse.
-	CursorMcpAuthSource string
-
-	// Profile is the daemon's profile name (empty = default), mirroring
-	// PrepareParams.Profile so a reused task keys its per-issue Codex session
-	// store into the same profile namespace (MUL-4424).
-	Profile string
-	// LocalDirectory is true when the reused WorkDir is a user-supplied
-	// directory (the local_directory flow). The flag is propagated into
-	// the returned Environment so downstream callers (notably the GC
-	// loop) keep the "never delete the user's directory" invariant on
-	// reuse paths.
+	// LocalDirectory prevents cleanup from deleting a user-supplied directory.
 	LocalDirectory bool
-	// HermesSourceHome, HermesEnv, HermesMemoryStore and HermesSessionStore
-	// mirror PrepareParams on reuse so the Hermes overlay re-derives against the
-	// agent's current source home / profile, external_dirs vars, memory store and
-	// conversation session store.
-	HermesSourceHome      string
-	HermesSourceMustExist bool
-	HermesEnv             map[string]string
-	HermesMemoryStore     string
-	HermesSessionStore    string
-	// ReasonixEnv mirrors PrepareParams.ReasonixEnv on reuse so the rewritten
-	// reasonix.toml keeps restating the owner's current permissions.
-	ReasonixEnv map[string]string
-	// CodexCustomArgs mirrors PrepareParams.CodexCustomArgs on reuse so the
-	// Windows sandbox decision honors a `-c windows.sandbox=...` override here
-	// too (MUL-4957).
-	CodexCustomArgs []string
-	Task            TaskContextForEnv // refreshed context files / skills
+	Task           TaskContextForEnv
 }
 
 // Reuse wraps an existing workdir into an Environment and refreshes context files.
@@ -798,7 +645,6 @@ func Reuse(params ReuseParams, logger *slog.Logger) *Environment {
 	if err := writeContextFiles(params.WorkDir, params.Provider, params.Task, manifest); err != nil {
 		logger.Warn("execenv: refresh context files failed", "error", err)
 	}
-
 
 	if env.RootDir != "" {
 		if err := writeSidecarManifest(env.RootDir, manifest); err != nil {

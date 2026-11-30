@@ -353,7 +353,8 @@ func TestShouldReusePriorWorkdirSquadLeaderRejectsSymlinkEscape(t *testing.T) {
 func newLeaderReuseTestDaemon(t *testing.T) (*Daemon, string, func()) {
 	t.Helper()
 
-	srv := httptest.NewServer(newNativeLifecycleFixture(t))
+	fixture, harnessRoot := newHarnessLifecycleFixture(t)
+	srv := httptest.NewServer(fixture)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := &Daemon{
@@ -363,9 +364,10 @@ func newLeaderReuseTestDaemon(t *testing.T) (*Daemon, string, func()) {
 		runtimeIndex:   map[string]Runtime{"rt-leader": {ID: "rt-leader", Provider: "native"}},
 		activeEnvRoots: make(map[string]int),
 		cfg: Config{
-			WorkspacesRoot: t.TempDir(),
-			AgentTimeout:   5 * time.Second,
-			ServerBaseURL:  srv.URL,
+			HarnessDistribution: harnessRoot,
+			WorkspacesRoot:      t.TempDir(),
+			AgentTimeout:        5 * time.Second,
+			ServerBaseURL:       srv.URL,
 			Agents: map[string]AgentEntry{
 				"native": {},
 			},
@@ -434,8 +436,9 @@ func writeChatManagedEnvProvenance(t *testing.T, workDir, workspaceID, chatSessi
 
 func leaderReuseTestTask(id string) Task {
 	return Task{
-		ID:                id,
-		NativeInputTaskID: id, RemoteMCPDaemonToken: "mdt_fixture",
+		ID:                        id,
+		CapabilityProtocolVersion: "deepseek-harness-v1",
+		NativeInputTaskID:         id, RemoteMCPDaemonToken: "mdt_fixture",
 		WorkspaceID:  "ws-leader",
 		RuntimeID:    "rt-leader",
 		IssueID:      "issue-leader",

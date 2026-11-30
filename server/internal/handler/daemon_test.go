@@ -90,7 +90,7 @@ func newDaemonTokenRequest(method, path string, body any, workspaceID, daemonID 
 	}
 	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Client-Capabilities", "native-runtime-v1")
+	req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
 	// No X-User-ID — daemon tokens don't set it.
 	ctx := middleware.WithDaemonContext(req.Context(), workspaceID, daemonID)
 	return req.WithContext(ctx)
@@ -544,7 +544,7 @@ func TestClaimTaskByRuntime_SkillBundleRefsAndResolve(t *testing.T) {
 	})
 
 	req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil, testWorkspaceID, runtimeDaemonID(t, runtimeID))
-	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilitySkillBundlesV1+",native-runtime-v1")
+	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilitySkillBundlesV1+",deepseek-harness-v1")
 	req = withURLParam(req, "runtimeId", runtimeID)
 	w := testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK)
 
@@ -726,7 +726,7 @@ func TestClaimTaskByRuntime_MissingRuntimeOwnerCancelsAndRejects(t *testing.T) {
 		"provider":     "native",
 		"status":       "online",
 		"device_info":  "claim missing owner fixture",
-		"metadata":     `{"capabilities":["native-runtime-v1"]}`,
+		"metadata":     `{"capabilities":["deepseek-harness-v1"]}`,
 		"last_seen_at": testutil.Raw("now()"),
 		"visibility":   "private",
 	})
@@ -799,7 +799,7 @@ func TestDaemonRegister_RecordsRuntimeProfileRegistrationFailure(t *testing.T) {
 			},
 		},
 	}, testWorkspaceID, "test-daemon-profile-failure")
-	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityLocalWorktreeV1+",native-runtime-v1")
+	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityLocalWorktreeV1+",deepseek-harness-v1")
 	testutil.Call(t, testHandler.DaemonRegister, req).Want(http.StatusOK)
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM agent_runtime WHERE profile_id = $1`, profileID)
@@ -2742,7 +2742,7 @@ func claimTaskForRuntimeGuardWithCapabilities(t *testing.T, runtimeID, daemonID,
 	req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/claim", nil,
 		testWorkspaceID, daemonID)
 	if capabilities != "" {
-		req.Header.Set("X-Client-Capabilities", capabilities+",native-runtime-v1")
+		req.Header.Set("X-Client-Capabilities", capabilities+",deepseek-harness-v1")
 	}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("runtimeId", runtimeID)

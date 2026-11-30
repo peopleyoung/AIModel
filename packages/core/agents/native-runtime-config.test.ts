@@ -1,83 +1,23 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import {
-  nativeRuntimeConfigReady,
-  parseNativeRuntimeConfig,
-  parseNativeRuntimeLimits,
-} from "./native-runtime-config";
+import { expect, it } from "vitest";
+import { nativeRuntimeConfigReady, nativeRuntimeConfigRetired, parseNativeRuntimeConfig, parseNativeRuntimeLimits } from "./native-runtime-config";
 
-describe("native runtime settings", () => {
-  it("keeps missing or malformed host permissions disabled", () => {
-    for (const input of [
-      undefined,
-      null,
-      [],
-      { write_files: "true", shell: 1 },
-      { http_origins: [false] },
-    ]) {
-      expect(parseNativeRuntimeLimits(input)).toEqual({
-        write_files: false,
-        shell: false,
-        http_origins: [],
-      });
-    }
-    expect(parseNativeRuntimeConfig({})).toEqual({
-      write_files: false,
-      shell: false,
-      services: [],
-    });
-    expect(
-      parseNativeRuntimeConfig({ services: "malformed" }).services,
-    ).toEqual([]);
-  });
-  it("requires host approval, unique service names and credential variable references", () => {
-    const limits = {
-      write_files: true,
-      shell: false,
-      http_origins: ["https://cvat.example"],
-    };
-    const config = parseNativeRuntimeConfig({
-      write_files: true,
-      services: [
-        {
-          name: "cvat",
-          base_url: "https://cvat.example/api",
-          token_env: "CVAT_TOKEN",
-          auth_scheme: "Token",
-        },
-      ],
-    });
-    expect(nativeRuntimeConfigReady(config, limits)).toBe(true);
-    expect(nativeRuntimeConfigReady({ ...config, shell: true }, limits)).toBe(
-      false,
-    );
-    expect(
-      nativeRuntimeConfigReady(
-        { ...config, services: [...config.services, ...config.services] },
-        limits,
-      ),
-    ).toBe(false);
-    expect(
-      nativeRuntimeConfigReady(
-        {
-          ...config,
-          services: [{ ...config.services[0]!, token_env: "MULTICA_TOKEN" }],
-        },
-        limits,
-      ),
-    ).toBe(false);
-    expect(
-      nativeRuntimeConfigReady(config, { ...limits, http_origins: [] }),
-    ).toBe(false);
-  });
+it("defaults absent and malformed permissions to disabled", () => {
+  for (const raw of [undefined, null, [], { write_files: "true", shell: 1 }]) {
+    expect(parseNativeRuntimeConfig(raw)).toEqual({ write_files: false, shell: false });
+    expect(parseNativeRuntimeLimits(raw)).toEqual({ write_files: false, shell: false });
+  }
 });
-
-it("preserves the remote environment and requires an admitted writable service", () => {
-  const config = parseNativeRuntimeConfig({ environment: "multica_jobs", shell: true, services: [{ name: "multica_jobs", base_url: "https://jobs.example", allow_write: true }] });
-  expect(config.environment).toBe("multica_jobs");
-  const limits = { shell: true, write_files: true, http_origins: ["https://jobs.example"] };
-  expect(nativeRuntimeConfigReady(config, limits)).toBe(true);
-  expect(nativeRuntimeConfigReady({ ...config, services: [] }, limits)).toBe(false);
-  expect(nativeRuntimeConfigReady({ ...config, services: config.services.map((service) => ({ ...service, allow_write: false })) }, limits)).toBe(false);
-  expect(parseNativeRuntimeConfig({ environment: "future" }).environment).toBeUndefined();
+it("identifies retired settings so the UI cannot silently switch their host", () => {
+  for (const raw of [{ environment: "multica_jobs" }, { services: [] }, { future_setting: true }]) {
+    expect(nativeRuntimeConfigRetired(raw)).toBe(true);
+  }
+  expect(nativeRuntimeConfigRetired({ shell: true })).toBe(false);
+  expect(parseNativeRuntimeLimits({ shell: true, future: true })).toEqual({ write_files: false, shell: true });
+});
+it("requires both selected permissions to be granted by the host owner", () => {
+  const config = { write_files: true, shell: true };
+  expect(nativeRuntimeConfigReady(config, { write_files: true, shell: true })).toBe(true);
+  expect(nativeRuntimeConfigReady(config, { write_files: false, shell: true })).toBe(false);
+  expect(nativeRuntimeConfigReady(config, { write_files: true, shell: false })).toBe(false);
 });

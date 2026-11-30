@@ -487,8 +487,6 @@ cleared_preannotation_units AS (
  DELETE FROM preannotation_item WHERE workflow_id IN (SELECT id FROM preannotation_workflow WHERE workspace_id=$2 AND issue_id IN (SELECT id FROM target))
 ), cleared_preannotation_workflows AS (
  DELETE FROM preannotation_workflow WHERE workspace_id=$2 AND issue_id IN (SELECT id FROM target)
-), cleared_native_sessions AS (
- DELETE FROM native_session WHERE workspace_id = $2 AND scope_type = 'issue' AND scope_id IN (SELECT target.id FROM target)
 ),
 cleared_wakeup_receipts AS (
  DELETE FROM issue_wakeup_receipt WHERE wakeup_id IN (SELECT id FROM issue_wakeup WHERE issue_id IN (SELECT target.id FROM target))

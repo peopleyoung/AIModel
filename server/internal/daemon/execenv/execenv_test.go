@@ -452,25 +452,6 @@ func TestSanitizeName(t *testing.T) {
 	}
 }
 
-func TestRepoNameFromURL(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		input, want string
-	}{
-		{"https://github.com/org/my-repo.git", "my-repo"},
-		{"https://github.com/org/my-repo", "my-repo"},
-		{"git@github.com:org/my-repo.git", "my-repo"},
-		{"https://github.com/org/repo/", "repo"},
-		{"my-repo", "my-repo"},
-		{"", "repo"},
-	}
-	for _, tt := range tests {
-		if got := repoNameFromURL(tt.input); got != tt.want {
-			t.Errorf("repoNameFromURL(%q) = %q, want %q", tt.input, got, tt.want)
-		}
-	}
-}
-
 func TestPrepareDirectoryMode(t *testing.T) {
 	t.Parallel()
 	workspacesRoot := t.TempDir()

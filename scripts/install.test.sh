@@ -18,7 +18,9 @@ _setup_sandbox() {
 echo "multica v0.3.2 (commit: test)"
 STUB
   chmod +x "$payload_dir/multica"
-  tar -czf "$tmp/multica.tar.gz" -C "$payload_dir" multica
+  mkdir -p "$payload_dir/harness-runtime"
+  printf '{"protocol":1}\n' > "$payload_dir/harness-runtime/manifest.json"
+  tar -czf "$tmp/multica.tar.gz" -C "$payload_dir" multica harness-runtime
 
   cat >"$stub_bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -67,6 +69,11 @@ _run_installer() {
     echo "expected fallback binary at $tmp/install-bin/multica" >&2
     cat "$out" >&2 || true
     cat "$err" >&2 || true
+    return 1
+  fi
+
+  if [[ ! -f "$tmp/install-bin/harness-runtime/manifest.json" ]]; then
+    echo "managed Harness runtime was not installed" >&2
     return 1
   fi
 

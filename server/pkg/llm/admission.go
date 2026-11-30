@@ -16,7 +16,12 @@ import (
 var (
 	ErrQuotaExceeded        = errors.New("llm: shared model quota exceeded")
 	ErrAdmissionUnavailable = errors.New("llm: model admission unavailable")
+	ErrRequestTooLarge      = errors.New("llm: model request too large")
 )
+
+// MaxRequestBytes bounds model payloads, including inline images and history,
+// at both the Harness gateway and the shared admission transport.
+const MaxRequestBytes = 32 << 20
 
 // CallScope is supplied by trusted application code, never upstream headers.
 // Scope identifiers are audit fields, not metric labels.
@@ -82,9 +87,15 @@ func (c *admittedClient) Do(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, ErrAdmissionUnavailable
 	}
-	raw, err := io.ReadAll(io.LimitReader(req.Body, (8<<20)+1))
+	raw, err := io.ReadAll(io.LimitReader(req.Body, MaxRequestBytes+1))
 	_ = req.Body.Close()
-	if err != nil || len(raw) > 8<<20 {
+	if len(raw) > MaxRequestBytes {
+		cancel()
+		// A nil response would make the SDK retry this deterministic rejection
+		// as a transport failure, even though admission has not been acquired.
+		return &http.Response{StatusCode: http.StatusRequestEntityTooLarge, Header: http.Header{"X-Should-Retry": {"false"}}, Body: http.NoBody, Request: req}, ErrRequestTooLarge
+	}
+	if err != nil {
 		cancel()
 		return nil, ErrAdmissionUnavailable
 	}
@@ -146,6 +157,11 @@ func acquireWithWait(ctx context.Context, admission Admission, call Call) (func(
 		finish, err := admission.Acquire(ctx, call)
 		if err == nil {
 			return finish, nil
+		}
+		// Connection diagnostics report quota denial instead of waiting until
+		// their shorter probe deadline hides it behind a cancellation error.
+		if call.Scope.Purpose == "connection_test" {
+			return nil, err
 		}
 		var quota *QuotaError
 		if !errors.As(err, &quota) || quota.RetryAfter <= 0 || !time.Now().Before(deadline) {

@@ -197,7 +197,7 @@ Pour les étapes de configuration, consultez [Intégration GitHub](/github-integ
 
 ## LLM côté serveur
 
-Ce déploiement utilise un seul endpoint et modèle compatibles OpenAI pour l’assistance et Multica Native. Le serveur API conserve la clé amont ; les daemons natifs passent par une entrée API autorisée pour chaque exécution.
+Les variables LLM définissent une configuration de secours pour les appels du serveur. L’espace de travail peut enregistrer plusieurs modèles activés, sélectionnés par agent. Les clés restent sur le serveur API ; le daemon utilise la passerelle autorisée pour l’exécution.
 
 | Variable | Valeur par défaut | Description |
 |---|---|---|
@@ -220,7 +220,7 @@ Définissez explicitement `MULTICA_LLM_DEFAULT_MODEL` et les capacités vérifi�
 {"streaming_tool_calls":true,"json_object":true,"context_tokens":32768,"max_output_tokens":4096,"max_tool_argument_bytes":65536,"max_tools":64}
 ```
 
-Ouvrez Runtimes et choisissez l’ordinateur d’exécution. Chaque ordinateur enregistre Multica Native. Les agents utilisent le modèle du déploiement ; les modèles arbitraires et profils CLI sont refusés. L’écriture de fichiers et le shell sont désactivés par défaut. Activez séparément `MULTICA_NATIVE_ALLOW_WRITE=true` et `MULTICA_NATIVE_ALLOW_SHELL=true` si nécessaire. Le shell dispose des permissions système de l’utilisateur du daemon. Utilisez un conteneur, une VM ou un utilisateur dédié pour l’isolation.
+Dans Runtimes, sélectionnez la machine d’exécution. Chaque machine utilise DeepSeek Harness intégré. Les agents choisissent un modèle activé de l’espace de travail ou suivent son modèle par défaut. Les profils de CLI IA externes sont retirés. L’écriture de fichiers et le shell sont désactivés par défaut. Activez séparément `MULTICA_NATIVE_ALLOW_WRITE=true` et `MULTICA_NATIVE_ALLOW_SHELL=true` si nécessaire. Le shell dispose des permissions système de l’utilisateur du daemon. Utilisez un conteneur, une VM ou un utilisateur dédié pour l’isolation.
 
 | Variable | Valeur par défaut | Description |
 |---|---|---|
@@ -230,9 +230,9 @@ Ouvrez Runtimes et choisissez l’ordinateur d’exécution. Chaque ordinateur e
 
 Multica Native prend en charge MCP, les plugins, les pièces jointes, les fichiers produits et la compression du contexte. Une écriture au résultat inconnu n'est pas rejouée automatiquement.
 
-L’assistance envoie le premier message pour le titre et au plus six messages récents pour les suggestions. Les exécutions natives envoient instructions, conversation, définitions et résultats des outils. Une clé ET une URL vides désactivent tous ces appels : les fonctions auxiliaires se dégradent et les exécutions natives signalent la configuration manquante. Les runtimes externes existants gardent leurs identifiants jusqu’à leur migration.
+Vider les identifiants d’environnement désactive uniquement cette configuration de secours, pas les modèles enregistrés dans l’espace de travail. Sans configuration utilisable, une exécution signale une erreur.
 
-Un flux natif partiel et une exécution complète ne sont jamais relancés automatiquement. Les nouvelles tentatives avant les en-têtes suivent `MULTICA_LLM_MAX_RETRIES`. `MULTICA_LLM_DISABLE_THINKING` concerne uniquement l’assistance.
+La passerelle transmet une seule requête admise. DeepSeek Harness gère les nouvelles tentatives du modèle ; Multica ne rejoue ni flux partiels ni écritures au résultat inconnu. `MULTICA_LLM_MAX_RETRIES` et `MULTICA_LLM_DISABLE_THINKING` configurent la génération auxiliaire.
 
 ## Configuration du daemon
 

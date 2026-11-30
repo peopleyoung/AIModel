@@ -119,7 +119,7 @@ func TestClaimTaskByRuntime_SkillReadFailurePreservesTask(t *testing.T) {
 
 			req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil, testWorkspaceID, runtimeDaemonID(t, runtimeID))
 			if tc.capability != "" {
-				req.Header.Set("X-Client-Capabilities", tc.capability+",native-runtime-v1")
+				req.Header.Set("X-Client-Capabilities", tc.capability+",deepseek-harness-v1")
 			}
 			req = withURLParam(req, "runtimeId", runtimeID)
 			testutil.Call(t, failing.ClaimTaskByRuntime, req).Want(http.StatusInternalServerError)

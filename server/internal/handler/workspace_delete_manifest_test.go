@@ -9,10 +9,11 @@ import (
 type workspaceDeleteAction string
 
 const (
-	workspaceDelete       workspaceDeleteAction = "delete"
-	workspaceDeleteDetach workspaceDeleteAction = "detach"
-	workspaceDeleteKeep   workspaceDeleteAction = "keep"
-	workspaceDeleteSettle workspaceDeleteAction = "settle"
+	workspaceDelete        workspaceDeleteAction = "delete"
+	workspaceDeleteDetach  workspaceDeleteAction = "detach"
+	workspaceDeleteKeep    workspaceDeleteAction = "keep"
+	workspaceDeleteSettle  workspaceDeleteAction = "settle"
+	workspaceDeleteArchive workspaceDeleteAction = "archive"
 )
 
 // workspaceDeletionManifest is the schema coverage contract for workspace
@@ -103,7 +104,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"lark_user_binding":                  workspaceDelete,
 	"maintenance_job":                    workspaceDeleteKeep, // Global maintenance audit history, not workspace-owned.
 	"member":                             workspaceDelete,
-	"native_session":                     workspaceDelete,
+	"retired_multica_session":            workspaceDeleteArchive,
 	"agent_mcp_server":                   workspaceDelete,
 	"workspace_model":                    workspaceDelete,
 	"workspace_mcp_server":               workspaceDelete,

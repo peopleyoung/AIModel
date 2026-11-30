@@ -19,6 +19,7 @@ func TestFailureCodeRedactsUpstreamDetails(t *testing.T) {
 	}{
 		{fmt.Errorf("private request: %w", context.Canceled), "model_step_cancelled"},
 		{context.DeadlineExceeded, "model_step_cancelled"},
+		{fmt.Errorf("private route: %w", ErrUploadTimeout), "model_transport_error"},
 		{ErrQuotaExceeded, "model_quota_exceeded"},
 		{ErrIncompleteResponse, "model_response_incomplete"},
 		{io.ErrUnexpectedEOF, "model_stream_interrupted"},

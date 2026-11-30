@@ -20,7 +20,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
-	"github.com/multica-ai/multica/server/pkg/agentstate"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
@@ -255,7 +254,7 @@ func (h *Handler) ControlPreannotation(w http.ResponseWriter, r *http.Request) {
 	preannotationResponse(w, result, e)
 }
 
-func (h *Handler) NativeSubmitPreannotation(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) HarnessSubmitPreannotation(w http.ResponseWriter, r *http.Request) {
 	if h.Preannotation == nil {
 		writeError(w, 503, "preannotation is not configured")
 		return
@@ -264,49 +263,18 @@ func (h *Handler) NativeSubmitPreannotation(w http.ResponseWriter, r *http.Reque
 	if !decodeNativeSessionRequest(w, r, &req) {
 		return
 	}
-	task, session, e := h.authorizeNativeInferenceLease(r, chi.URLParam(r, "taskId"), req.Claim)
-	if e != nil {
-		writeError(w, 403, "native crop submission authorization failed")
+	task, err := h.loadHarnessRun(r, chi.URLParam(r, "taskId"), req.Claim)
+	if err != nil {
+		writeError(w, 403, "crop run authorization failed")
 		return
 	}
-	batch, e := pa.TaskBatch(task.Context)
-	if e != nil || batch == nil {
+	batch, err := pa.TaskBatch(task.Context)
+	if err != nil || batch == nil {
 		writeError(w, 403, "this is not a managed crop run")
 		return
 	}
-	var cp agentstate.Checkpoint
-	if json.Unmarshal(session.Checkpoint, &cp) != nil {
-		writeError(w, 409, "invalid crop checkpoint")
-		return
-	}
-	call, ok := nativeWriteCall(cp, req.CallID, false)
-	if !ok || call.Name != pa.SubmitToolName {
-		writeError(w, 409, "crop result must belong to a started submission tool")
-		return
-	}
-	var expected pa.Result
-	if e = pa.DecodeResult(call.Arguments, &expected); e != nil {
-		writeError(w, 400, e.Error())
-		return
-	}
-	a, _ := json.Marshal(expected)
-	b, _ := json.Marshal(req.Result)
-	if !bytes.Equal(a, b) {
-		writeError(w, 409, "crop result differs from the started tool arguments")
-		return
-	}
-	inspected := false
-	for _, message := range cp.ModelMessages() {
-		for _, ref := range message.Attachments {
-			inspected = inspected || ref.ID == batch.UnitID
-		}
-	}
-	if !inspected {
-		writeError(w, 409, "crop pixels were not selected in this run")
-		return
-	}
-	digest, e := h.Preannotation.SubmitNative(r.Context(), session.WorkspaceID, task.ID, req)
-	preannotationResponse(w, map[string]any{"unit_id": batch.UnitID, "result_sha256": digest, "committed": e == nil}, e)
+	digest, err := h.Preannotation.SubmitRun(r.Context(), parseUUID(middleware.DaemonWorkspaceIDFromContext(r.Context())), task.ID, req)
+	preannotationResponse(w, map[string]any{"unit_id": batch.UnitID, "result_sha256": digest, "committed": err == nil}, err)
 }
 
 func (h *Handler) nativePreannotationAttachment(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, []byte, error) {

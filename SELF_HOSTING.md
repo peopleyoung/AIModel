@@ -112,11 +112,11 @@ Each team member who wants to run AI agents locally needs to:
 brew install multica-ai/tap/multica
 ```
 
-Configure the API service with `MULTICA_LLM_API_KEY`, `MULTICA_LLM_BASE_URL`, and `MULTICA_LLM_DEFAULT_MODEL`. Set the capabilities and shared limits with `MULTICA_LLM_CAPABILITIES_JSON` and `MULTICA_LLM_LIMITS_JSON`; see [.env.example](.env.example). All agents and auxiliary generation use the same model. Missing configuration produces an explicit error before inference.
+Configure the API service with `MULTICA_LLM_API_KEY`, `MULTICA_LLM_BASE_URL`, and `MULTICA_LLM_DEFAULT_MODEL`. Set the capabilities and shared limits with `MULTICA_LLM_CAPABILITIES_JSON` and `MULTICA_LLM_LIMITS_JSON`; see [.env.example](.env.example). Agents use their selected workspace model; auxiliary generation uses the workspace default. Missing configuration produces an explicit error before inference.
 
-External AI CLIs and their accounts are not required. File writes and shell tools are disabled by default; set `MULTICA_NATIVE_ALLOW_WRITE=true` and `MULTICA_NATIVE_ALLOW_SHELL=true` separately on the daemon host when needed. Model credentials stay on the API service.
+The complete CLI archive bundles official DeepSeek Harness and Node; install its sibling `harness-runtime` directory together with the binary. External AI CLIs and their accounts are not required. File writes and shell tools are disabled by default; set `MULTICA_NATIVE_ALLOW_WRITE=true` and `MULTICA_NATIVE_ALLOW_SHELL=true` separately on the daemon host when needed. Model credentials stay on the API service.
 
-Existing deployments must inventory, drain, and migrate their bindings before upgrading the daemon. Use the [migration runbook](docs/engineering/native-runtime-migration.zh.md). After native writes, rollback requires a reviewed restore window rather than replaying the queue on an older executor.
+Existing deployments must inventory, drain, and migrate their bindings before upgrading the daemon. Use the [cutover guide](docs/engineering/deepseek-harness-runtime.zh.md). After native writes, rollback requires a reviewed restore window rather than replaying the queue on an older executor.
 
 ### b) One-command setup
 

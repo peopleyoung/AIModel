@@ -211,7 +211,7 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 
 func buildPromptBody(task Task, provider string) string {
 	if provider == "native" {
-		return buildNativePrompt(task)
+		return buildHarnessPrompt(task)
 	}
 	if task.WakeupID != "" {
 		var b strings.Builder

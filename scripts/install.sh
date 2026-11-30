@@ -165,7 +165,11 @@ install_cli_binary() {
     fail "Failed to download CLI binary."
   fi
 
-  tar -xzf "$tmp_dir/multica.tar.gz" -C "$tmp_dir" multica
+  tar -xzf "$tmp_dir/multica.tar.gz" -C "$tmp_dir" multica harness-runtime
+  if [ ! -f "$tmp_dir/harness-runtime/manifest.json" ]; then
+    rm -rf "$tmp_dir"
+    fail "Release archive is missing the managed Harness runtime."
+  fi
 
   # Try /usr/local/bin first, fall back to ~/.local/bin. Tests and scripted
   # installs can override the first choice with MULTICA_BIN_DIR.
@@ -186,6 +190,13 @@ install_cli_binary() {
     fi
   fi
 
+  if [ -w "$bin_dir" ]; then
+    rm -rf "$bin_dir/harness-runtime"
+    mv "$tmp_dir/harness-runtime" "$bin_dir/harness-runtime"
+  else
+    sudo rm -rf "$bin_dir/harness-runtime"
+    sudo mv "$tmp_dir/harness-runtime" "$bin_dir/harness-runtime"
+  fi
   rm -rf "$tmp_dir"
   ok "Multica CLI installed to $bin_dir/multica"
 }

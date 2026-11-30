@@ -13,7 +13,7 @@
 // skip the build and fall through to auto-install at runtime. A genuine
 // Go compile error is fatal — you want that to block dev, not hide.
 
-import { access, chmod, copyFile, mkdir, rm } from "node:fs/promises";
+import { access, chmod, cp, copyFile, mkdir, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { execFileSync, execSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -155,6 +155,14 @@ await rm(destDir, { recursive: true, force: true });
 await mkdir(destDir, { recursive: true });
 await copyFile(srcBinary, destBinary);
 await chmod(destBinary, 0o755);
+const harnessSource = process.env.MULTICA_HARNESS_PACKAGE_DIR || join(repoRoot, "packages/harness-runtime/dist", `${targetPlatform}-${targetArch}`);
+if (!(await exists(join(harnessSource, "manifest.json")))) {
+  execFileSync(process.execPath, [join(repoRoot, "packages/harness-runtime/scripts/package.mjs"), harnessSource], {
+    cwd: repoRoot, stdio: "inherit", env: { ...process.env, MULTICA_HARNESS_PLATFORM: targetPlatform, MULTICA_HARNESS_ARCH: targetArch },
+  });
+}
+await cp(harnessSource, join(destDir, "harness-runtime"), { recursive: true });
+
 
 // macOS: ad-hoc sign so Gatekeeper doesn't complain when the parent app
 // (which itself may be unsigned in dev) spawns the child.

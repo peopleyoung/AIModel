@@ -34,7 +34,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
-	"github.com/multica-ai/multica/server/pkg/nativeruntime"
+	"github.com/multica-ai/multica/server/pkg/harness"
 	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
@@ -197,9 +197,9 @@ func (h *Handler) verifyDaemonWorkspaceAccess(r *http.Request, workspaceID strin
 // ---------------------------------------------------------------------------
 
 type DaemonRegisterRequest struct {
-	NativeLimits *nativeruntime.Limits `json:"native_limits,omitempty"`
-	WorkspaceID  string                `json:"workspace_id"`
-	DaemonID     string                `json:"daemon_id"`
+	NativeLimits *harness.Limits `json:"native_limits,omitempty"`
+	WorkspaceID  string          `json:"workspace_id"`
+	DaemonID     string          `json:"daemon_id"`
 	// LegacyDaemonIDs lists prior hostname-derived daemon_ids this machine
 	// may have registered under before switching to a persistent UUID. The
 	// handler merges any matching runtime rows into the new row so agents
@@ -413,7 +413,7 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.NativeLimits != nil {
-		limits := req.NativeLimits.Public()
+		limits := *req.NativeLimits
 		req.NativeLimits = &limits
 	}
 

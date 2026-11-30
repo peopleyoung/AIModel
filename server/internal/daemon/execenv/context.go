@@ -142,6 +142,7 @@ func writeWorkspacesRootMarkerAtomic(path string, data []byte) error {
 // Kimi:        skills → {workDir}/.kimi/skills/{name}/SKILL.md  (native discovery)
 // Reasonix:    skills → {workDir}/.reasonix/skills/{name}/SKILL.md  (native discovery)
 // DSH:         skills → {workDir}/.dsh/skills/{name}/SKILL.md  (native discovery)
+// Native:      skills → {workDir}/.multica/skills/{name}/SKILL.md (official Harness discovery)
 // Kiro:        skills → {workDir}/.kiro/skills/{name}/SKILL.md  (native discovery)
 // Qoder/Qoder CN: skills → {workDir}/.qoder/skills/{name}/SKILL.md  (project-level; see the provider docs)
 // Qwen Code:    skills → {workDir}/.qwen/skills/{name}/SKILL.md  (native project-level discovery)
@@ -161,7 +162,7 @@ func writeContextFiles(workDir, provider string, ctx TaskContextForEnv, manifest
 		return err
 	}
 
-	if len(ctx.AgentSkills) > 0 && provider != "native" {
+	if len(ctx.AgentSkills) > 0 {
 		// Hermes materializes skills into its per-task HERMES_HOME/skills during
 		// Prepare (Hermes has no workspace-relative discovery), so it needs no
 		// workdir-local skills dir at all — skip the resolve too, to avoid
@@ -332,6 +333,8 @@ func skillsDirPath(workDir, provider string) string {
 		return filepath.Join(workDir, desc.SkillsDir)
 	}
 	switch provider {
+	case "native":
+		return filepath.Join(workDir, ".multica", "skills")
 	case "claude":
 		// Claude Code natively discovers skills from .claude/skills/ in the workdir.
 		return filepath.Join(workDir, ".claude", "skills")

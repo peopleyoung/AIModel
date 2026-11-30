@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ import (
 )
 
 func TestWorkspaceModelConnectionCredentialsNoWriteAndAccounting(t *testing.T) {
-	h := modelTestHandler(t)
+	h := modelConnectionHandler(t)
 	h.ModelAdmission = modelcontrol.New(testPool, modelcontrol.DefaultLimits(), nil)
 	dbfx.Cleanup(t, "DELETE FROM model_call WHERE workspace_id=$1", testWorkspaceID)
 	var calls atomic.Int32
@@ -134,6 +135,25 @@ func TestWorkspaceModelConnectionAuthorizationAndValidation(t *testing.T) {
 	}
 }
 
+func TestWorkspaceModelConnectionRequiresOfficialRuntime(t *testing.T) {
+	t.Setenv("MULTICA_HARNESS_DIR", t.TempDir())
+	h := modelTestHandler(t)
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer upstream.Close()
+	caps := llm.Capabilities{StreamingToolCalls: true, ContextTokens: 32768, MaxOutputTokens: 1024, MaxToolArgumentBytes: 4096, MaxTools: 32}
+	body := map[string]any{"base_url": upstream.URL, "model": "m", "capabilities": caps}
+	req := testutil.WithURLParams(newRequest("POST", "/models/test", body), "id", testWorkspaceID)
+	var result llm.ConnectionTest
+	testutil.Call(t, h.TestWorkspaceModel, req).Want(200).JSON(&result)
+	if result.OK || result.Code != "model_runtime_unavailable" || calls.Load() != 0 {
+		t.Fatalf("connection check bypassed official runtime: %+v requests=%d", result, calls.Load())
+	}
+}
+
 func TestWorkspaceModelConnectionSharesAdmissionScope(t *testing.T) {
 	controller := modelcontrol.New(testPool, modelcontrol.DefaultLimits(), nil)
 	dbfx.Cleanup(t, "DELETE FROM model_call WHERE workspace_id=$1", testWorkspaceID)
@@ -143,7 +163,7 @@ func TestWorkspaceModelConnectionSharesAdmissionScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer finish(context.Background(), llm.CallResult{Outcome: "cancelled"})
-	h := modelTestHandler(t)
+	h := modelConnectionHandler(t)
 	h.ModelAdmission = controller
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
@@ -156,4 +176,32 @@ func TestWorkspaceModelConnectionSharesAdmissionScope(t *testing.T) {
 	if result.OK || result.Code != "model_quota_exceeded" || requests.Load() != 0 {
 		t.Fatalf("probe bypassed quota: %+v", result)
 	}
+}
+
+// Handler tests isolate draft/secret/access wiring. The official adapter and
+// HTTP/MCP execution are covered by modelprobe's explicit-bundle integrations.
+func modelConnectionHandler(t *testing.T) *Handler {
+	t.Helper()
+	h := modelTestHandler(t)
+	h.ModelConnectionCheck = func(ctx context.Context, config llm.Config) llm.ConnectionTest {
+		result := llm.ConnectionTest{Stage: "text"}
+		route, budget := "chat/completions", "max_completion_tokens"
+		if config.Capabilities.API == "responses" {
+			route, budget = "responses", "max_output_tokens"
+		}
+		body, _ := json.Marshal(map[string]any{"model": config.DefaultModel, budget: config.Capabilities.MaxOutputTokens, "stream": true})
+		response, err := llm.New(config).Forward(ctx, route, body)
+		if err != nil {
+			result.Code = llm.FailureCode(err)
+			return result
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		response.Body.Close()
+		result.Code = "model_step_failed"
+		if response.StatusCode == 401 {
+			result.Code = "model_authentication_failed"
+		}
+		return result
+	}
+	return h
 }
