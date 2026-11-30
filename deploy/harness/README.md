@@ -49,8 +49,16 @@ deploy/harness/compose.sh up -d --no-deps backend
 ## 隔离与健康检查
 
 本实例使用 Compose 项目 `multica-harness`、网络 `multica-harness_default`，数据卷为
-`multica-harness_pgdata` 与 `multica-harness_backend_uploads`。只发布 `23000` 端口，
-PostgreSQL、API 和前端容器不单独发布端口。认证密钥与其他实例独立。
+`multica-harness_pgdata`、`multica-harness_backend_uploads` 与
+`multica-harness_backend_assets`。只发布 `23000` 端口，PostgreSQL、API 和前端容器
+不单独发布端口。认证密钥与其他实例独立。
+
+资产目录和版本记录保存在本实例 PostgreSQL；托管的数据集和模型文件保存在独立私有卷
+`multica-harness_backend_assets`，容器内路径为 `/app/data/assets`，不复用任务附件目录。
+本实例使用单主机 `local` 存储，在本目录 `.env` 中设置
+`ASSET_STORAGE_BACKEND=local` 与 `ASSET_STORAGE_LOCAL_DIR=/app/data/assets`。
+备份时须同时保护数据库与资产卷，步骤见[资产备份与恢复](../../docs/engineering/unified-asset-management-operations.zh.md)。
+真实训练默认关闭，接入执行器前按[训练部署说明](../../docs/engineering/unified-asset-management-training.zh.md)另行配置。
 
 ```bash
 curl --noproxy '*' -fsS http://172.16.66.249:23000/readyz

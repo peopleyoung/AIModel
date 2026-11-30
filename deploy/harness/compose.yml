@@ -13,6 +13,11 @@ services:
       context: ./.multica/harness-deploy/backend
       dockerfile: Dockerfile
     ports: !reset []
+    volumes:
+      - backend_assets:/app/data/assets
+    environment:
+      ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-}
+      ASSET_STORAGE_LOCAL_DIR: ${ASSET_STORAGE_LOCAL_DIR:-/app/data/assets}
     mem_limit: 2g
     cpus: 2
     healthcheck:
@@ -64,3 +69,6 @@ services:
       timeout: 5s
       retries: 3
     logging: *logging
+
+volumes:
+  backend_assets:
