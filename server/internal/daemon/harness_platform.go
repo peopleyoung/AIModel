@@ -37,6 +37,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"JSON payload for this endpoint. Required and non-empty for issue updates, for example {\"status\":\"in_progress\"}. GET requests can omit it."}},"required":["method","path"],"additionalProperties":false}`)
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
 	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
+	tools = append(tools, harnessAssetTools()...)
 	if permissions.WriteFiles {
 		tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
 	}
@@ -87,6 +88,10 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 					err = run.postJSON(c, "/api/daemon/tasks/"+task.ID+"/harness/preannotation/result", pa.SubmitRequest{Claim: harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}, Result: result}, &output)
 					text(output)
 				}
+			case task.Preannotation == nil && isHarnessAssetTool(call.Name):
+				var raw []byte
+				raw, err = harnessAssetRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
+				text(raw)
 			case task.Preannotation == nil && call.Name == "multica_request":
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)

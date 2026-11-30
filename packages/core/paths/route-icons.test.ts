@@ -56,6 +56,7 @@ describe("pageForSegment", () => {
 
 describe("resolveRouteIconName", () => {
   it("resolves a page path to its page icon", () => {
+    expect(resolveRouteIconName("/acme/assets/a1")).toBe("Database");
     expect(resolveRouteIconName("/acme/projects")).toBe("FolderKanban");
     expect(resolveRouteIconName("/acme/autopilots")).toBe("Zap");
     expect(resolveRouteIconName("/acme/chat")).toBe("MessageSquare");

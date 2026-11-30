@@ -1,0 +1,65 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiClient } from "./client";
+import { AssetTrainingRunSchema, AssetTrainingCapabilitiesSchema, type AssetTrainingSpec } from "./asset-training-schemas";
+import { assetTrainingCapabilitiesOptions, assetTrainingApprovalOptions } from "../assets/queries";
+
+const id = "00000000-0000-4000-8000-000000000001";
+const digest = "a".repeat(64);
+const run = { id, actor_id: id, runner_id: "test", state: "queued", spec_digest: digest, config_sha256: digest, code_sha256: digest, environment_sha256: digest,
+  inputs: [{ role: "dataset", asset_id: id, version_id: id, manifest_digest: digest, approval_id: id }], created_at: "2026-11-30T00:00:00Z" };
+const spec: AssetTrainingSpec = { runnerId: "test", dataset: { versionId: id, manifestDigest: digest }, codeSHA256: digest, environmentSHA256: digest, config: { epochs: 2 }, outputName: "candidate", timeoutSeconds: 300 };
+function respond(body: unknown) {
+  const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+afterEach(() => vi.unstubAllGlobals());
+describe("training API contract", () => {
+  it("keeps unknown states conservative and defaults capabilities off", () => {
+    expect(AssetTrainingRunSchema.parse({ ...run, state: "future" }).state).toBe("unknown");
+    expect(AssetTrainingCapabilitiesSchema.parse({})).toEqual({ enabled: false, runners: [] });
+    expect(AssetTrainingCapabilitiesSchema.parse({ enabled: true, runners: [] }).enabled).toBe(false);
+    expect(AssetTrainingRunSchema.parse(run)).toMatchObject({ outputAssetId: null, outputVersionId: null, finishedAt: null });
+  });
+  it("validates malformed responses at every new boundary", async () => {
+    respond({ malformed: true });
+    const api = new ApiClient("https://api.example.test");
+    expect((await api.getAssetTrainingCapabilities(id)).enabled).toBe(false);
+    await expect(api.getAssetTrainingApproval(id, id, id)).rejects.toThrow("Invalid training approval");
+    await expect(api.setAssetTrainingApproval(id, id, id, digest, true, "human permission")).rejects.toThrow("Invalid training approval");
+    await expect(api.listAssetTrainingRuns(id)).rejects.toThrow("Invalid training runs");
+    await expect(api.getAssetTrainingRun(id, id)).rejects.toThrow("Invalid training run");
+    await expect(api.submitAssetTraining(id, spec, id)).rejects.toThrow("Invalid training submission");
+    await expect(api.getAssetEvaluations(id, id, id)).rejects.toThrow("Invalid asset evaluation");
+  });
+  it("pins references and idempotency token in a workspace scoped request", async () => {
+    const fetch = respond(run);
+    const api = new ApiClient("https://api.example.test");
+    const out = await api.submitAssetTraining(id, { ...spec, baseModel: spec.dataset, evaluation: spec.dataset, evaluationSplit: "test", evaluationProtocol: "fixed", evaluationCodeSHA256: digest }, id);
+    expect(out.inputs[0]).toMatchObject({ versionId: id, manifestDigest: digest, approvalId: id });
+    const init: RequestInit | undefined = fetch.mock.calls[0]?.[1];
+    expect(JSON.parse(String(init?.body))).toMatchObject({ client_token: id, spec: { dataset: { version_id: id, manifest_digest: digest }, base_model: { version_id: id }, evaluation: { version_id: id }, evaluation_split: "test", code_sha256: digest, environment_sha256: digest, config: { epochs: 2 } } });
+    expect(String(fetch.mock.calls[0]?.[0])).toContain(`/workspaces/${id}/asset-training/runs`);
+  });
+  it("rejects mismatched resource responses and revoked authorization", async () => {
+    const api = new ApiClient("https://api.example.test");
+    respond({ ...run, runner_id: "other" });
+    await expect(api.submitAssetTraining(id, spec, id)).rejects.toThrow();
+    respond(run);
+    await expect(api.getAssetTrainingRun(id, "00000000-0000-4000-8000-000000000002")).rejects.toThrow();
+    respond({ approval: { id, version_id: id, manifest_digest: digest, actor_id: id, rationale: "approved", created_at: run.created_at, revoked_at: run.created_at } });
+    await expect(api.setAssetTrainingApproval(id, id, id, digest, true, "reason")).rejects.toThrow();
+  });
+  it("scopes keys, filters and cancel requests to the selected workspace", async () => {
+    expect(assetTrainingCapabilitiesOptions("a").queryKey).not.toEqual(assetTrainingCapabilitiesOptions("b").queryKey);
+    expect(assetTrainingApprovalOptions("a", id, id).queryKey).not.toEqual(assetTrainingApprovalOptions("b", id, id).queryKey);
+    const fetch = respond({ items: [run], next_cursor: "next" });
+    const api = new ApiClient("https://api.example.test");
+    expect((await api.listAssetTrainingRuns(id, id, "before")).nextCursor).toBe("next");
+    expect(String(fetch.mock.calls[0]?.[0])).toContain(`version_id=${id}&cursor=before`);
+    const cancel = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));vi.stubGlobal("fetch", cancel);
+    await api.cancelAssetTraining(id, id);
+    expect(cancel).toHaveBeenCalledWith(expect.stringContaining(`/asset-training/runs/${id}/cancel`), expect.objectContaining({ method: "POST" }));
+  });
+});

@@ -20,6 +20,20 @@ const (
 // teardown. Adding a table requires an explicit ownership decision here; the
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
+	"asset_upload_session":               workspaceDelete,
+	"asset_upload_part":                  workspaceDelete,
+	"asset_object_receipt":               workspaceDelete,
+	"asset_cleanup_intent":               workspaceDeleteSettle,
+	"asset_backup_pin":                   workspaceDeleteKeep,
+	"asset_training_approval":            workspaceDelete,
+	"asset_training_run":                 workspaceDeleteSettle,
+	"asset_evaluation":                   workspaceDelete,
+	"asset":                              workspaceDelete,
+	"asset_version":                      workspaceDelete,
+	"asset_file":                         workspaceDelete,
+	"asset_location":                     workspaceDelete,
+	"asset_relation":                     workspaceDelete,
+	"asset_audit":                        workspaceDelete,
 	"preannotation_workflow":             workspaceDelete,
 	"preannotation_item":                 workspaceDelete,
 	"preannotation_unit":                 workspaceDelete,

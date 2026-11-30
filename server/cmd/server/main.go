@@ -35,6 +35,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -705,6 +706,24 @@ func main() {
 		LLMCapabilities:     llmCapabilities,
 		LLMLimits:           llmLimits,
 	})
+	assetStore, assetPolicy, assetErr := configuredAssetStorage(context.Background())
+	if assetErr != nil {
+		slog.Error("invalid asset storage configuration", "error", assetErr)
+		os.Exit(1)
+	}
+	if assetStore != nil {
+		defer assetStore.Close()
+		h.AssetTransfers = &service.AssetTransferService{Queries: h.Queries, TxStarter: pool, Bytes: assetStore, Policy: assetPolicy}
+	}
+	trainingService, trainingErr := configuredAssetTraining(h)
+	if trainingErr != nil {
+		slog.Error("invalid asset training configuration", "error", trainingErr)
+		os.Exit(1)
+	}
+	h.AssetTraining = trainingService
+	trainingService.OnChanged = func(workspaceID, assetID string) {
+		h.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: workspaceID, ActorType: "system", Payload: map[string]any{"asset_id": assetID}})
+	}
 	var replicaQueries *db.Queries
 	if replicaPool != nil {
 		replicaQueries = db.New(replicaPool)
@@ -835,6 +854,18 @@ func main() {
 		os.Exit(1)
 	}
 	schedulerMgr := scheduler.NewManager(pool, scheduler.Options{})
+	if len(trainingService.Executors) > 0 {
+		if err := schedulerMgr.Register(scheduler.AssetTrainingJob(trainingService)); err != nil {
+			slog.Error("register asset training job", "error", err)
+			os.Exit(1)
+		}
+	}
+	if h.AssetTransfers != nil {
+		if err := schedulerMgr.Register(scheduler.AssetCleanupJob(h.AssetTransfers)); err != nil {
+			slog.Error("scheduler: register asset cleanup", "error", err)
+			os.Exit(1)
+		}
+	}
 	if h.Preannotation != nil {
 		if err := schedulerMgr.Register(scheduler.PreannotationJob(h.Preannotation)); err != nil {
 			slog.Error("scheduler: register preannotation", "error", err)

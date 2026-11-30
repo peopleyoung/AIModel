@@ -1,3 +1,8 @@
+import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
+import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
+import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { assetQueryParams, assetVersionBody } from "../assets/types";
+import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
 import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
 import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
@@ -3069,6 +3074,169 @@ export class ApiClient {
    * transport only — the stored entries are write-only server-side, so there
    * is nothing here to redact.
    */
+  async listAssets(wsId: string, filters: AssetFilters = {}, cursor = ""): Promise<AssetList> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor)}`);
+    return parseWithFallback<AssetList>(raw, AssetListSchema, { items: [], nextCursor: "", appliedFilters: {} }, { endpoint: "GET assets" });
+  }
+  async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
+    return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({
+      kind: input.kind, name: input.name, description: input.description, project_id: input.projectId, owner_id: input.ownerId,
+      tags: input.tags, version: assetVersionBody(input.version),
+    }) });
+    return parseWithFallback<AssetRecord | null>(raw, AssetRecordSchema, null, { endpoint: "POST assets" });
+  }
+  async listAssetVersions(wsId: string, id: string, cursor = ""): Promise<AssetPage<AssetVersion>> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions?${assetQueryParams({}, cursor)}`);
+    return parseWithFallback<AssetPage<AssetVersion>>(raw, assetPageSchema(AssetVersionSchema), { items: [], nextCursor: "" }, { endpoint: "GET asset versions" });
+  }
+  async saveAssetVersion(wsId: string, id: string, input: AssetVersionInput, versionId = ""): Promise<AssetVersion | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions${versionId ? `/${encodeURIComponent(versionId)}` : ""}`, {
+      method: versionId ? "PUT" : "POST", body: JSON.stringify(assetVersionBody(input)),
+    });
+    return parseWithFallback<AssetVersion | null>(raw, AssetVersionSchema, null, { endpoint: "SAVE asset version" });
+  }
+  async publishAssetVersion(wsId: string, id: string, versionId: string, revision: number): Promise<AssetVersion | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/publish`, { method: "POST", body: JSON.stringify({ revision }) });
+    return parseWithFallback<AssetVersion | null>(raw, AssetVersionSchema, null, { endpoint: "PUBLISH asset version" });
+  }
+  async archiveAsset(wsId: string, id: string): Promise<Asset | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/archive`, { method: "POST" });
+    return parseWithFallback<Asset | null>(raw, AssetSchema, null, { endpoint: "ARCHIVE asset" });
+  }
+  async listAssetFiles(wsId: string, id: string, versionId: string, cursor = ""): Promise<AssetPage<AssetFile>> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/files?${assetQueryParams({}, cursor)}`);
+    const page = parseWithFallback<AssetPage<AssetFile> | null>(raw, assetPageSchema(AssetFileSchema), null, { endpoint: "GET asset files" });
+    if (!page) throw new Error("Invalid asset file declaration response");
+    return page;
+  }
+  async getAssetLineage(wsId: string, id: string, cursor = ""): Promise<AssetPage<AssetRelation>> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/lineage?${assetQueryParams({}, cursor)}`);
+    return parseWithFallback<AssetPage<AssetRelation>>(raw, assetPageSchema(AssetRelationSchema), { items: [], nextCursor: "" }, { endpoint: "GET asset lineage" });
+  }
+
+  async getAssetStorage(wsId: string): Promise<AssetStorage> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-storage`);
+    return parseWithFallback(raw, AssetStorageSchema, { enabled: false, maxFileBytes: 0, quotaBytes: 0, maxActiveUploads: 1, maxParallelParts: 1, sessionTTLSeconds: 86400 }, { endpoint: "GET asset storage" });
+  }
+  async listAssetUploads(wsId: string, assetId: string, versionId: string, cursor = ""): Promise<AssetPage<AssetUpload>> {
+    const params = new URLSearchParams({ asset_id: assetId, version_id: versionId, limit: "100" });
+    if (cursor) params.set("cursor", cursor);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-uploads?${params}`);
+    const out = parseWithFallback<AssetPage<AssetUpload> | null>(raw, assetPageSchema(AssetUploadSchema), null, { endpoint: "GET asset uploads" });
+    if (!out) throw new Error("Invalid asset upload list response");
+    return out;
+  }
+  async reserveAssetUpload(wsId: string, assetId: string, versionId: string, fileId: string, revision: number, clientToken: string, signal?: AbortSignal, attachmentPreviewToken?: string): Promise<AssetUpload> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/uploads`, {
+      method: "POST", body: JSON.stringify({ file_id: fileId, revision, client_token: clientToken, ...(attachmentPreviewToken ? { attachment_preview_token: attachmentPreviewToken } : {}) }), signal,
+    });
+    const out = parseWithFallback<AssetUpload | null>(raw, AssetUploadSchema, null, { endpoint: "POST asset upload" });
+    if (!out) throw new Error("Invalid asset upload response");
+    return out;
+  }
+  async assetUploadState(wsId: string, id: string, action: "state" | "start" | "complete" = "state", signal?: AbortSignal): Promise<AssetUpload> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-uploads/${encodeURIComponent(id)}${action === "state" ? "" : `/${action}`}`, {
+      method: action === "state" ? "GET" : "POST", signal,
+    });
+    const out = parseWithFallback<AssetUpload | null>(raw, AssetUploadSchema, null, { endpoint: "asset upload state" });
+    if (!out || out.id !== id) throw new Error("Invalid asset upload response");
+    return out;
+  }
+  async putAssetPart(wsId: string, id: string, number: number, sha256: string, bytes: Blob, signal?: AbortSignal): Promise<void> {
+    await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-uploads/${encodeURIComponent(id)}/parts/${number}`, {
+      method: "PUT", headers: { "Content-Type": "application/octet-stream", "X-Asset-Part-SHA256": sha256 }, body: bytes, signal,
+    });
+  }
+  async cancelAssetUpload(wsId: string, id: string): Promise<void> {
+    await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-uploads/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+  async mintAssetDownload(wsId: string, assetId: string, versionId: string, fileId: string): Promise<AssetDownload> {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/files/${encodeURIComponent(fileId)}`;
+    const raw = await this.fetch<unknown>(`${path}/download`, { method: "POST" });
+    // Malformed grant responses may contain credentials. Never send them to
+    // parse diagnostics, which intentionally retain invalid response samples.
+    const out = parseWithFallback<AssetDownload | null>(AssetDownloadSchema.safeParse(raw).success ? raw : null, AssetDownloadSchema, null, { endpoint: "POST asset download" });
+    if (!out) throw new Error("Invalid asset download response");
+    const url = new URL(out.downloadPath, "https://asset.invalid");
+    const keys = [...url.searchParams.keys()].sort();
+    if (url.origin !== "https://asset.invalid" || url.pathname !== `${path}/signed-content` || url.hash ||
+        keys.join(",") !== "actor,exp,sig" || !/^[0-9a-f-]{36}$/.test(url.searchParams.get("actor") ?? "") ||
+        !/^[0-9]{1,12}$/.test(url.searchParams.get("exp") ?? "") || !/^[0-9a-f]{64}$/.test(url.searchParams.get("sig") ?? "")) {
+      throw new Error("Invalid asset download target");
+    }
+    return out;
+  }
+
+  async previewAssetAttachmentImport(wsId: string, assetId: string, versionId: string, attachmentId: string, relativePath: string, role: string, signal?: AbortSignal): Promise<AssetAttachmentPreview> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/attachment-imports/preview`, {
+      method: "POST", body: JSON.stringify({ attachment_id: attachmentId, relative_path: relativePath, role }), signal,
+    });
+    const out = parseWithFallback<AssetAttachmentPreview | null>(AssetAttachmentPreviewSchema.safeParse(raw).success ? raw : null, AssetAttachmentPreviewSchema, null, { endpoint: "POST asset attachment preview" });
+    if (!out || out.attachmentId !== attachmentId) throw new Error("Invalid asset attachment preview");
+    return out;
+  }
+  async importAssetAttachment(wsId: string, uploadId: string, previewToken: string, signal?: AbortSignal): Promise<AssetUpload> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-uploads/${encodeURIComponent(uploadId)}/import-attachment`, {
+      method: "POST", body: JSON.stringify({ preview_token: previewToken }), signal,
+    });
+    const out = parseWithFallback<AssetUpload | null>(raw, AssetUploadSchema, null, { endpoint: "POST asset attachment import" });
+    if (!out || out.id !== uploadId || out.state !== "complete" || out.sourceKind !== "attachment") throw new Error("Invalid asset attachment import response");
+    return out;
+  }
+
+  async getAssetTrainingCapabilities(wsId: string): Promise<AssetTrainingCapabilities> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/capabilities`);
+    return parseWithFallback(raw, AssetTrainingCapabilitiesSchema, { enabled: false, runners: [] }, { endpoint: "GET asset training capabilities" });
+  }
+  async getAssetTrainingApproval(wsId: string, assetId: string, versionId: string): Promise<AssetTrainingApproval> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/training-approval`);
+    const out = parseWithFallback<AssetTrainingApproval | null>(raw, AssetTrainingApprovalSchema, null, { endpoint: "GET training approval" });
+    if (!out || (out.approval && out.approval.versionId !== versionId)) throw new Error("Invalid training approval response");
+    return out;
+  }
+  async setAssetTrainingApproval(wsId: string, assetId: string, versionId: string, manifestDigest: string, approve: boolean, rationale: string): Promise<AssetTrainingApproval> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/training-approval`, {
+      method: "POST", body: JSON.stringify({ manifest_digest: manifestDigest, approve, rationale }),
+    });
+    const out = parseWithFallback<AssetTrainingApproval | null>(raw, AssetTrainingApprovalSchema, null, { endpoint: "POST training approval" });
+    if (!out || (approve && (!out.approval || out.approval.versionId !== versionId || out.approval.manifestDigest !== manifestDigest || out.approval.revokedAt))) throw new Error("Invalid training approval response");
+    return out;
+  }
+  async listAssetTrainingRuns(wsId: string, versionId = "", cursor = ""): Promise<AssetPage<AssetTrainingRun>> {
+    const params = new URLSearchParams({ limit: "20" });
+    if (versionId) params.set("version_id", versionId);
+    if (cursor) params.set("cursor", cursor);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs?${params}`);
+    const out = parseWithFallback<AssetPage<AssetTrainingRun> | null>(raw, assetPageSchema(AssetTrainingRunSchema), null, { endpoint: "GET training runs" });
+    if (!out) throw new Error("Invalid training runs response");
+    return out;
+  }
+  async getAssetTrainingRun(wsId: string, runId: string): Promise<AssetTrainingRun> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}`);
+    const out = parseWithFallback<AssetTrainingRun | null>(raw, AssetTrainingRunSchema, null, { endpoint: "GET training run" });
+    if (!out || out.id !== runId) throw new Error("Invalid training run response");
+    return out;
+  }
+  async submitAssetTraining(wsId: string, spec: AssetTrainingSpec, clientToken: string): Promise<AssetTrainingRun> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs`, { method: "POST", body: JSON.stringify({ client_token: clientToken, spec: assetTrainingSpecBody(spec) }) });
+    const out = parseWithFallback<AssetTrainingRun | null>(raw, AssetTrainingRunSchema, null, { endpoint: "POST training run" });
+    if (!out || out.runnerId !== spec.runnerId || !out.inputs.some(i => i.role === "dataset" && i.versionId === spec.dataset.versionId && i.manifestDigest === spec.dataset.manifestDigest)) throw new Error("Invalid training submission response");
+    return out;
+  }
+  async cancelAssetTraining(wsId: string, runId: string): Promise<void> {
+    await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+  }
+  async getAssetEvaluations(wsId: string, assetId: string, versionId: string): Promise<AssetEvaluations> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/evaluations`);
+    const out = parseWithFallback<AssetEvaluations | null>(raw, AssetEvaluationsSchema, null, { endpoint: "GET asset evaluations" });
+    if (!out || out.items.some(i => i.modelVersionId !== versionId)) throw new Error("Invalid asset evaluation response");
+    return out;
+  }
+
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/models`);
     return parseWithFallback<WorkspaceModel[]>(raw, WorkspaceModelSchema.array(), [], { endpoint: "GET /api/workspaces/:id/models" });

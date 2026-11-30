@@ -116,6 +116,7 @@ type NavKey =
   | "chat"
   | "myIssues"
   | "issues"
+  | "assets"
   | "projects"
   | "autopilots"
   | "agents"
@@ -132,6 +133,7 @@ type NavLabelKey =
   | "chat"
   | "my_issues"
   | "issues"
+  | "assets"
   | "projects"
   | "autopilots"
   | "agents"
@@ -153,6 +155,7 @@ const personalNav: { key: NavKey; labelKey: NavLabelKey }[] = [
 const workNav: { key: NavKey; labelKey: NavLabelKey }[] = [
   { key: "issues", labelKey: "issues" },
   { key: "projects", labelKey: "projects" },
+  { key: "assets", labelKey: "assets" },
   { key: "autopilots", labelKey: "autopilots" },
 ];
 

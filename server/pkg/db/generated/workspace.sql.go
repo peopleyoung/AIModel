@@ -53,7 +53,43 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 }
 
 const deleteWorkspace = `-- name: DeleteWorkspace :exec
-WITH cleared_preannotation_units AS (
+WITH queued_asset_cleanup AS (
+ INSERT INTO asset_cleanup_intent (id,workspace_id,store_id,object_key,backend_upload_id,not_before)
+ SELECT u.id,u.workspace_id,u.store_id,u.object_key,u.backend_upload_id,now()+interval '30 days'
+ FROM asset_upload_session u WHERE u.workspace_id=$1
+ UNION ALL
+ SELECT r.id,r.workspace_id,r.store_id,r.object_key,'',now()+interval '30 days'
+ FROM asset_object_receipt r WHERE r.workspace_id=$1 AND r.deleted_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM asset_upload_session u WHERE u.id=r.id)
+ ON CONFLICT (id) DO UPDATE SET not_before=GREATEST(asset_cleanup_intent.not_before,EXCLUDED.not_before),state='pending',mode='object',lease_token=NULL,lease_until=NULL,completed_at=NULL,updated_at=now()
+), cleared_asset_uploads AS (
+ DELETE FROM asset_upload_session WHERE workspace_id=$1
+), cleared_asset_parts AS (
+ DELETE FROM asset_upload_part WHERE workspace_id=$1
+), cleared_asset_receipts AS (
+ DELETE FROM asset_object_receipt WHERE workspace_id=$1
+), cancelled_asset_training AS (
+ UPDATE asset_training_run SET state='cancelling',cancel_reason='workspace_deleted',poll_at=now(),updated_at=now()
+ WHERE workspace_id=$1 AND state IN ('queued','preparing','running','collecting','cancelling')
+), cleared_asset_training_history AS (
+ DELETE FROM asset_training_run WHERE workspace_id=$1 AND state IN ('succeeded','failed','cancelled')
+), cleared_asset_training_approvals AS (
+ DELETE FROM asset_training_approval WHERE workspace_id=$1
+), cleared_asset_evaluations AS (
+ DELETE FROM asset_evaluation WHERE workspace_id=$1
+), cleared_assets AS (
+ DELETE FROM asset WHERE workspace_id=$1
+), cleared_asset_versions AS (
+ DELETE FROM asset_version WHERE workspace_id=$1
+), cleared_asset_files AS (
+ DELETE FROM asset_file WHERE workspace_id=$1
+), cleared_asset_locations AS (
+ DELETE FROM asset_location WHERE workspace_id=$1
+), cleared_asset_relations AS (
+ DELETE FROM asset_relation WHERE workspace_id=$1
+), cleared_asset_audit AS (
+ DELETE FROM asset_audit WHERE workspace_id=$1
+), cleared_preannotation_units AS (
  DELETE FROM preannotation_unit WHERE workspace_id=$1
 ), cleared_preannotation_items AS (
  DELETE FROM preannotation_item WHERE workflow_id IN (SELECT id FROM preannotation_workflow WHERE workspace_id=$1)

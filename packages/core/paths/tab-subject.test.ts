@@ -18,6 +18,8 @@ describe("parseTabSubject", () => {
     ["/acme/runtimes", { kind: "page", page: "runtimes" }],
     ["/acme/skills", { kind: "page", page: "skills" }],
     ["/acme/settings", { kind: "page", page: "settings" }],
+    ["/acme/assets", { kind: "page", page: "assets" }],
+    ["/acme/assets/a1?version=v2", { kind: "asset", id: "a1", versionId: "v2" }],
     // Resource details
     ["/acme/issues/bug-1", { kind: "issue", id: "bug-1" }],
     ["/acme/projects/p1", { kind: "project", id: "p1" }],

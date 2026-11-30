@@ -1,5 +1,7 @@
 "use client";
 
+import { assetDetailOptions } from "@multica/core/assets";
+
 import { useMemo } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { issueStatusListOptions, buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
@@ -66,6 +68,7 @@ const NONE = "__tab_presentation_none__";
 const PENDING_RESOURCE_KEYS: ReadonlySet<TabLabelKey> = new Set<TabLabelKey>([
   "issue",
   "project",
+  "asset",
   "autopilot",
   "agent",
   "member",
@@ -132,6 +135,10 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
       enabled: false,
     }).data ?? rawIssue;
 
+  const asset = useQuery({
+    ...assetDetailOptions(wsId, subject.kind === "asset" ? subject.id : NONE, subject.kind === "asset" ? subject.versionId : ""),
+    enabled: false,
+  }).data;
   const project = useQuery({
     ...projectDetailOptions(wsId, subject.kind === "project" ? subject.id : NONE),
     enabled: false,
@@ -164,6 +171,9 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
           status: issue.status,
         };
       }
+      break;
+    case "asset":
+      if (asset) data.asset = { name: asset.asset.name };
       break;
     case "project":
       if (project) data.project = { icon: project.icon, title: project.title };

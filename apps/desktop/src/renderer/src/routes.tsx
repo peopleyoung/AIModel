@@ -1,3 +1,5 @@
+import { AssetsPage } from "@multica/views/assets";
+import { AssetDetailPage } from "./pages/asset-detail-page";
 import { useEffect } from "react";
 import { createMemoryRouter, Outlet, useMatches } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
@@ -136,6 +138,16 @@ export const appRoutes: RouteObject[] = [
             path: "issues/:id",
             element: <IssueDetailPage />,
             handle: { title: "Issue" },
+          },
+          {
+            path: "assets",
+            element: <AssetsPage />,
+            handle: { title: "Assets" },
+          },
+          {
+            path: "assets/:id",
+            element: <AssetDetailPage />,
+            handle: { title: "Assets" },
           },
           {
             path: "projects",

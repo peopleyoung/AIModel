@@ -187,6 +187,221 @@ type AgentToLabel struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Asset struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Kind        string             `json:"kind"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	OwnerID     pgtype.UUID        `json:"owner_id"`
+	Tags        []string           `json:"tags"`
+	ArchivedAt  pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AssetAudit struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AssetID     pgtype.UUID        `json:"asset_id"`
+	VersionID   pgtype.UUID        `json:"version_id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Action      string             `json:"action"`
+	Revision    pgtype.Int8        `json:"revision"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssetBackupPin struct {
+	ID         pgtype.UUID        `json:"id"`
+	StoreID    string             `json:"store_id"`
+	LeaseUntil pgtype.Timestamptz `json:"lease_until"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssetCleanupIntent struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	StoreID         string             `json:"store_id"`
+	ObjectKey       string             `json:"object_key"`
+	BackendUploadID string             `json:"backend_upload_id"`
+	NotBefore       pgtype.Timestamptz `json:"not_before"`
+	State           string             `json:"state"`
+	LeaseToken      pgtype.UUID        `json:"lease_token"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+	Attempts        int32              `json:"attempts"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+	Mode            string             `json:"mode"`
+}
+
+type AssetEvaluation struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	TrainingRunID     pgtype.UUID        `json:"training_run_id"`
+	ModelVersionID    pgtype.UUID        `json:"model_version_id"`
+	DatasetVersionID  pgtype.UUID        `json:"dataset_version_id"`
+	DatasetManifest   string             `json:"dataset_manifest"`
+	Split             string             `json:"split"`
+	Protocol          string             `json:"protocol"`
+	CodeSha256        string             `json:"code_sha256"`
+	EnvironmentSha256 string             `json:"environment_sha256"`
+	Device            string             `json:"device"`
+	Metrics           []byte             `json:"metrics"`
+	ContextDigest     string             `json:"context_digest"`
+	Source            string             `json:"source"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssetFile struct {
+	ID                 pgtype.UUID `json:"id"`
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	AssetID            pgtype.UUID `json:"asset_id"`
+	VersionID          pgtype.UUID `json:"version_id"`
+	RelativePath       string      `json:"relative_path"`
+	Role               string      `json:"role"`
+	SizeBytes          pgtype.Int8 `json:"size_bytes"`
+	Sha256             pgtype.Text `json:"sha256"`
+	ContentType        string      `json:"content_type"`
+	VerificationStatus string      `json:"verification_status"`
+}
+
+type AssetLocation struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	AssetID      pgtype.UUID        `json:"asset_id"`
+	VersionID    pgtype.UUID        `json:"version_id"`
+	Kind         string             `json:"kind"`
+	ReferenceID  pgtype.UUID        `json:"reference_id"`
+	Node         string             `json:"node"`
+	Path         string             `json:"path"`
+	Description  string             `json:"description"`
+	Availability string             `json:"availability"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssetObjectReceipt struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AssetID     pgtype.UUID        `json:"asset_id"`
+	VersionID   pgtype.UUID        `json:"version_id"`
+	FileID      pgtype.UUID        `json:"file_id"`
+	StoreID     string             `json:"store_id"`
+	ObjectKey   string             `json:"object_key"`
+	SizeBytes   int64              `json:"size_bytes"`
+	Sha256      string             `json:"sha256"`
+	VerifiedAt  pgtype.Timestamptz `json:"verified_at"`
+	DetachedAt  pgtype.Timestamptz `json:"detached_at"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type AssetRelation struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	AssetID         pgtype.UUID        `json:"asset_id"`
+	VersionID       pgtype.UUID        `json:"version_id"`
+	SourceVersionID pgtype.UUID        `json:"source_version_id"`
+	Kind            string             `json:"kind"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssetTrainingApproval struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	VersionID      pgtype.UUID        `json:"version_id"`
+	ManifestDigest string             `json:"manifest_digest"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	Rationale      string             `json:"rationale"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type AssetTrainingRun struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ActorID           pgtype.UUID        `json:"actor_id"`
+	ClientToken       pgtype.UUID        `json:"client_token"`
+	RunnerID          string             `json:"runner_id"`
+	Spec              []byte             `json:"spec"`
+	SpecDigest        string             `json:"spec_digest"`
+	Inputs            []byte             `json:"inputs"`
+	State             string             `json:"state"`
+	JobID             string             `json:"job_id"`
+	OutputAssetID     pgtype.UUID        `json:"output_asset_id"`
+	OutputVersionID   pgtype.UUID        `json:"output_version_id"`
+	OutputDeclaration []byte             `json:"output_declaration"`
+	Result            []byte             `json:"result"`
+	CancelReason      string             `json:"cancel_reason"`
+	ErrorCode         string             `json:"error_code"`
+	LeaseToken        pgtype.UUID        `json:"lease_token"`
+	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
+	PollAt            pgtype.Timestamptz `json:"poll_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
+}
+
+type AssetUploadPart struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	UploadID    pgtype.UUID        `json:"upload_id"`
+	PartNumber  int32              `json:"part_number"`
+	SizeBytes   int64              `json:"size_bytes"`
+	Sha256      string             `json:"sha256"`
+	Etag        string             `json:"etag"`
+	State       string             `json:"state"`
+	LeaseToken  pgtype.UUID        `json:"lease_token"`
+	LeaseUntil  pgtype.Timestamptz `json:"lease_until"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AssetUploadSession struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	AssetID           pgtype.UUID        `json:"asset_id"`
+	VersionID         pgtype.UUID        `json:"version_id"`
+	FileID            pgtype.UUID        `json:"file_id"`
+	ActorID           pgtype.UUID        `json:"actor_id"`
+	ClientToken       pgtype.UUID        `json:"client_token"`
+	Revision          int64              `json:"revision"`
+	StoreID           string             `json:"store_id"`
+	ObjectKey         string             `json:"object_key"`
+	BackendUploadID   string             `json:"backend_upload_id"`
+	ExpectedSize      int64              `json:"expected_size"`
+	ExpectedSha256    string             `json:"expected_sha256"`
+	PartSize          int64              `json:"part_size"`
+	PartCount         int32              `json:"part_count"`
+	State             string             `json:"state"`
+	LeaseToken        pgtype.UUID        `json:"lease_token"`
+	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
+	CleanedAt         pgtype.Timestamptz `json:"cleaned_at"`
+	SourceKind        string             `json:"source_kind"`
+	SourceReferenceID pgtype.UUID        `json:"source_reference_id"`
+}
+
+type AssetVersion struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	AssetID            pgtype.UUID        `json:"asset_id"`
+	Label              string             `json:"label"`
+	Revision           int64              `json:"revision"`
+	PublicationStatus  string             `json:"publication_status"`
+	VerificationStatus string             `json:"verification_status"`
+	ReviewStatus       string             `json:"review_status"`
+	Metadata           []byte             `json:"metadata"`
+	SourceSummary      string             `json:"source_summary"`
+	ManifestDigest     pgtype.Text        `json:"manifest_digest"`
+	VerifiedAt         pgtype.Timestamptz `json:"verified_at"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	PublishedAt        pgtype.Timestamptz `json:"published_at"`
+}
+
 type Attachment struct {
 	ID              pgtype.UUID        `json:"id"`
 	WorkspaceID     pgtype.UUID        `json:"workspace_id"`

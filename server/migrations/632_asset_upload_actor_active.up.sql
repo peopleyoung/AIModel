@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS asset_upload_actor_active ON asset_upload_session (workspace_id,actor_id,asset_id,version_id,created_at DESC,id DESC) WHERE state IN ('initializing','uploading','sealing');

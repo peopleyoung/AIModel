@@ -11,7 +11,8 @@
     "usage": "분석",
     "runtimes": "런타임",
     "skills": "스킬",
-    "settings": "설정"
+    "settings": "설정",
+    "assets": "자산"
   },
   "tab": {
     "issue": "태스크",
@@ -25,7 +26,8 @@
     "runtime": "런타임",
     "attachment": "첨부파일",
     "create_agent": "에이전트 만들기",
-    "unknown": "알 수 없는 페이지"
+    "unknown": "알 수 없는 페이지",
+    "asset": "자산"
   },
   "help": {
     "trigger": "도움말",

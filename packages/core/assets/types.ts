@@ -1,0 +1,50 @@
+import type { z } from "zod";
+import type { AssetSchema, AssetVersionSchema, AssetDetailSchema, AssetRecordSchema, AssetMetadataSchema,
+  AssetLocationSchema, AssetFileSchema, AssetRelationSchema, AssetListSchema } from "../api/asset-schemas";
+export type Asset = z.infer<typeof AssetSchema>;
+export type AssetVersion = z.infer<typeof AssetVersionSchema>;
+export type AssetDetail = z.infer<typeof AssetDetailSchema>;
+export type AssetRecord = z.infer<typeof AssetRecordSchema>;
+export type AssetMetadata = z.infer<typeof AssetMetadataSchema>;
+export type AssetLocation = z.infer<typeof AssetLocationSchema>;
+export type AssetFile = z.infer<typeof AssetFileSchema>;
+export type AssetRelation = z.infer<typeof AssetRelationSchema>;
+export type AssetList = z.infer<typeof AssetListSchema>;
+export interface AssetPage<T> { items: T[]; nextCursor: string }
+export interface AssetFilters {
+  search?: string; kind?: string; publication?: string; format?: string; framework?: string; taskType?: string;
+  verification?: string; review?: string; projectId?: string; tag?: string; sort?: string;
+}
+export interface AssetFileInput { relativePath: string; role: string; sizeBytes: number | null; sha256: string; contentType: string }
+export interface AssetLocationInput { kind: string; referenceId: string; node: string; path: string; description: string }
+export interface AssetRelationInput { sourceVersionId: string; kind: string }
+export interface AssetVersionInput {
+  label: string; revision?: number; metadata: AssetMetadata; sourceSummary: string;
+  files: AssetFileInput[]; locations: AssetLocationInput[]; relations: AssetRelationInput[];
+}
+export interface AssetCreateInput {
+  kind: "dataset" | "model"; name: string; description: string; projectId: string; ownerId: string; tags: string[]; version: AssetVersionInput;
+}
+export const emptyAssetMetadata: AssetMetadata = {
+  format: "", framework: "", taskType: "", sampleCount: null, classes: [], split: "", baseModel: "", metrics: {}, evaluationContext: "",
+};
+export function assetQueryParams(filters: AssetFilters = {}, cursor = "", limit = 20) {
+  const params = new URLSearchParams();
+  const mapping = { taskType: "task_type", projectId: "project_id" };
+  for (const [key, value] of Object.entries(filters)) if (value) {
+    const apiKey = key === "taskType" ? mapping.taskType : key === "projectId" ? mapping.projectId : key;
+    params.set(apiKey, value);
+  }
+  if (cursor) params.set("cursor", cursor);
+  params.set("limit", String(limit));
+  return params;
+}
+export function assetVersionBody(v: AssetVersionInput) {
+  return { label: v.label, revision: v.revision, source_summary: v.sourceSummary,
+    metadata: { format: v.metadata.format, framework: v.metadata.framework, task_type: v.metadata.taskType,
+      sample_count: v.metadata.sampleCount, classes: v.metadata.classes, split: v.metadata.split, base_model: v.metadata.baseModel,
+      metrics: v.metadata.metrics, evaluation_context: v.metadata.evaluationContext },
+    files: v.files.map((f) => ({ relative_path: f.relativePath, role: f.role, size_bytes: f.sizeBytes, sha256: f.sha256, content_type: f.contentType })),
+    locations: v.locations.map((l) => ({ kind: l.kind, reference_id: l.referenceId, node: l.node, path: l.path, description: l.description })),
+    relations: v.relations.map((r) => ({ source_version_id: r.sourceVersionId, kind: r.kind })) };
+}

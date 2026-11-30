@@ -70,6 +70,9 @@ var corsAllowedHeaders = []string{
 	"Content-Type",
 	"Idempotency-Key",
 	"If-Match",
+	"If-Range",
+	"Range",
+	"X-Asset-Part-SHA256",
 	"X-Workspace-ID",
 	"X-Workspace-Slug",
 	"X-Request-ID",
@@ -94,6 +97,10 @@ var corsAllowedHeaders = []string{
 // rename from quietly switching the signal off (MUL-5492).
 var corsExposedHeaders = []string{
 	"ETag",
+	"Content-Disposition",
+	"Content-Range",
+	"Accept-Ranges",
+	"Retry-After",
 	"X-Request-ID",
 	handler.HeaderCommentsTruncated,
 	handler.HeaderTimelineTruncated,
@@ -1435,7 +1442,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   origins,
-		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   corsAllowedHeaders,
 		ExposedHeaders:   corsExposedHeaders,
 		AllowCredentials: true,
@@ -1492,6 +1499,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// The authenticated /api/attachments/{id}/download route below is
 	// unchanged — this one is purely additive.
 	r.Get("/api/attachments/{id}/signed-download", h.DownloadAttachmentWithCapability)
+	r.Get("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/files/{fileId}/signed-content", h.DownloadAssetFileWithCapability)
+	r.Head("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/files/{fileId}/signed-content", h.DownloadAssetFileWithCapability)
 
 	// Avatar serving. Public for the same reason as the capability download
 	// above: the auth cookie is SameSite=Strict, so an auth-gated URL cannot
@@ -1739,7 +1748,43 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// The payload is names and transports only; the stored
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
+					r.Get("/asset-storage", h.AssetStorageCapabilities)
+					r.Get("/asset-training/capabilities", h.AssetTrainingCapabilities)
+					r.Get("/asset-training/runs", h.ListAssetTraining)
+					r.Post("/asset-training/runs", h.SubmitAssetTraining)
+					r.Get("/asset-training/runs/{runId}", h.GetAssetTraining)
+					r.Post("/asset-training/runs/{runId}/cancel", h.CancelAssetTraining)
+					r.Get("/asset-uploads", h.ListAssetUploads)
+					r.Route("/asset-uploads/{uploadId}", func(r chi.Router) {
+						r.Get("/", h.GetAssetUpload)
+						r.Post("/start", h.InitializeAssetUpload)
+						r.Put("/parts/{partNumber}", h.PutAssetUploadPart)
+						r.Post("/complete", h.CompleteAssetUpload)
+						r.Post("/import-attachment", h.ImportAssetAttachment)
+						r.Delete("/", h.CancelAssetUpload)
+					})
 					r.Get("/models", h.ListWorkspaceModels)
+					r.Route("/assets", func(r chi.Router) {
+						r.Get("/", h.ListAssets)
+						r.Post("/", h.CreateAsset)
+						r.Get("/{assetId}", h.GetAsset)
+						r.Post("/{assetId}/archive", h.ArchiveAsset)
+						r.Get("/{assetId}/versions", h.ListAssetVersions)
+						r.Post("/{assetId}/versions", h.SaveAssetVersion)
+						r.Get("/{assetId}/versions/{versionId}", h.GetAsset)
+						r.Put("/{assetId}/versions/{versionId}", h.SaveAssetVersion)
+						r.Post("/{assetId}/versions/{versionId}/publish", h.PublishAssetVersion)
+						r.Get("/{assetId}/versions/{versionId}/files", h.ListAssetFiles)
+						r.Post("/{assetId}/versions/{versionId}/uploads", h.ReserveAssetUpload)
+						r.Post("/{assetId}/versions/{versionId}/attachment-imports/preview", h.PreviewAssetAttachmentImport)
+						r.Get("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
+						r.Post("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
+						r.Get("/{assetId}/versions/{versionId}/evaluations", h.ListAssetEvaluations)
+						r.Get("/{assetId}/versions/{versionId}/files/{fileId}/content", h.DownloadAssetFile)
+						r.Post("/{assetId}/versions/{versionId}/files/{fileId}/download", h.MintAssetDownload)
+						r.Head("/{assetId}/versions/{versionId}/files/{fileId}/content", h.DownloadAssetFile)
+						r.Get("/{assetId}/lineage", h.GetAssetLineage)
+					})
 					// Installed Plugins are member-visible so a member can
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.

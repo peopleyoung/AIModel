@@ -1,3 +1,8 @@
+import frAssets from "./fr/assets.json";
+import jaAssets from "./ja/assets.json";
+import koAssets from "./ko/assets.json";
+import zhHansAssets from "./zh-Hans/assets.json";
+import enAssets from "./en/assets.json";
 import type { LocaleResources, SupportedLocale } from "@multica/core/i18n";
 import enCommon from "./en/common.json";
 import enAuth from "./en/auth.json";
@@ -145,6 +150,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     inbox: enInbox,
     workspace: enWorkspace,
     projects: enProjects,
+    assets: enAssets,
     autopilots: enAutopilots,
     skills: enSkills,
     chat: enChat,
@@ -172,6 +178,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     inbox: zhHansInbox,
     workspace: zhHansWorkspace,
     projects: zhHansProjects,
+    assets: zhHansAssets,
     autopilots: zhHansAutopilots,
     skills: zhHansSkills,
     chat: zhHansChat,
@@ -199,6 +206,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     inbox: koInbox,
     workspace: koWorkspace,
     projects: koProjects,
+    assets: koAssets,
     autopilots: koAutopilots,
     skills: koSkills,
     chat: koChat,
@@ -226,6 +234,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     inbox: jaInbox,
     workspace: jaWorkspace,
     projects: jaProjects,
+    assets: jaAssets,
     autopilots: jaAutopilots,
     skills: jaSkills,
     chat: jaChat,
@@ -253,6 +262,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     inbox: frInbox,
     workspace: frWorkspace,
     projects: frProjects,
+    assets: frAssets,
     autopilots: frAutopilots,
     skills: frSkills,
     chat: frChat,

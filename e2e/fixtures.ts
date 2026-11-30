@@ -103,6 +103,33 @@ export class TestApiClient {
     return res.json();
   }
 
+  async registerAsset(input: {
+    kind: "dataset" | "model"; name: string; owner_id: string;
+    version: { label: string; source_summary: string; metadata?: Record<string, unknown> };
+  }): Promise<{ asset: { id: string }; version: { id: string; revision: number } }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/assets`, { method: "POST", body: JSON.stringify(input) });
+    if (!res.ok) throw new Error(`Register asset failed: ${res.status}`);
+    return res.json();
+  }
+
+  async listAssets(query = ""): Promise<{ items: Array<{ asset: { id: string; name: string }; version: { id: string; publication_status: string; verification_status: string; review_status: string } }> }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/assets?${query}`);
+    if (!res.ok) throw new Error(`List assets failed: ${res.status}`);
+    return res.json();
+  }
+
+  async getAssetStorageCapabilities(): Promise<{ enabled: boolean }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/asset-storage`);
+    if (!res.ok) throw new Error(`Asset storage capabilities failed: ${res.status}`);
+    return res.json();
+  }
+
+  async getAssetTrainingCapabilities(): Promise<{ enabled: boolean }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/asset-training/capabilities`);
+    if (!res.ok) throw new Error(`Training capabilities failed: ${res.status}`);
+    return res.json();
+  }
+
   async listWorkspaceModels(): Promise<Array<{ id: string; name: string; has_api_key: boolean; is_default: boolean; model: string }>> {
     const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/models`);
     if (!res.ok) throw new Error(`List models failed: ${res.status}`);
@@ -386,6 +413,12 @@ export class TestApiClient {
     body.set("file", file, filename);
     const res = await this.authedFetch("/api/upload-file", { method: "POST", body });
     if (!res.ok) throw new Error(`upload issue file failed: ${res.status}`);
+    return res.json();
+  }
+
+  async getIssueAttachment(id: string): Promise<{ id: string }> {
+    const res = await this.authedFetch(`/api/attachments/${encodeURIComponent(id)}`);
+    if (!res.ok) throw new Error(`Get attachment failed: ${res.status}`);
     return res.json();
   }
 
