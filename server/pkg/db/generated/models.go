@@ -1434,6 +1434,33 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OntologySourceMaterial struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	LatestRevision int32              `json:"latest_revision"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type OntologySourceMaterialRevision struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	MaterialID        pgtype.UUID        `json:"material_id"`
+	Revision          int32              `json:"revision"`
+	Name              string             `json:"name"`
+	MaterialType      string             `json:"material_type"`
+	OriginalSource    string             `json:"original_source"`
+	SourceVersion     string             `json:"source_version"`
+	CodeNature        string             `json:"code_nature"`
+	AccessScope       string             `json:"access_scope"`
+	Content           string             `json:"content"`
+	Sha256            string             `json:"sha256"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ProjectResourceID pgtype.UUID        `json:"project_resource_id"`
+	ContentSummary    string             `json:"content_summary"`
+}
+
 type PersonalAccessToken struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`

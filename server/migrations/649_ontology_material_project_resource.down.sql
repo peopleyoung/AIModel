@@ -1,0 +1,1 @@
+ALTER TABLE ontology_source_material_revision DROP COLUMN project_resource_id;

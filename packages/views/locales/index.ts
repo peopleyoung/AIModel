@@ -1,8 +1,13 @@
 import frAssets from "./fr/assets.json";
+import frOntology from "./fr/ontology.json";
 import jaAssets from "./ja/assets.json";
+import jaOntology from "./ja/ontology.json";
 import koAssets from "./ko/assets.json";
+import koOntology from "./ko/ontology.json";
 import zhHansAssets from "./zh-Hans/assets.json";
+import zhHansOntology from "./zh-Hans/ontology.json";
 import enAssets from "./en/assets.json";
+import enOntology from "./en/ontology.json";
 import type { LocaleResources, SupportedLocale } from "@multica/core/i18n";
 import enCommon from "./en/common.json";
 import enAuth from "./en/auth.json";
@@ -151,6 +156,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: enWorkspace,
     projects: enProjects,
     assets: enAssets,
+    ontology: enOntology,
     autopilots: enAutopilots,
     skills: enSkills,
     chat: enChat,
@@ -179,6 +185,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: zhHansWorkspace,
     projects: zhHansProjects,
     assets: zhHansAssets,
+    ontology: zhHansOntology,
     autopilots: zhHansAutopilots,
     skills: zhHansSkills,
     chat: zhHansChat,
@@ -207,6 +214,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: koWorkspace,
     projects: koProjects,
     assets: koAssets,
+    ontology: koOntology,
     autopilots: koAutopilots,
     skills: koSkills,
     chat: koChat,
@@ -235,6 +243,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: jaWorkspace,
     projects: jaProjects,
     assets: jaAssets,
+    ontology: jaOntology,
     autopilots: jaAutopilots,
     skills: jaSkills,
     chat: jaChat,
@@ -263,6 +272,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: frWorkspace,
     projects: frProjects,
     assets: frAssets,
+    ontology: frOntology,
     autopilots: frAutopilots,
     skills: frSkills,
     chat: frChat,

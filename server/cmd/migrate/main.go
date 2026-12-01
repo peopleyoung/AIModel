@@ -140,6 +140,10 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"647_ontology_source_material_revision_unique":              "idx_ontology_source_material_revision_number",
+	"648_ontology_source_material_workspace_created":            "idx_ontology_source_material_workspace_created",
+	"651_ontology_material_id_unique":                           "idx_ontology_material_id",
+	"652_ontology_material_revision_id_unique":                  "idx_ontology_material_revision_id",
 	"632_asset_upload_actor_active":                             "asset_upload_actor_active",
 	"635_asset_backup_pin_id":                                   "idx_asset_backup_pin_id",
 	"636_asset_backup_pin_store":                                "idx_asset_backup_pin_store",

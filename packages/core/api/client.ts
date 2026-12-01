@@ -1,6 +1,7 @@
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { OntologySourceMaterialPageSchema, OntologySourceMaterialResponseSchema, OntologySourceMaterialRevisionSchema, OntologySourceMaterialWithRevisionSchema, type OntologySourceMaterialInput, type OntologySourceMaterial, type OntologySourceMaterialRevision } from "./ontology-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
@@ -3081,6 +3082,57 @@ export class ApiClient {
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async listOntologySourceMaterials(wsId: string, cursor = "", limit = 50): Promise<{ items: OntologySourceMaterial[]; nextCursor: string }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/materials?${params}`);
+    return parseWithFallback(raw, OntologySourceMaterialPageSchema, { items: [], nextCursor: "" }, { endpoint: "GET ontology source materials" });
+  }
+  async getOntologySourceMaterial(wsId: string, materialId: string): Promise<OntologySourceMaterial | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/materials/${encodeURIComponent(materialId)}`);
+    return parseWithFallback(raw, OntologySourceMaterialResponseSchema, null, { endpoint: "GET ontology source material" });
+  }
+  async getOntologySourceMaterialRevision(wsId: string, materialId: string, revision: number): Promise<OntologySourceMaterialRevision | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/materials/${encodeURIComponent(materialId)}/revisions/${revision}`);
+    const parsed = parseWithFallback<OntologySourceMaterialRevision | null>(raw, OntologySourceMaterialRevisionSchema, null, { endpoint: "GET ontology source material revision" });
+    return parsed?.materialId === materialId && parsed.revision === revision &&
+      (parsed.accessScope === "workspace" || parsed.accessScope === "maintainers") ? parsed : null;
+  }
+  async createOntologySourceMaterial(wsId: string, input: OntologySourceMaterialInput): Promise<{ material: OntologySourceMaterial; revision: OntologySourceMaterialRevision } | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/materials`, {
+      method: "POST",
+      body: JSON.stringify({
+        content_summary: input.contentSummary,
+        project_resource_id: input.projectResourceId || undefined,
+        name: input.name,
+        material_type: input.materialType,
+        original_source: input.originalSource,
+        source_version: input.sourceVersion,
+        code_nature: input.codeNature,
+        access_scope: input.accessScope,
+        content: input.content,
+      }),
+    });
+    return parseWithFallback(raw, OntologySourceMaterialWithRevisionSchema, null, { endpoint: "POST ontology source material" });
+  }
+  async addOntologySourceMaterialRevision(wsId: string, materialId: string, input: OntologySourceMaterialInput): Promise<{ material: OntologySourceMaterial; revision: OntologySourceMaterialRevision } | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/materials/${encodeURIComponent(materialId)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        content_summary: input.contentSummary,
+        expected_revision: input.expectedRevision,
+        project_resource_id: input.projectResourceId || undefined,
+        name: input.name,
+        material_type: input.materialType,
+        original_source: input.originalSource,
+        source_version: input.sourceVersion,
+        code_nature: input.codeNature,
+        access_scope: input.accessScope,
+        content: input.content,
+      }),
+    });
+    return parseWithFallback(raw, OntologySourceMaterialWithRevisionSchema, null, { endpoint: "PUT ontology source material revision" });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({

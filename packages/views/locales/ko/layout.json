@@ -12,7 +12,8 @@
     "runtimes": "런타임",
     "skills": "스킬",
     "settings": "설정",
-    "assets": "자산"
+    "assets": "자산",
+    "ontology": "업무 온톨로지"
   },
   "tab": {
     "issue": "태스크",

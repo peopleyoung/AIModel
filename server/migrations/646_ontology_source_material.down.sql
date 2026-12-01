@@ -1,0 +1,2 @@
+DROP TABLE ontology_source_material_revision;
+DROP TABLE ontology_source_material;
