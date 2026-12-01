@@ -137,6 +137,24 @@ describe("ontology source material API contract", () => {
 });
 
 describe("ontology extraction API contract", () => {
+  it("parses durable embedding metadata and falls back for malformed receipts", async () => {
+    const extraction = {
+      id: material.created_by, workspace_id: material.workspace_id, build_id: material.created_by,
+      input_digest: "b".repeat(64), sources: [{ material_id: material.id, revision: 1, sha256: material.sha256 }],
+      state: "running", created_at: material.created_at,
+    };
+    const embedding = { id: material.id, model: "semantic", revision: "r1", gateway_id: "c".repeat(64), input_digest: "d".repeat(64), state: "future_state" };
+    const client = new ApiClient("https://api.example.test");
+    response({ items: [{ ...extraction, embedding }] });
+    expect(await client.listOntologyExtractions(material.workspace_id)).toMatchObject([{
+      embedding: { id: material.id, model: "semantic", revision: "r1", state: "future_state", inputDigest: "d".repeat(64) },
+    }]);
+    response({ items: [{ ...extraction, embedding: { ...embedding, id: "invalid" } }] });
+    expect(await client.listOntologyExtractions(material.workspace_id)).toEqual([]);
+    response({ items: [extraction] });
+    expect(await client.listOntologyExtractions(material.workspace_id)).toMatchObject([{ embedding: null }]);
+  });
+
   it("keeps recoverable runs when optional engine arrays are null", async () => {
     response({ items: [{
       id: material.created_by, workspace_id: material.workspace_id, build_id: material.created_by,

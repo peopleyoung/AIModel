@@ -62,13 +62,13 @@
   "extraction_stages": "抽取阶段",
   "build_candidate": "构建候选本体",
   "extraction_sources": "材料（最多 16 份；按住 Ctrl 或 ⌘ 多选）",
-  "extraction_egress": "所选快照正文可能通过语义任务卡进入已配置的宿主模型。",
+  "extraction_egress": "所选快照正文可能通过语义任务卡进入已配置的宿主模型；抽取词语可能发送至已配置的向量网关。",
   "extraction_diagnostics": "诊断信息",
   "extraction_decisions": "已记录的决定",
   "extraction_evidence": "来源证据",
   "extraction_answer_format": "答案 schema",
   "extraction_runtime_help": "请管理员构建受管女娲运行时、设置 MULTICA_NUWA_DIR 和绝对路径的持久目录 MULTICA_ONTOLOGY_STATE_DIR（或 MULTICA_WORKSPACES_ROOT），然后重启服务。",
-  "extraction_embedding_help": "当前受管运行时尚无经过批准的 embedding 适配器，需由管理员接入并验证后才能执行 B5；后续构建阶段尚不可用。",
+  "extraction_embedding_help": "执行 B5 前，管理员须配置支持持久作业的向量网关，并固定模型版本；后续候选构建阶段尚不可用。",
   "extraction_states": {
     "queued": "排队中",
     "running": "运行中",
@@ -83,5 +83,7 @@
     "pending": "待执行",
     "completed": "已完成",
     "skipped": "已跳过"
-  }
+  },
+  "extraction_embedding_job": "向量作业",
+  "extraction_embedding_recovery": "请管理员恢复此作业原有的向量网关、模型及版本，再恢复抽取以回查已保存的作业。"
 }

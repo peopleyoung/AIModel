@@ -62,13 +62,13 @@
   "extraction_stages": "추출 단계",
   "build_candidate": "후보 빌드",
   "extraction_sources": "자료 (최대 16개, Ctrl 또는 ⌘로 여러 항목 선택)",
-  "extraction_egress": "선택한 스냅샷 본문은 의미 판단 작업을 통해 설정된 호스트 모델로 전송될 수 있습니다.",
+  "extraction_egress": "선택한 스냅샷 본문은 의미 판단 작업을 통해 설정된 호스트 모델로 전송될 수 있습니다. 추출된 용어는 설정된 임베딩 게이트웨이로 전송될 수 있습니다.",
   "extraction_diagnostics": "진단 정보",
   "extraction_decisions": "기록된 판단",
   "extraction_evidence": "출처 근거",
   "extraction_answer_format": "답변 스키마",
   "extraction_runtime_help": "관리자가 관리형 Nuwa 런타임을 빌드하고 MULTICA_NUWA_DIR와 절대 경로의 영구 디렉터리 MULTICA_ONTOLOGY_STATE_DIR(또는 MULTICA_WORKSPACES_ROOT)를 설정한 후 서버를 다시 시작해야 합니다.",
-  "extraction_embedding_help": "이 런타임에는 승인된 embedding 어댑터가 없습니다. B5 실행 전에 관리자가 어댑터를 연결하고 검증해야 하며, 이후 빌드 단계는 아직 사용할 수 없습니다.",
+  "extraction_embedding_help": "B5 실행 전에 관리자가 영속 작업을 지원하는 임베딩 게이트웨이를 설정하고 모델 리비전을 고정해야 합니다. 이후 후보 빌드 단계는 아직 사용할 수 없습니다.",
   "extraction_states": {
     "queued": "대기 중",
     "running": "실행 중",
@@ -83,5 +83,7 @@
     "pending": "실행 전",
     "completed": "완료",
     "skipped": "건너뜀"
-  }
+  },
+  "extraction_embedding_job": "임베딩 작업",
+  "extraction_embedding_recovery": "관리자에게 원래 임베딩 게이트웨이, 모델과 리비전을 복원하도록 요청한 뒤 추출을 재개하여 저장된 작업을 조회하세요."
 }

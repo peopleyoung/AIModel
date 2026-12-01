@@ -62,13 +62,13 @@
   "extraction_stages": "Extraction stages",
   "build_candidate": "Build candidate",
   "extraction_sources": "Materials (up to 16; use Ctrl or ⌘ to select several)",
-  "extraction_egress": "Selected snapshot text can enter the configured host model through semantic task cards.",
+  "extraction_egress": "Selected snapshot text can enter the configured host model through semantic task cards. Terms can be sent to the configured embedding gateway.",
   "extraction_diagnostics": "Diagnostics",
   "extraction_decisions": "Recorded decisions",
   "extraction_evidence": "Source evidence",
   "extraction_answer_format": "Answer schema",
   "extraction_runtime_help": "An administrator must build the managed Nuwa runtime, set MULTICA_NUWA_DIR and an absolute persistent MULTICA_ONTOLOGY_STATE_DIR (or MULTICA_WORKSPACES_ROOT), then restart the server.",
-  "extraction_embedding_help": "This managed runtime has no approved embedding adapter. An administrator must add and verify one before B5; later build stages remain unavailable.",
+  "extraction_embedding_help": "An administrator must configure a durable embedding gateway and pin its model revision before B5. Later candidate build stages remain unavailable.",
   "extraction_states": {
     "queued": "Queued",
     "running": "Running",
@@ -83,5 +83,7 @@
     "pending": "Pending",
     "completed": "Completed",
     "skipped": "Skipped"
-  }
+  },
+  "extraction_embedding_job": "Embedding job",
+  "extraction_embedding_recovery": "Ask an administrator to restore the original embedding gateway, model and revision, then resume this run to query its saved job."
 }

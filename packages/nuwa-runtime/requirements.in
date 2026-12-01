@@ -1,4 +1,5 @@
-# Managed text preparation and probe subset; no document/embedding adapters.
+# Managed text preparation, native matrix/clustering and probe subset.
 PyYAML>=6.0
 jsonschema>=4.0
 jieba==0.42.1
+numpy==2.5.4

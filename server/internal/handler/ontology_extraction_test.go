@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -123,6 +126,193 @@ func TestOntologyExtractionManagedRuntimePersistsSemanticClarification(t *testin
 	testutil.Call(t, testHandler.GetOntologyExtraction, s.request("GET", "/", s.member, nil, "extractionId", created.ID)).Want(200).JSON(&settled)
 	if settled.State != "cancelled" || len(settled.Decisions) != 1 {
 		t.Fatalf("managed cancellation lost the decision history: %+v", settled)
+	}
+}
+
+func TestOntologyExtractionManagedEmbeddingRecoversAndCancelsTheOriginalJob(t *testing.T) {
+	distribution := os.Getenv("MULTICA_TEST_NUWA_DIR")
+	if distribution == "" {
+		t.Skip("explicitly built managed Nuwa distribution required")
+	}
+	for _, cancelJob := range []bool{false, true} {
+		name := "complete"
+		if cancelJob {
+			name = "cancel"
+		}
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var job *nuwa.EmbeddingRequest
+			var submits, cancels int
+			gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if r.Header.Get("Authorization") != "Bearer embedding-canary" {
+					t.Error("missing operator credential")
+				}
+				if r.Method == http.MethodPut {
+					var input nuwa.EmbeddingRequest
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+						t.Error(err)
+					}
+					job = &input
+					submits++
+					conn, _, err := w.(http.Hijacker).Hijack()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					_ = conn.Close()
+					return
+				}
+				if job == nil {
+					http.NotFound(w, r)
+					return
+				}
+				if r.URL.Path != "/jobs/"+job.ID {
+					t.Error("external job identity changed")
+				}
+				receipt := nuwa.EmbeddingReceipt{EmbeddingJob: job.EmbeddingJob}
+				receipt.State = "running"
+				if r.Method == http.MethodDelete {
+					cancels++
+					if cancels > 1 {
+						receipt.State = "cancelled"
+					}
+				} else if !cancelJob {
+					receipt.State = "succeeded"
+					for index := range job.Terms {
+						receipt.Data = append(receipt.Data, nuwa.EmbeddingVector{Index: index, Embedding: []float64{1, 0.8 + float64(index)*0.001, 0.2}})
+					}
+				}
+				_ = json.NewEncoder(w).Encode(receipt)
+			}))
+			defer gatewayServer.Close()
+			stateRoot := filepath.Join(t.TempDir(), "private-state")
+			newEngine := func(revision string) *nuwa.ExtractionProcess {
+				t.Helper()
+				engine, err := nuwa.NewExtractionProcess(distribution, stateRoot)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if revision == "" {
+					return engine
+				}
+				engine.EmbeddingGateway, err = nuwa.NewEmbeddingGateway(nuwa.EmbeddingGatewayConfig{URL: gatewayServer.URL, Model: "semantic-fixture", Revision: revision, APIKey: "embedding-canary"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return engine
+			}
+			s := newOntologyExtractionTestScope(t)
+			previous := testHandler.OntologyExtractions
+			testHandler.OntologyExtractions = &service.OntologyExtractionService{Queries: testHandler.Queries, TxStarter: testPool, Engine: newEngine("r1")}
+			t.Cleanup(func() { testHandler.OntologyExtractions = previous })
+			input := ontologyMaterialInput()
+			input["content"] = "维修工单包含编号和负责人，维修工单记录在系统中。负责人可以分配给维修工单，负责人变更后产生事件。"
+			var material struct {
+				Material service.OntologySourceMaterial `json:"material"`
+			}
+			testutil.Call(t, testHandler.CreateOntologySourceMaterial, s.request("POST", "/", s.member, input)).Want(201).JSON(&material)
+			var run service.OntologyExtraction
+			testutil.Call(t, testHandler.CreateOntologyExtraction, s.request("POST", "/", s.member, map[string]any{
+				"client_token": uuid.NewString(), "sources": []map[string]any{{"material_id": material.Material.ID, "revision": 1}},
+			})).Want(201).JSON(&run)
+			id, buildID := run.ID, run.BuildID
+			read := func() {
+				t.Helper()
+				testutil.Call(t, testHandler.GetOntologyExtraction, s.request("GET", "/", s.member, nil, "extractionId", id)).Want(200).JSON(&run)
+			}
+			tick := func() {
+				t.Helper()
+				if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				read()
+			}
+			command := func(action string) {
+				t.Helper()
+				testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.member, map[string]any{}, "extractionId", id, "action", action)).Want(202)
+			}
+			tick()
+			for _, field := range []string{"actions", "fixes"} {
+				if run.State != "waiting_for_answer" || len(run.Cards) == 0 {
+					t.Fatalf("missing %s card: %+v", field, run)
+				}
+				card := run.Cards[0]
+				rows := []map[string]any{}
+				if field == "actions" {
+					var schema map[string]any
+					if err := json.Unmarshal(card.Expect, &schema); err != nil {
+						t.Fatal(err)
+					}
+					words := schema["properties"].(map[string]any)[field].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["word"].(map[string]any)["enum"].([]any)
+					for _, word := range words {
+						rows = append(rows, map[string]any{"word": word, "act": "keep", "reason": "S3: Procedure terminology."})
+					}
+				}
+				testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.member, map[string]any{
+					"card_id": card.ID, "revision": card.Revision, "input_digest": run.InputDigest, "answer": map[string]any{field: rows},
+					"reason": "The fixed procedure provides this evidence.", "evidence": []string{material.Material.ID + "@1#" + material.Material.SHA256},
+				}, "extractionId", id, "action", "answer")).Want(202)
+				tick()
+			}
+			if run.State != "unknown" || run.ErrorCode != "embedding_gateway_state_unknown" || run.Embedding == nil || len(run.Decisions) != 2 {
+				t.Fatalf("lost submission must retain the job and both decisions: %+v", run)
+			}
+			externalID := run.Embedding.ID
+			raw := string(mustJSON(t, run))
+			if strings.Contains(raw, "embedding-canary") || strings.Contains(raw, gatewayServer.URL) || strings.Contains(raw, `"terms"`) || strings.Contains(raw, `"data"`) {
+				t.Fatal("private gateway input leaked through the business API")
+			}
+			// A restarted process cannot silently rebind an outstanding job.
+			testHandler.OntologyExtractions.Engine = newEngine("")
+			command("resume")
+			tick()
+			if run.ErrorCode != "embedding_not_configured" || run.Embedding.ID != externalID {
+				t.Fatalf("missing configuration lost the pending job: %+v", run)
+			}
+			testHandler.OntologyExtractions.Engine = newEngine("r2")
+			command("resume")
+			tick()
+			if run.ErrorCode != "embedding_configuration_changed" || run.Embedding.ID != externalID {
+				t.Fatalf("changed configuration rebound the job: %+v", run)
+			}
+			testHandler.OntologyExtractions.Engine = newEngine("r1")
+			command("resume")
+			tick()
+			if run.ID != id || run.BuildID != buildID || run.Embedding.ID != externalID || len(run.Decisions) != 2 {
+				t.Fatalf("restart recovery changed identities or decisions: %+v", run)
+			}
+			if cancelJob {
+				command("cancel")
+				tick()
+				if run.State != "cancel_requested" {
+					t.Fatalf("cancellation was declared stopped before confirmation: %+v", run)
+				}
+				tick()
+				if run.State != "cancelled" || run.Stages[4].State == "completed" {
+					t.Fatalf("cancellation did not stop the same job before B5: %+v", run)
+				}
+			} else {
+				if run.State != "blocked" || run.ErrorCode != "candidate_build_not_run" || len(run.Artifacts) != 0 {
+					t.Fatalf("preparation must not claim a candidate build: %+v", run)
+				}
+				for _, stage := range run.Stages {
+					want := "pending"
+					if strings.HasPrefix(stage.Code, "B") {
+						want = "completed"
+					}
+					if stage.State != want {
+						t.Fatalf("stage %s = %s, want %s", stage.Code, stage.State, want)
+					}
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if submits != 1 {
+				t.Fatalf("submitted %d times after response loss", submits)
+			}
+		})
 	}
 }
 

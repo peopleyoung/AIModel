@@ -452,6 +452,9 @@ func (s *OntologyExtractionService) Tick(ctx context.Context) (int, error) {
 	return finish(state, op, report.ErrorCode)
 }
 func validExtractionReport(report nuwa.ExtractionReport, digest string) bool {
+	if report.Embedding != nil && !report.Embedding.Valid() {
+		return false
+	}
 	switch report.State {
 	case "queued", "running", "waiting_for_answer", "answered", "candidate_ready", "blocked", "failed", "cancelled", "unknown":
 	default:

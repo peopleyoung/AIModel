@@ -2,6 +2,9 @@ package nuwa
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,5 +110,40 @@ func TestExtractionProcessRejectsMalformedIdentityAndResponse(t *testing.T) {
 	request.ID = testExtractionID
 	if _, err := process.Call(context.Background(), request); err == nil || !strings.Contains(err.Error(), "response") {
 		t.Fatalf("unbound response result = %v", err)
+	}
+}
+
+func TestExtractionProcessDoesNotDriveEmbeddingAfterProtocolFailure(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	gateway, err := NewEmbeddingGateway(EmbeddingGatewayConfig{URL: server.URL, Model: "semantic", Revision: "r1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := EmbeddingJob{ID: testOperationID, Model: "semantic", Revision: "r1", GatewayID: gateway.Identity().GatewayID,
+		InputDigest: "14366828eb12f3bd0104625f3cbd2a3c9212d6660afd7152f47e47315efeb4d9", State: "queued"}
+	raw, err := json.Marshal(map[string]any{
+		"id": testExtractionID, "build_id": testBuildID, "operation_id": testOperationID, "input_digest": testInputDigest,
+		"state": "blocked", "engine_version": "0.9.8.4", "metamodel": "nuwa-six-model-v1", "error_code": "embedding_input_changed",
+		"stages": []ExtractionStage{}, "cards": []ExtractionCard{}, "artifacts": []ExtractionArtifact{}, "gaps": []string{"embedding_input_changed"},
+		"embedding": job, "embedding_request": EmbeddingRequest{EmbeddingJob: job, Terms: []string{"维修工单", "负责人"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := fakeDistribution(t, "cat >/dev/null\ncat <<'NUWA_TEST_RECEIPT'\n"+string(raw)+"\nNUWA_TEST_RECEIPT\n")
+	process, err := NewExtractionProcess(root, filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	process.EmbeddingGateway = gateway
+	report, err := process.Call(context.Background(), ExtractionRequest{Action: "query", ID: testExtractionID, WorkspaceID: testWorkspaceID,
+		BuildID: testBuildID, OperationID: testOperationID, InputDigest: testInputDigest})
+	if err != nil || report.ErrorCode != "embedding_input_changed" || requests != 0 {
+		t.Fatalf("protocol failure drove the gateway: requests=%d, report=%+v, err=%v", requests, report, err)
 	}
 }

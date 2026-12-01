@@ -21,9 +21,10 @@ dependencies. `jieba` is built from its pinned source archive using the hashed
 setuptools backend in `build-requirements.lock`; all other runtime dependencies
 require wheels. It never copies an upstream virtual environment or runs the
 upstream installer. `requirements.in`/`requirements.lock` deliberately cover
-only text preparation/task ledger/C11: jieba, PyYAML and jsonschema plus their
-transitive dependencies. The upstream full requirements remain in the archive;
-PDF/OCR, clustering and embedding dependencies are not installed or validated.
+text preparation, native matrix/clustering, task ledger and the C11 probe:
+jieba, NumPy, PyYAML and jsonschema plus their transitive dependencies. The
+upstream full requirements remain in the archive; PDF/OCR dependencies are not
+installed or validated.
 `dist/local/manifest.json` records installed versions and distribution hashes.
 Rebuild on the target host; the generated virtual environment is not portable.
 The current Go launcher supports POSIX hosts; only Linux x64 has been verified.
@@ -32,9 +33,11 @@ The extraction adapter runs the pinned engine's real B1 intake, B2 routing,
 B3 tokenization and B4 machine filtering and semantic review. B4 exposes the
 engine's semantic cards followed by its unified check; unanswered cards keep B4
 blocked. Structured host answers update proposal fields without adding human
-signatures. Only after both reviews settle does B4 report complete. B5 remains
-blocked by `embedding_not_configured`, and B6/C1–C11 remain pending. No durable
-candidate build is supported yet. The report includes the engine version,
+signatures. Only after both reviews settle does B4 report complete. With an
+operator-configured durable embedding gateway, the adapter supplies validated
+vectors to the native B5 matrix/diagnostic and B6 clustering implementations.
+Without that gateway a nonempty noun pool blocks at `embedding_not_configured`.
+C1–C11 remain pending: no durable candidate build is supported yet. The report includes the engine version,
 metamodel, actual stage states and remaining capability gaps.
 
 Python syntax checks require no installed runtime dependencies. Default protocol
@@ -95,9 +98,66 @@ It does not receive model credentials or arbitrary commands. The process
 timeout is 20 seconds and reports expose no stderr or exception text. Immutable
 inputs, engine state and card decisions survive server restarts. Card prompts
 include the registered material type, code nature and original source/version.
-Retrieving them sends source text to the configured host model. Embedding
-egress has no configured adapter; B5–B6 and C1–C11 are still unsupported by this
-durable adapter, and a build request cannot bypass unresolved review cards.
+Retrieving them sends source text to the configured host model. Extracted terms
+may enter the operator-configured embedding gateway below. C1–C11 are still
+unsupported by this durable adapter, and a build request cannot bypass
+unresolved review cards or the native human signing gates.
+
+### Durable embedding gateway
+
+Configure these **server-owned** variables together (never task custom env or
+MCP arguments):
+
+- `MULTICA_ONTOLOGY_EMBEDDING_URL`: gateway base URL, HTTPS or loopback HTTP.
+- `MULTICA_ONTOLOGY_EMBEDDING_MODEL`: registered semantic embedding model.
+- `MULTICA_ONTOLOGY_EMBEDDING_REVISION`: immutable provider model revision.
+- `MULTICA_ONTOLOGY_EMBEDDING_API_KEY`: optional bearer credential.
+
+The gateway is an operator-provided durable job service; a normal synchronous
+`/embeddings` endpoint does not satisfy this contract. Invalid partial
+configuration fails server startup when the extraction runtime is enabled.
+URLs cannot contain credentials, queries or fragments. Redirects and environment
+proxies are disabled; each HTTP operation has an eight-second deadline.
+Credentials and the endpoint stay in Go. Python receives only the model,
+revision, endpoint identity hash and validated receipts. Public reports expose
+job metadata, never terms, vectors, credentials or upstream error bodies.
+
+The worker persists and fsyncs its job identity and exact ordered term digest
+before network submission. Identity binds workspace, extraction, build, source
+snapshot digest, terms, gateway hash, model and revision. The gateway implements:
+
+- `GET /jobs/{id}`: return the existing receipt. Only an authoritative 404 permits
+  an idempotent `PUT` with the same identity; transport errors never create a
+  different job.
+- `PUT /jobs/{id}`: accept JSON containing `id`, `model`, `revision`, `gateway_id`,
+  `input_digest`, `state` and ordered `terms`. Repeating the same input returns
+  the same job; conflicting input must be rejected.
+- `DELETE /jobs/{id}`: receive job identity metadata without terms. Persist a
+  cancellation tombstone even if no PUT arrived, and never execute a later PUT
+  for that identity. Return the receipt, keeping `queued`/`running` until remote
+  execution really stops. A 404 is not cancellation confirmation.
+
+Job identities and tombstones must survive gateway restarts and remain retained
+for the extraction lifetime; an expired idempotency cache is insufficient. All
+successful responses contain `id`, `model`, `revision`, `gateway_id`,
+`input_digest`, and `state` (`queued`, `running`, `succeeded`, `failed`, or
+`cancelled`). A successful embedding receipt additionally contains
+`data: [{"index": 0, "embedding": [0.1, 0.2]}]` with one indexed row per term.
+The input digest is SHA-256 of compact UTF-8 JSON of the ordered terms (unescaped
+Unicode/HTML, except JSON-escaped U+2028/U+2029). Index permutation, shape, finite values, nonzero vectors and
+identity are validated in Go and Python. The managed slice caps terms at 512,
+dimensions at 4096, and total vector scalars at 131072; larger inputs require
+splitting the source or a reviewed resource-limit change.
+
+Queued/running jobs reconcile through the existing scheduler. Uncertainty
+retains the original identity for Resume; a configuration change requires
+restoring the original gateway/model/revision. Cancel remains requested until
+a terminal receipt confirms the remote work stopped. A completed receipt is
+cached privately and reused after restart. Only external transport is replaced:
+native B5 similarity diagnostics, degeneracy guards, B6 clustering, material
+regime detection and semantic fingerprints remain active. No dev/fake vectors
+or automatic human signatures are introduced. Preparation completion reports
+`candidate_build_not_run` and keeps C1–C11 pending.
 
 Design ontology stays in the read-only vendor tree. Candidate business files
 from the synthetic probe are written only in its per-task directory. The probe

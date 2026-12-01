@@ -62,13 +62,13 @@
   "extraction_stages": "Étapes d’extraction",
   "build_candidate": "Construire le candidat",
   "extraction_sources": "Documents (16 maximum ; Ctrl ou ⌘ pour en sélectionner plusieurs)",
-  "extraction_egress": "Le texte des instantanés sélectionnés peut être transmis au modèle hôte configuré via les tâches sémantiques.",
+  "extraction_egress": "Le texte des instantanés sélectionnés peut être transmis au modèle hôte configuré via les tâches sémantiques. Les termes extraits peuvent être envoyés à la passerelle d’embedding configurée.",
   "extraction_diagnostics": "Diagnostic",
   "extraction_decisions": "Décisions enregistrées",
   "extraction_evidence": "Sources justificatives",
   "extraction_answer_format": "Schéma de réponse",
   "extraction_runtime_help": "Un administrateur doit compiler le runtime Nuwa géré, définir MULTICA_NUWA_DIR et un répertoire persistant absolu MULTICA_ONTOLOGY_STATE_DIR (ou MULTICA_WORKSPACES_ROOT), puis redémarrer le serveur.",
-  "extraction_embedding_help": "Ce runtime ne dispose pas d’adaptateur d’embedding approuvé. Un administrateur doit en intégrer et vérifier un avant B5 ; les étapes de construction suivantes restent indisponibles.",
+  "extraction_embedding_help": "Avant B5, un administrateur doit configurer une passerelle d’embedding à tâches persistantes et fixer la révision du modèle. Les étapes suivantes de construction du candidat restent indisponibles.",
   "extraction_states": {
     "queued": "En attente",
     "running": "En cours",
@@ -83,5 +83,7 @@
     "pending": "À exécuter",
     "completed": "Terminé",
     "skipped": "Ignoré"
-  }
+  },
+  "extraction_embedding_job": "Tâche d’embedding",
+  "extraction_embedding_recovery": "Demandez à un administrateur de rétablir la passerelle d’embedding, le modèle et la révision d’origine, puis reprenez cette extraction pour consulter sa tâche enregistrée."
 }

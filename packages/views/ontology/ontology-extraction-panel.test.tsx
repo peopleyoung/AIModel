@@ -21,7 +21,7 @@ const extraction: OntologyExtraction = {
   sources: [{ materialId: material.id, revision: 1, sha256: "c".repeat(64) }], state: "waiting_for_answer",
   createdAt: material.createdAt, engineVersion: "0.9.8.4", metamodel: "nuwa-six-model-v1", errorCode: "",
   stages: [], cards: [{ id: "card-1", revision: 1, inputDigest: "b".repeat(64), prompt: "Clarify the repair term.", expect: { type: "object" } }],
-  artifacts: [], gaps: [], decisions: [],
+  artifacts: [], gaps: [], decisions: [], embedding: null,
 };
 
 function mount() {
@@ -45,6 +45,20 @@ it("uses the original submission token after a lost response", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Start extraction" }));
   await waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(2));
   expect(mocks.start.mock.calls[1]).toEqual(mocks.start.mock.calls[0]);
+});
+
+it("shows the durable embedding identity and requires gateway confirmation before cancellation", async () => {
+  mocks.list.mockResolvedValue([{ ...extraction, state: "cancel_requested", cards: [], embedding: {
+    id: "embedding-job-1", model: "semantic-r1", revision: "2026-12-01", inputDigest: "d".repeat(64), state: "running",
+  } }]);
+  mount();
+  expect(await screen.findByText(/semantic-r1/)).toBeVisible();
+  expect(screen.getByText(/embedding-job-1/)).toBeVisible();
+  expect(screen.getByText(/2026-12-01/)).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Cancellation requested");
+  expect(screen.queryByRole("button", { name: "Cancel extraction" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Build candidate" })).not.toBeInTheDocument();
+  expect(screen.getByText(/configured embedding gateway/)).toBeVisible();
 });
 
 it("treats a malformed submission response as failure", async () => {

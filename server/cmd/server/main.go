@@ -739,6 +739,18 @@ func main() {
 		if engineErr != nil {
 			slog.Warn("disable ontology extraction: managed Nuwa runtime is unavailable", "error", engineErr)
 		} else {
+			embeddingConfig := nuwa.EmbeddingGatewayConfig{
+				URL: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_URL"), Model: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_MODEL"),
+				Revision: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_REVISION"), APIKey: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_API_KEY"),
+			}
+			if embeddingConfig != (nuwa.EmbeddingGatewayConfig{}) {
+				gateway, embeddingErr := nuwa.NewEmbeddingGateway(embeddingConfig)
+				if embeddingErr != nil {
+					slog.Error("invalid ontology embedding gateway configuration", "error", embeddingErr)
+					os.Exit(1)
+				}
+				engine.EmbeddingGateway = gateway
+			}
 			ontologyExtractions.Engine = engine
 		}
 	} else {

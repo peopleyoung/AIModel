@@ -15,7 +15,7 @@ import (
 )
 
 const ExtractionToolName = "multica_ontology_extraction"
-const ExtractionDescription = "Create or query durable ontology extractions from registered material snapshots; claim semantic cards, answer with the exact card revision and input_digest, reason and source evidence; build, cancel or resume the same extraction ID. Source text enters the configured host model when you claim cards. Only engine-reported stages are complete. No publication or execution authority. Workspace and task identity come from the host."
+const ExtractionDescription = "Create or query durable ontology extractions from registered material snapshots; claim semantic cards, answer with the exact card revision and input_digest, reason and source evidence; build, cancel or resume the same extraction ID. Source text enters the configured host model when you claim cards; terms may enter the operator-configured durable embedding gateway. Only engine-reported stages are complete. No publication or execution authority. Workspace and task identity come from the host."
 
 var ExtractionParameters = json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["submit","get","claim","answer","build","cancel","resume"]},"extraction_id":{"type":"string","format":"uuid"},"client_token":{"type":"string","format":"uuid"},"sources":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"material_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1}},"required":["material_id","revision"],"additionalProperties":false}},"card_id":{"type":"string"},"revision":{"type":"integer","minimum":1},"input_digest":{"type":"string"},"answer":{"type":"object","additionalProperties":true},"reason":{"type":"string"},"evidence":{"type":"array","items":{"type":"string"}}},"required":["action"],"additionalProperties":false}`)
 
@@ -31,15 +31,17 @@ type ExtractionCard struct {
 	Expect      json.RawMessage `json:"expect"`
 }
 type ExtractionReport struct {
-	State          string               `json:"-"`
-	EngineVersion  string               `json:"engine_version"`
-	Metamodel      string               `json:"metamodel"`
-	ErrorCode      string               `json:"error_code"`
-	AnsweredCardID string               `json:"answered_card_id,omitempty"`
-	Stages         []ExtractionStage    `json:"stages"`
-	Cards          []ExtractionCard     `json:"cards"`
-	Artifacts      []ExtractionArtifact `json:"artifacts"`
-	Gaps           []string             `json:"gaps"`
+	State            string               `json:"-"`
+	EngineVersion    string               `json:"engine_version"`
+	Metamodel        string               `json:"metamodel"`
+	ErrorCode        string               `json:"error_code"`
+	AnsweredCardID   string               `json:"answered_card_id,omitempty"`
+	Stages           []ExtractionStage    `json:"stages"`
+	Cards            []ExtractionCard     `json:"cards"`
+	Artifacts        []ExtractionArtifact `json:"artifacts"`
+	Gaps             []string             `json:"gaps"`
+	Embedding        *EmbeddingJob        `json:"embedding,omitempty"`
+	embeddingRequest *EmbeddingRequest
 }
 type ExtractionArtifact struct {
 	Name    string `json:"name"`
@@ -57,14 +59,16 @@ type ExtractionSource struct {
 	SourceVersion  string `json:"source_version"`
 }
 type ExtractionRequest struct {
-	Action      string             `json:"action"`
-	ID          string             `json:"id"`
-	WorkspaceID string             `json:"workspace_id"`
-	BuildID     string             `json:"build_id"`
-	OperationID string             `json:"operation_id"`
-	InputDigest string             `json:"input_digest"`
-	Sources     []ExtractionSource `json:"sources,omitempty"`
-	Answer      json.RawMessage    `json:"answer,omitempty"`
+	Action          string             `json:"action"`
+	ID              string             `json:"id"`
+	WorkspaceID     string             `json:"workspace_id"`
+	BuildID         string             `json:"build_id"`
+	OperationID     string             `json:"operation_id"`
+	InputDigest     string             `json:"input_digest"`
+	Sources         []ExtractionSource `json:"sources,omitempty"`
+	Answer          json.RawMessage    `json:"answer,omitempty"`
+	EmbeddingConfig *EmbeddingIdentity `json:"embedding_config,omitempty"`
+	EmbeddingResult *EmbeddingReceipt  `json:"embedding_result,omitempty"`
 }
 type ExtractionEngine interface {
 	Call(context.Context, ExtractionRequest) (ExtractionReport, error)
@@ -72,7 +76,10 @@ type ExtractionEngine interface {
 
 // ExtractionProcess uses only the operator's pinned distribution and private
 // state root. It receives no model credentials, task environment or commands.
-type ExtractionProcess struct{ Distribution, Root string }
+type ExtractionProcess struct {
+	Distribution, Root string
+	EmbeddingGateway   *EmbeddingGateway
+}
 
 func NewExtractionProcess(distribution, root string) (*ExtractionProcess, error) {
 	if !filepath.IsAbs(root) || ValidateDistribution(distribution) != nil {
@@ -82,6 +89,40 @@ func NewExtractionProcess(distribution, root string) (*ExtractionProcess, error)
 }
 
 func (p *ExtractionProcess) Call(ctx context.Context, in ExtractionRequest) (ExtractionReport, error) {
+	// Only server configuration and validated gateway receipts cross this seam.
+	in.EmbeddingConfig, in.EmbeddingResult = nil, nil
+	if p.EmbeddingGateway != nil {
+		identity := p.EmbeddingGateway.Identity()
+		in.EmbeddingConfig = &identity
+	}
+	out, err := p.callWorker(ctx, in)
+	if err != nil || out.embeddingRequest == nil || out.ErrorCode != "" {
+		return out, err
+	}
+	block := func(code, state string) (ExtractionReport, error) {
+		out.State, out.ErrorCode = state, code
+		out.Gaps = []string{code, "candidate_build_not_run"}
+		return out, nil
+	}
+	if p.EmbeddingGateway == nil {
+		return block("embedding_not_configured", "blocked")
+	}
+	job, identity := out.embeddingRequest, p.EmbeddingGateway.Identity()
+	if job.Model != identity.Model || job.Revision != identity.Revision || job.GatewayID != identity.GatewayID {
+		return block("embedding_configuration_changed", "blocked")
+	}
+	receipt, err := p.EmbeddingGateway.Reconcile(ctx, *job)
+	if err != nil {
+		if errors.Is(err, errEmbeddingResultInvalid) {
+			return block("embedding_result_invalid", "blocked")
+		}
+		return block("embedding_gateway_state_unknown", "unknown")
+	}
+	in.EmbeddingResult = &receipt
+	return p.callWorker(ctx, in)
+}
+
+func (p *ExtractionProcess) callWorker(ctx context.Context, in ExtractionRequest) (ExtractionReport, error) {
 	var out ExtractionReport
 	for _, id := range []string{in.ID, in.WorkspaceID, in.BuildID, in.OperationID} {
 		if _, err := uuid.Parse(id); err != nil {
@@ -124,12 +165,13 @@ func (p *ExtractionProcess) Call(ctx context.Context, in ExtractionRequest) (Ext
 	}
 	var response struct {
 		ExtractionReport
-		State          string `json:"state"`
-		AnsweredCardID string `json:"answered_card_id"`
-		ID             string `json:"id"`
-		BuildID        string `json:"build_id"`
-		OperationID    string `json:"operation_id"`
-		InputDigest    string `json:"input_digest"`
+		State            string            `json:"state"`
+		AnsweredCardID   string            `json:"answered_card_id"`
+		ID               string            `json:"id"`
+		BuildID          string            `json:"build_id"`
+		OperationID      string            `json:"operation_id"`
+		InputDigest      string            `json:"input_digest"`
+		EmbeddingRequest *EmbeddingRequest `json:"embedding_request"`
 	}
 	if json.Unmarshal(output.buffer.Bytes(), &response) != nil || response.ID != in.ID || response.BuildID != in.BuildID || response.OperationID != in.OperationID || response.InputDigest != in.InputDigest {
 		return out, errors.New("invalid extraction response")
@@ -137,6 +179,15 @@ func (p *ExtractionProcess) Call(ctx context.Context, in ExtractionRequest) (Ext
 	out = response.ExtractionReport
 	out.State = response.State
 	out.AnsweredCardID = response.AnsweredCardID
+	out.embeddingRequest = response.EmbeddingRequest
+	if out.Embedding != nil && !out.Embedding.Valid() {
+		return ExtractionReport{}, errors.New("invalid embedding job response")
+	}
+	if out.embeddingRequest != nil {
+		if validateEmbeddingRequest(*out.embeddingRequest) != nil || out.Embedding == nil || out.embeddingRequest.EmbeddingJob != *out.Embedding {
+			return ExtractionReport{}, errors.New("invalid embedding request response")
+		}
+	}
 	return out, nil
 }
 

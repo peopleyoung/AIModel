@@ -1,14 +1,11 @@
 """Durable extraction process protocol tests; no external model is contacted."""
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 import uuid
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist" / "local"
@@ -52,6 +49,21 @@ def invoke(workspace, request):
     return json.loads(completed.stdout)
 
 
+def prepare_vectors(workspace, config):
+    report = invoke(workspace, {"action": "submit", "embedding_config": config})
+    for field in ("actions", "fixes"):
+        card = report["cards"][0]
+        rows = [] if field == "fixes" else [
+            {"word": word, "act": "keep", "reason": "S3: Repair procedure term."}
+            for word in card["expect"]["properties"][field]["items"]["properties"]["word"]["enum"]]
+        report = invoke(workspace, {"action": "answer", "embedding_config": config, "answer": {
+            "card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+            "answer": {field: rows}, "reason": "Confirmed against the fixed procedure.",
+            "evidence": [SOURCE_REF], "actor_id": WORKSPACE_ID, "created_at": "2026-12-02T00:00:00Z",
+        }})
+    return report
+
+
 @unittest.skipUnless((DIST / "manifest.json").is_file(), "build the managed Nuwa component explicitly first")
 class ExtractionProtocolTests(unittest.TestCase):
     def test_cancel_is_terminal_even_when_the_original_submit_is_retried(self):
@@ -66,36 +78,24 @@ class ExtractionProtocolTests(unittest.TestCase):
 
     def test_query_replays_a_persisted_answer_after_an_uncertain_call(self):
         with tempfile.TemporaryDirectory() as workspace:
-            with mock.patch.object(sys, "argv", ["extraction_worker.py", workspace]):
-                spec = importlib.util.spec_from_file_location(
-                    "extraction_worker_test", ROOT / "src" / "extraction_worker.py")
-                worker = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(worker)
-
-            request = {
-                "action": "query", "id": EXTRACTION_ID,
-                "workspace_id": WORKSPACE_ID, "build_id": BUILD_ID,
-                "operation_id": str(uuid.uuid4()), "input_digest": INPUT_DIGEST,
-                "sources": SOURCES, "answer": {"card_id": "task-1", "revision": 1},
+            report = invoke(workspace, {"action": "submit"})
+            card = report["cards"][0]
+            words = card["expect"]["properties"]["actions"]["items"]["properties"]["word"]["enum"]
+            answer = {
+                "card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+                "answer": {"actions": [{"word": word, "act": "keep", "reason": "S3: Procedure term."}
+                                       for word in words]},
+                "reason": "Confirmed against the fixed procedure.", "evidence": [SOURCE_REF],
+                "actor_id": WORKSPACE_ID, "created_at": "2026-12-02T00:00:00Z",
             }
-            state = {"status": "waiting_for_answer"}
-            ledger = object()
-
-            def report(_request, _state, _action, rejected=False, answered_card_id=""):
-                return {"state": "waiting_for_answer", "answered_card_id": answered_card_id}
-
-            with mock.patch.object(worker, "_read_request", return_value=request), \
-                    mock.patch.object(worker, "_load_state", return_value=state), \
-                    mock.patch.object(worker, "_bind_state", return_value=state), \
-                    mock.patch.object(worker, "_engine_modules", return_value=(None, object(), None, ledger, None, None, None, None)), \
-                    mock.patch.object(worker, "_engine_prepared", return_value=True), \
-                    mock.patch.object(worker, "_apply_answer") as apply_answer, \
-                    mock.patch.object(worker, "_report", side_effect=report):
-                result = worker.main()
-
-            self.assertEqual(result["state"], "waiting_for_answer")
-            self.assertEqual(result["answered_card_id"], "task-1")
-            apply_answer.assert_called_once_with(request, state, ledger, request["answer"])
+            # Discard the accepted response, as if the host timed out before reading it.
+            invoke(workspace, {"action": "answer", "answer": answer})
+            recovered = invoke(workspace, {"action": "query", "answer": answer})
+            self.assertEqual(recovered["answered_card_id"], card["id"])
+            self.assertEqual(recovered["state"], "waiting_for_answer")
+            self.assertEqual(len(recovered["cards"]), 1)
+            self.assertNotEqual(recovered["cards"][0]["id"], card["id"])
+            self.assertIn("fixes", recovered["cards"][0]["expect"]["properties"])
 
     def test_reports_only_real_stages_and_persists_engine_cards(self):
         with tempfile.TemporaryDirectory() as workspace:
@@ -162,6 +162,75 @@ class ExtractionProtocolTests(unittest.TestCase):
             built = invoke(workspace, {"action": "build"})
             self.assertEqual(built["error_code"], "embedding_not_configured")
             self.assertEqual(built["artifacts"], [])
+
+    def test_bound_embedding_receipt_runs_real_b5_b6_and_recovers_without_resubmission(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            config = {"model": "test-semantic", "revision": "2026-12-01", "gateway_id": "b" * 64}
+            report = prepare_vectors(workspace, config)
+            self.assertEqual(report["state"], "queued")
+            job = report["embedding_request"]
+            self.assertGreater(len(job["terms"]), 0)
+            self.assertEqual({key: job[key] for key in config}, config)
+            recovered = invoke(workspace, {"action": "query", "embedding_config": config})
+            self.assertEqual(recovered["embedding_request"], job)
+            receipt = {key: value for key, value in job.items() if key not in {"terms", "cancel"}}
+            receipt.update(state="succeeded", data=[
+                {"index": index, "embedding": [1.0, 0.8 + index * 0.001, 0.2]}
+                for index in range(len(job["terms"]))])
+            complete = invoke(workspace, {"action": "query", "embedding_config": config, "embedding_result": receipt})
+            self.assertEqual(complete["state"], "blocked")
+            self.assertEqual(complete["error_code"], "candidate_build_not_run")
+            self.assertEqual([s["state"] for s in complete["stages"][:6]], ["completed"] * 6)
+            self.assertEqual([s["state"] for s in complete["stages"][6:]], ["pending"] * 11)
+            self.assertNotIn("embedding_request", complete)
+            self.assertEqual(complete["artifacts"], [])
+            resumed = invoke(workspace, {"action": "query"})
+            self.assertEqual(resumed["stages"], complete["stages"])
+            self.assertEqual(resumed["embedding"], complete["embedding"])
+            self.assertNotIn("embedding_request", resumed)
+
+    def test_embedding_rejects_changed_identity_and_invalid_vectors_without_losing_the_job(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            config = {"model": "test-semantic", "revision": "r1", "gateway_id": "b" * 64}
+            report = prepare_vectors(workspace, config)
+            job = report["embedding_request"]
+            changed = invoke(workspace, {"action": "query", "embedding_config": {**config, "revision": "r2"}})
+            self.assertEqual(changed["error_code"], "embedding_configuration_changed")
+            self.assertEqual(changed["embedding"]["id"], job["id"])
+            receipt = {key: value for key, value in job.items() if key not in {"terms", "cancel"}}
+            receipt.update(state="succeeded", data=[
+                {"index": i, "embedding": [1.0, 0.8]} for i in range(len(job["terms"]))])
+            for broken in ({**receipt, "revision": "r2"}, {**receipt, "data": []},
+                           {**receipt, "data": [{"index": i, "embedding": [0.0, 0.0]}
+                                                for i in range(len(job["terms"]))]},
+                           {**receipt, "data": [{"index": i, "embedding": [float("nan"), 0.8]}
+                                                for i in range(len(job["terms"]))]}):
+                rejected = invoke(workspace, {"action": "query", "embedding_config": config, "embedding_result": broken})
+                self.assertEqual(rejected["error_code"], "embedding_result_invalid")
+                self.assertEqual(rejected["embedding"]["id"], job["id"])
+                self.assertNotEqual(rejected["stages"][4]["state"], "completed")
+            recovered = invoke(workspace, {"action": "query", "embedding_config": config})
+            self.assertEqual(recovered["embedding_request"]["id"], job["id"])
+            self.assertEqual(recovered["embedding_request"]["terms"], job["terms"])
+
+    def test_embedding_cancel_waits_for_terminal_receipt_and_cannot_be_resurrected(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            config = {"model": "test-semantic", "revision": "r1", "gateway_id": "b" * 64}
+            report = prepare_vectors(workspace, config)
+            job = report["embedding_request"]
+            for action in ("cancel", "query", "build"):
+                waiting = invoke(workspace, {"action": action, "embedding_config": config})
+                self.assertEqual(waiting["state"], "running")
+                self.assertTrue(waiting["embedding_request"]["cancel"])
+                self.assertEqual(waiting["embedding_request"]["id"], job["id"])
+            receipt = {key: value for key, value in job.items() if key not in {"terms", "cancel"}}
+            receipt["state"] = "cancelled"
+            stopped = invoke(workspace, {"action": "query", "embedding_config": config, "embedding_result": receipt})
+            self.assertEqual(stopped["state"], "cancelled")
+            self.assertNotIn("embedding_request", stopped)
+            replay = invoke(workspace, {"action": "submit", "embedding_config": config})
+            self.assertEqual(replay["state"], "cancelled")
+            self.assertNotEqual(replay["stages"][4]["state"], "completed")
 
     def test_extraction_identity_cannot_be_rebound_after_submit(self):
         with tempfile.TemporaryDirectory() as workspace:

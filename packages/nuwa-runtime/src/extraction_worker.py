@@ -1,8 +1,9 @@
-"""Durable, bounded adapter for the pinned Nuwa B1-B4 preparation stages."""
+"""Durable, bounded adapter for the pinned Nuwa B1-B6 preparation stages."""
 import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,9 @@ ENGINE_VERSION = "0.9.8.4"
 METAMODEL = "nuwa-six-model-v1"
 ADAPTER_FILE = WORK / "extraction.json"
 LOCK_FILE = WORK / "extraction.lock"
+MAX_TERMS = 512
+MAX_VECTOR_DIM = 4096
+MAX_VECTOR_SCALARS = 131072
 
 
 class ExtractionError(Exception):
@@ -57,7 +61,7 @@ def _read_request():
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ExtractionError("invalid_request")
     allowed = {"action", "id", "workspace_id", "build_id", "operation_id",
-               "input_digest", "sources", "answer"}
+               "input_digest", "sources", "answer", "embedding_config", "embedding_result"}
     if not isinstance(request, dict) or set(request) - allowed:
         raise ExtractionError("invalid_request")
     if request.get("action") not in {"submit", "query", "answer", "build", "cancel"}:
@@ -116,6 +120,11 @@ def _atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def _load_state():
@@ -308,6 +317,162 @@ def _engine_progress(store):
         return {}
 
 
+def _embedding_identity(raw):
+    if (not isinstance(raw, dict) or set(raw) != {"model", "revision", "gateway_id"}
+            or any(not isinstance(value, str) or not value.strip() or len(value) > 200
+                   or any(ord(char) < 32 for char in value) for value in raw.values())
+            or not re.fullmatch(r"[0-9a-f]{64}", raw["gateway_id"])):
+        raise ExtractionError("embedding_configuration_invalid")
+    return raw
+
+
+def _embedding_receipt(job, receipt):
+    keys = ("id", "model", "revision", "gateway_id", "input_digest")
+    if (not isinstance(receipt, dict) or any(receipt.get(key) != job[key] for key in keys)
+            or receipt.get("state") not in {"queued", "running", "succeeded", "failed", "cancelled"}
+            or set(receipt) - {*keys, "state", "data"}):
+        raise ExtractionError("embedding_result_invalid")
+    if receipt["state"] != "succeeded":
+        if receipt.get("data"):
+            raise ExtractionError("embedding_result_invalid")
+        return None
+    rows = receipt.get("data")
+    if not isinstance(rows, list) or len(rows) != len(job["terms"]):
+        raise ExtractionError("embedding_result_invalid")
+    vectors = [None] * len(rows)
+    dimension = None
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {"index", "embedding"}
+                or type(row["index"]) is not int or not 0 <= row["index"] < len(rows)
+                or vectors[row["index"]] is not None):
+            raise ExtractionError("embedding_result_invalid")
+        vector = row["embedding"]
+        if (not isinstance(vector, list) or not 1 <= len(vector) <= MAX_VECTOR_DIM
+                or len(vector) * len(rows) > MAX_VECTOR_SCALARS
+                or (dimension is not None and dimension != len(vector))
+                or any(type(x) not in (int, float) or not math.isfinite(x)
+                       or abs(x) > 1e10 for x in vector)
+                or sum(x * x for x in vector) <= 1e-24):
+            raise ExtractionError("embedding_result_invalid")
+        dimension = len(vector)
+        vectors[row["index"]] = vector
+    return vectors
+
+
+def _run_vectors(request, state, store):
+    from extract import config, embedding
+    from extract.builders import build_id
+    from extract.stages import b4_filter, b5_encode, b6_cluster
+
+    steps = (store.read_state(str(WORK)).get("run") or {}).get("steps") or {}
+    if (steps.get("b6") or {}).get("status") == "done":
+        build_id.resign(str(WORK))
+        state.update(status="blocked", failed_stage="", error_code="candidate_build_not_run")
+        _save_state(state)
+        return
+    records = store.read_jsonl(str(WORK), "valid_words.jsonl")
+    words = [row["word"] for row in b4_filter.kept_words(records, pools={"noun"})]
+    if len(words) > MAX_TERMS or any(len(word.encode("utf-8")) > 1024 for word in words):
+        raise ExtractionError("embedding_term_limit_exceeded")
+    job = state.get("embedding")
+    supplied_config = request.get("embedding_config")
+    if supplied_config is not None:
+        supplied_config = _embedding_identity(supplied_config)
+    if job is None and words:
+        if supplied_config is None:
+            state.update(status="blocked", failed_stage="B5", error_code="embedding_not_configured")
+            _save_state(state)
+            return
+        encoded = json.dumps(words, ensure_ascii=False, separators=(",", ":"))
+        encoded = encoded.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+        digest = hashlib.sha256(encoded.encode()).hexdigest()
+        identity = [request[key] for key in ("workspace_id", "id", "build_id", "input_digest")]
+        identity += [digest, supplied_config]
+        job = {**supplied_config, "input_digest": digest, "terms": words, "state": "queued",
+               "id": str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(identity, sort_keys=True, ensure_ascii=False)))}
+        state["embedding"] = job
+        # Persist the external identity before the host may submit anything.
+        _save_state(state)
+    if job:
+        if words != job["terms"]:
+            raise ExtractionError("embedding_input_changed")
+        if supplied_config is not None and any(job[key] != supplied_config[key] for key in supplied_config):
+            raise ExtractionError("embedding_configuration_changed")
+        receipt = request.get("embedding_result", state.get("embedding_receipt"))
+        if receipt is not None:
+            _embedding_receipt(job, receipt)
+            job["state"] = receipt["state"]
+            state["embedding_receipt"] = receipt
+            _save_state(state)
+        if job["state"] != "succeeded":
+            error = "embedding_" + job["state"] if job["state"] in {"failed", "cancelled"} else ""
+            state.update(status="blocked" if error else job["state"], failed_stage="B5" if error else "", error_code=error)
+            _save_state(state)
+            return
+        vectors = _embedding_receipt(job, state["embedding_receipt"])
+    else:
+        vectors = []
+    cfg = config.load_config(str(WORK))
+    if job:
+        cfg["embedding"].update(provider="embedding_api", model=job["model"], revision=job["revision"])
+        # The native semantic fingerprint must cover the actual model revision.
+        _atomic_json(WORK / "config.yaml", {"embedding": cfg["embedding"]})
+    current_stage = "B5"
+    try:
+        if (steps.get("b5") or {}).get("status") != "done":
+            original = embedding.embed_words
+
+            def supplied_vectors(actual_words, _cfg):
+                if actual_words != words:
+                    raise ExtractionError("embedding_input_changed")
+                return vectors, "embedding_api:" + job["model"] + "@" + job["revision"]
+
+            # Replace only the external transport; matrix/diagnostics remain native.
+            embedding.embed_words = supplied_vectors
+            try:
+                _words, _matrix, mark = b5_encode.encode(str(WORK), cfg)
+            finally:
+                embedding.embed_words = original
+            _stamp(store, "routed", "b5", {"words": len(words), "provider": mark})
+        diagnostic = b5_encode.load_diag(str(WORK))
+        if diagnostic is None or diagnostic.get("degenerate"):
+            raise ExtractionError("embedding_matrix_degenerate")
+        current_stage = "B6"
+        segments = store.read_segments(str(WORK))
+        clusters = b6_cluster.cluster(str(WORK), segments, cfg)
+        from extract.orchestrator import _decide_regime, _resolve_regime
+        counts = {}
+        for segment in segments:
+            channel = segment["route"]["channel"]
+            counts[channel] = counts.get(channel, 0) + 1
+        automatic, evidence = _decide_regime(segments, counts)
+        regime, source = _resolve_regime("", automatic)
+        native_state = store.read_state(str(WORK))
+        native_state["run"].update(material_regime=regime, material_regime_source=source,
+                                   material_regime_evidence=evidence)
+        store.write_state(str(WORK), native_state)
+        _stamp(store, "clustered", "b6", {"clusters": len(clusters), "material_regime": regime})
+        build_id.resign(str(WORK))
+    except Exception as error:
+        state.update(status="blocked", failed_stage=current_stage,
+                     error_code=error.code if isinstance(error, ExtractionError) else "engine_stage_failed")
+        _save_state(state)
+        return
+    state.update(status="blocked", failed_stage="", error_code="candidate_build_not_run")
+    _save_state(state)
+
+
+def _cancel_vectors(request, state):
+    job = state.get("embedding")
+    if job and request.get("embedding_result") is not None:
+        _embedding_receipt(job, request["embedding_result"])
+        job["state"] = request["embedding_result"]["state"]
+        state["embedding_receipt"] = request["embedding_result"]
+    stopped = not job or job["state"] in {"succeeded", "failed", "cancelled"}
+    state.update(status="cancelled" if stopped else "running", cancel_requested=True, error_code="")
+    _save_state(state)
+
+
 def _source_evidence(request, store):
     try:
         materials = store.read_ledger(str(WORK))
@@ -453,6 +618,8 @@ def _stages(request, state, engine_state):
         if not complete and number == 4 and state.get("status") == "waiting_for_answer":
             stage_state = "blocked"
         failed = state.get("failed_stage") == code
+        if not complete and number == 5 and (state.get("embedding") or {}).get("state") == "running":
+            stage_state = "running"
         if failed:
             stage_state = "blocked"
         if number == 5 and state.get("error_code") == "embedding_not_configured":
@@ -480,7 +647,7 @@ def _report(request, state, action, rejected=False, answered_card_id=""):
     engine_state = _engine_progress(store)
     cards = _cards(request, state, ledger, store)
     prepared = _engine_prepared(store)
-    if action == "cancel" or state.get("status") == "cancelled":
+    if state.get("status") == "cancelled":
         status = "cancelled"
         error_code = ""
         cards = []
@@ -491,8 +658,8 @@ def _report(request, state, action, rejected=False, answered_card_id=""):
         status = "waiting_for_answer"
         error_code = state.get("error_code") or ""
     elif prepared:
-        status = "blocked"
-        error_code = state.get("error_code") or "embedding_not_configured"
+        status = state.get("status") or "blocked"
+        error_code = state.get("error_code") or ""
     else:
         status = "unknown"
         error_code = "external_state_unknown"
@@ -511,8 +678,13 @@ def _report(request, state, action, rejected=False, answered_card_id=""):
         "stages": _stages(request, state, engine_state),
         "cards": cards,
         "artifacts": [],
-        "gaps": ["embedding_not_configured", "candidate_build_not_run"],
+        "gaps": list(dict.fromkeys([code for code in (error_code, "candidate_build_not_run") if code])),
     }
+    job = state.get("embedding")
+    if job:
+        report["embedding"] = {key: value for key, value in job.items() if key != "terms"}
+        if job["state"] not in {"succeeded", "failed", "cancelled"} and status != "cancelled":
+            report["embedding_request"] = {**job, "cancel": bool(state.get("cancel_requested"))}
     if answered_card_id:
         report["answered_card_id"] = answered_card_id
     return report
@@ -526,10 +698,8 @@ def _execute(request):
     if state.get("status") == "cancelled":
         return _report(request, state, "cancel")
     _write_sources(request, state)
-    if request["action"] == "cancel":
-        state["status"] = "cancelled"
-        state["error_code"] = ""
-        _save_state(state)
+    if request["action"] == "cancel" or state.get("cancel_requested"):
+        _cancel_vectors(request, state)
         return _report(request, state, "cancel")
 
     rejected = False
@@ -552,9 +722,12 @@ def _execute(request):
         if not _engine_prepared(store) and not rejected:
             _run_preparation(request, state)
 
-    if request["action"] == "build" and _engine_prepared(store):
-        state["error_code"] = "embedding_not_configured"
-        _save_state(state)
+    if _engine_prepared(store) and not rejected:
+        try:
+            _run_vectors(request, state, store)
+        except ExtractionError as error:
+            state.update(status="blocked", failed_stage="B5", error_code=error.code)
+            _save_state(state)
     return _report(request, state, request["action"], rejected=rejected,
                    answered_card_id=answered_card_id)
 
