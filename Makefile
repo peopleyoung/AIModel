@@ -341,6 +341,14 @@ harness-runtime: ## Build the pinned DeepSeek Harness distribution for this host
 	node packages/harness-runtime/scripts/package.mjs
 	@node packages/harness-runtime/scripts/install-local.mjs server/bin/harness-runtime
 
+.PHONY: nuwa-runtime test-nuwa-runtime
+nuwa-runtime: ## Explicitly build the host-local synthetic Nuwa probe (requires uv)
+	python3 packages/nuwa-runtime/scripts/build.py
+
+test-nuwa-runtime: ## Verify the explicitly built Nuwa component without real models
+	test -f packages/nuwa-runtime/dist/local/manifest.json
+	python3 -m unittest discover -s packages/nuwa-runtime/test -v
+
 build: harness-runtime ## Build the server, CLI, and migrate binaries into server/bin
 	cd server && go build -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o bin/server$(EXE) ./cmd/server
 	cd server && go build -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildCommit=$(BUILD_COMMIT) -X main.date=$(DATE)" -o bin/multica$(EXE) ./cmd/multica

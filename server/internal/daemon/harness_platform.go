@@ -11,10 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/harness"
+	"github.com/multica-ai/multica/server/pkg/nuwa"
 	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
@@ -38,6 +40,8 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
 	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
 	tools = append(tools, harnessAssetTools()...)
+	probe := nuwa.NewSession(os.Getenv("MULTICA_NUWA_DIR"), task.WorkspaceID, task.ID)
+	tools = append(tools, descriptor(nuwa.ToolName, nuwa.Description, nuwa.Parameters))
 	if permissions.WriteFiles {
 		tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
 	}
@@ -79,8 +83,17 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			defer done()
 			var content []map[string]any
 			var err error
+			probeFailed := false
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
 			switch {
+			case task.Preannotation == nil && call.Name == nuwa.ToolName:
+				raw := probe.Call(c, call.Arguments)
+				var report map[string]any
+				_ = json.Unmarshal(raw, &report)
+				report["host_harness_version"] = harness.Version
+				probeFailed = report["status"] == "failed" || report["status"] == "blocked"
+				raw, _ = json.Marshal(report)
+				text(raw)
 			case task.Preannotation != nil && call.Name == pa.SubmitToolName:
 				var result pa.Result
 				if err = pa.DecodeResult(call.Arguments, &result); err == nil {
@@ -130,13 +143,13 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			if err != nil {
 				content = []map[string]any{{"type": "text", "text": harnessPlatformErrorMessage(err)}}
 			}
-			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil, "content": content})
+			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil || probeFailed, "content": content})
 		default:
 			writePluginHookMCPError(w, request.ID, -32601, "unsupported method")
 		}
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
-	set := &pluginHookMCPSet{server: server, listener: listener}
+	set := &pluginHookMCPSet{server: server, listener: listener, cleanup: probe.Close}
 	serverDone := make(chan struct{})
 	go func() { defer close(serverDone); _ = server.Serve(listener) }()
 	go func() {

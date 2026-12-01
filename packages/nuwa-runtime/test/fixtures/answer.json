@@ -1,0 +1,14 @@
+{
+  "objects": [{"name": "维修工单", "en_name": "RepairOrder", "category": "读写对象"}],
+  "attributes": [
+    {"name": "编号", "en_name": "id", "object": "维修工单", "type": "string", "column": "id"},
+    {"name": "负责人", "en_name": "owner", "object": "维修工单", "type": "string", "column": "owner"}
+  ],
+  "behaviors": [{"name": "分配负责人", "en_name": "assign_owner", "object": "维修工单", "type": "命令", "params": [{"name": "owner", "type": "string", "required": true}], "returns": ["owner"], "post": [{"field": "负责人", "value": "指定负责人"}], "note": "前置=负责人不能为空；失败=保持原值"}],
+  "rules": [{"name": "负责人必填", "en_name": "OwnerRequired", "object": "维修工单", "attribution": "M3", "type": "校验", "expr": "owner is not empty", "message": "负责人不能为空", "used_by": ["分配负责人"]}],
+  "events": [{"name": "负责人已分配", "en_name": "OwnerAssigned", "producer": "分配负责人", "after": "分配成功"}],
+  "scenes": [{"name": "安排维修", "en_name": "AssignRepair", "entry": "分配负责人", "goal": "维修工单具有负责人", "steps": [{"type": "check", "ref": "负责人必填"}, {"type": "action", "ref": "分配负责人"}, {"type": "fact", "ref": "负责人已分配"}]}],
+  "flows": [{"name": "维修分派流程", "en_name": "RepairAssignment", "flow_type": "协同流", "objects": ["维修工单"], "activities": [{"name": "开始", "type": "开始", "next": "安排维修"}, {"name": "安排维修", "type": "场景调用", "use_case": "安排维修", "next": "结束"}, {"name": "结束", "type": "结束"}]}],
+  "io": [{"name": "repair_order", "en_name": "repair_order", "cn_name": "维修工单", "kind": "table", "columns": [{"name": "id", "type": "TEXT"}, {"name": "owner", "type": "TEXT"}]}],
+  "cases": [{"name": "成功分派", "en_name": "AssignRepairSuccess", "given": "存在维修工单及非空负责人", "when": "执行分配负责人", "then": "负责人已分配"}]
+}
