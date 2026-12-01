@@ -1,6 +1,7 @@
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { OntologyExtractionListSchema, OntologyExtractionSchema, type OntologyExtraction, type OntologyExtractionSourceInput, type OntologyExtractionAnswer } from "./ontology-extraction-schemas";
 import { OntologySourceMaterialPageSchema, OntologySourceMaterialResponseSchema, OntologySourceMaterialRevisionSchema, OntologySourceMaterialWithRevisionSchema, type OntologySourceMaterialInput, type OntologySourceMaterial, type OntologySourceMaterialRevision } from "./ontology-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
@@ -3133,6 +3134,23 @@ export class ApiClient {
       }),
     });
     return parseWithFallback(raw, OntologySourceMaterialWithRevisionSchema, null, { endpoint: "PUT ontology source material revision" });
+  }
+  async listOntologyExtractions(wsId: string): Promise<OntologyExtraction[]> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions`);
+    return parseWithFallback(raw, OntologyExtractionListSchema, [], { endpoint: "GET ontology extractions" });
+  }
+  async getOntologyExtraction(wsId: string, id: string): Promise<OntologyExtraction | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}`);
+    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "GET ontology extraction" });
+  }
+  async createOntologyExtraction(wsId: string, clientToken: string, sources: OntologyExtractionSourceInput[]): Promise<OntologyExtraction | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions`, { method: "POST", body: JSON.stringify({ client_token: clientToken, sources: sources.map(s => ({ material_id: s.materialId, revision: s.revision })) }) });
+    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "POST ontology extraction" });
+  }
+  async commandOntologyExtraction(wsId: string, id: string, action: "answer" | "build" | "cancel" | "resume", answer?: OntologyExtractionAnswer): Promise<OntologyExtraction | null> {
+    const body = answer ? { card_id: answer.cardId, revision: answer.revision, input_digest: answer.inputDigest, answer: answer.answer, reason: answer.reason, evidence: answer.evidence } : {};
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) });
+    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: `${action.toUpperCase()} ontology extraction` });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({

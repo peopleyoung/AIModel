@@ -1,9 +1,10 @@
-# Managed Nuwa synthetic probe
+# Managed Nuwa runtime
 
 This opt-in, host-local component adapts the pinned Nuwa task ledger and C11
-writer to one fixed synthetic text. It is not the standalone plugin or a general
-customer-material extraction service. The normal CLI release/build does not
-install or distribute it.
+writer to one fixed synthetic text and provides the durable ontology extraction
+process. It is not the standalone plugin or a general customer-material
+extraction service. The normal CLI release/build does not install or distribute
+it.
 
 ## Build and verify
 
@@ -15,15 +16,26 @@ make test-nuwa-runtime
 ```
 
 The builder verifies `source.lock.json` and the deterministic source archive,
-creates a fresh Python 3.12.13 environment, and installs only hashed binary
-dependencies. It never copies an upstream virtual environment or runs the
+creates a fresh Python 3.12.13 environment, and installs hash-locked
+dependencies. `jieba` is built from its pinned source archive using the hashed
+setuptools backend in `build-requirements.lock`; all other runtime dependencies
+require wheels. It never copies an upstream virtual environment or runs the
 upstream installer. `requirements.in`/`requirements.lock` deliberately cover
-only the text intake/task ledger/C11 subset: PyYAML and jsonschema plus their
+only text preparation/task ledger/C11: jieba, PyYAML and jsonschema plus their
 transitive dependencies. The upstream full requirements remain in the archive;
 PDF/OCR, clustering and embedding dependencies are not installed or validated.
 `dist/local/manifest.json` records installed versions and distribution hashes.
 Rebuild on the target host; the generated virtual environment is not portable.
 The current Go launcher supports POSIX hosts; only Linux x64 has been verified.
+
+The extraction adapter runs the pinned engine's real B1 intake, B2 routing,
+B3 tokenization and B4 machine filtering and semantic review. B4 exposes the
+engine's semantic cards followed by its unified check; unanswered cards keep B4
+blocked. Structured host answers update proposal fields without adding human
+signatures. Only after both reviews settle does B4 report complete. B5 remains
+blocked by `embedding_not_configured`, and B6/C1–C11 remain pending. No durable
+candidate build is supported yet. The report includes the engine version,
+metamodel, actual stage states and remaining capability gaps.
 
 Python syntax checks require no installed runtime dependencies. Default protocol
 tests skip when this component has not been explicitly built. Root frontend
@@ -42,7 +54,8 @@ schema, send `answer` with `card_id`, a matching structured `answer` and `reason
 then `build`. `tasks` retrieves pending cards; `report` returns capability
 metadata or the completed receipt. Build/report return nine inline artifacts
 with names, SHA-256, byte counts and contents. Repeated builds return the same
-receipt within the task session. There is no durable run/resume API yet.
+receipt within the task session. This synthetic probe's session is temporary;
+the separate durable API below retains extraction identity and preparation.
 
 The existing official Harness supplies semantic answers through its normal
 model loop. The worker has no model/embedding credential, network access or
@@ -60,8 +73,35 @@ override or implementation binding is accepted. Python audit restrictions are
 defense in depth for the pinned code, not OS-level tenant isolation. The runtime
 and daemon configuration must remain under trusted owner control.
 
+## Durable extraction process
+
+`multica_ontology_extraction` creates one database-backed extraction identity
+for a workspace, task, immutable material revisions, engine, metamodel and
+build. The scheduler submits or queries that same identity; client retries use
+their original client token, and resume reconciles the saved engine workspace
+before it can queue more work. Answers persist with the card revision, input
+digest, reason and exact material evidence. A timeout leaves the operation
+unknown until a query resolves it. Cancellation reports `cancel_requested`
+until the worker confirms it stopped.
+
+The worker receives only currently authorized material snapshots and writes
+them to a private per-workspace/per-extraction directory below the absolute
+`MULTICA_ONTOLOGY_STATE_DIR`, or `MULTICA_WORKSPACES_ROOT/ontology-extractions`
+when the explicit state directory is unset. The server requires a persistent
+state root and `MULTICA_NUWA_DIR`; it disables the extraction engine when either
+is missing rather than falling back to temporary storage. The root and its
+workspace/extraction directories must be private (0700) and cannot be symlinks.
+It does not receive model credentials or arbitrary commands. The process
+timeout is 20 seconds and reports expose no stderr or exception text. Immutable
+inputs, engine state and card decisions survive server restarts. Card prompts
+include the registered material type, code nature and original source/version.
+Retrieving them sends source text to the configured host model. Embedding
+egress has no configured adapter; B5–B6 and C1–C11 are still unsupported by this
+durable adapter, and a build request cannot bypass unresolved review cards.
+
 Design ontology stays in the read-only vendor tree. Candidate business files
-are written only in the per-task directory. The adapter marks ledger rows
+from the synthetic probe are written only in its per-task directory. The probe
+marks ledger rows
 `synthetic_host` solely to exercise C11, which requires confirmed rows; this is
 never human approval. Every receipt and candidate manifest says production and
 human approval are false. Natural-language rules, events and flows have no

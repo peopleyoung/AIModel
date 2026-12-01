@@ -170,7 +170,7 @@ func validateDistribution(root string) error {
 		manifest.Source != "906576f1d803958c5242b4a36a2a10c0ad9e7cd73b839b638ec5e53b5f66e019" {
 		return invalid
 	}
-	for _, name := range []string{"worker.py", "probe.py", "schema.py", "fixture.txt", "source.lock.json", "requirements.lock"} {
+	for _, name := range []string{"worker.py", "probe.py", "extraction_worker.py", "schema.py", "fixture.txt", "source.lock.json", "requirements.lock"} {
 		if len(manifest.Files[name]) != 64 {
 			return invalid
 		}

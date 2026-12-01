@@ -13,6 +13,7 @@ import { CollectionPageHeader, CollectionPageState } from "../layout/collection-
 import { useT } from "../i18n";
 import { MaterialDialog } from "./ontology-material-form";
 import { codeNatureLabel, materialTypeLabel, knownScope } from "./ontology-material-labels";
+import { OntologyExtractionPanel } from "./ontology-extraction-panel";
 
 export function OntologyMaterialsPage() {
   const wsId = useWorkspaceId();
@@ -126,6 +127,7 @@ function WorkspaceMaterials({ wsId }: { wsId: string }) {
           )}
         </section>
       </div>
+      <OntologyExtractionPanel wsId={wsId} materials={materials.data?.items ?? []} canMaintain={canMaintain} />
     </div>
   );
 }

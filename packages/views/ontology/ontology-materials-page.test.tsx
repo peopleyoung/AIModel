@@ -5,7 +5,7 @@ import { ApiError } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyMaterialsPage } from "./ontology-materials-page";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), revision: vi.fn(), create: vi.fn(), add: vi.fn(), workspace: "ws" }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), revision: vi.fn(), create: vi.fn(), add: vi.fn(), extractions: vi.fn(), command: vi.fn(), start: vi.fn(), workspace: "ws" }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => mocks.workspace }));
 vi.mock("@multica/core/auth", () => ({
   useAuthStore: Object.assign((selector: (s: { user: { id: string } }) => unknown) => selector({ user: { id: "owner" } }), { getState: () => ({ user: { id: "owner" } }) }),
@@ -17,6 +17,9 @@ vi.mock("@multica/core/api", async importOriginal => ({
     getOntologySourceMaterialRevision: mocks.revision,
     createOntologySourceMaterial: mocks.create,
     addOntologySourceMaterialRevision: mocks.add,
+    listOntologyExtractions: mocks.extractions,
+    createOntologyExtraction: mocks.start,
+    commandOntologyExtraction: mocks.command,
     listMembers: vi.fn(async () => [{ user_id: "owner", role: "owner" }]),
   },
 }));
@@ -41,6 +44,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.workspace = "ws";
   mocks.list.mockResolvedValue({ items: [material], nextCursor: "" });
+  mocks.extractions.mockResolvedValue([]);
+  mocks.start.mockResolvedValue(null);
+  mocks.command.mockResolvedValue(null);
   mocks.revision.mockImplementation(async (_ws: string, _id: string, revision: number) => ({ ...snapshot, revision, content: revision === 1 ? "Earlier procedure." : snapshot.content }));
 });
 afterEach(cleanup);

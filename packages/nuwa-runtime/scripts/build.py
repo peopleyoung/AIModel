@@ -45,11 +45,12 @@ def build():
                 target.write_bytes(data)
         subprocess.run(["uv", "venv", "--python", "3.12.13", str(staging / ".venv")], check=True)
         python = staging / ".venv" / ("Scripts/python.exe" if __import__("os").name == "nt" else "bin/python")
-        subprocess.run(["uv", "pip", "sync", "--require-hashes", "--only-binary", ":all:", "--python", str(python), str(ROOT / "requirements.lock")], check=True)
-        for path in (ROOT / "src").iterdir():
+        subprocess.run(["uv", "pip", "sync", "--require-hashes", "--only-binary", ":all:", "--python", str(python), str(ROOT / "build-requirements.lock")], check=True)
+        subprocess.run(["uv", "pip", "sync", "--require-hashes", "--only-binary", ":all:", "--no-binary", "jieba", "--no-build-isolation", "--python", str(python), str(ROOT / "requirements.lock")], check=True)
+        for path in list((ROOT / "src").iterdir()):
             if path.is_file():
                 shutil.copyfile(path, staging / path.name)
-        for name in ("source.lock.json", "requirements.lock"):
+        for name in ("source.lock.json", "requirements.lock", "build-requirements.lock"):
             shutil.copyfile(ROOT / name, staging / name)
         installed = subprocess.check_output([str(python), "-I", "-c", "import importlib.metadata,json; print(json.dumps({d.metadata['Name']:d.version for d in importlib.metadata.distributions()}))"], text=True)
         files = {path.relative_to(staging).as_posix(): digest(path)

@@ -135,3 +135,37 @@ describe("ontology source material API contract", () => {
     expect(await client.addOntologySourceMaterialRevision(material.workspace_id, material.id, input)).toBeNull();
   });
 });
+
+describe("ontology extraction API contract", () => {
+  it("keeps recoverable runs when optional engine arrays are null", async () => {
+    response({ items: [{
+      id: material.created_by, workspace_id: material.workspace_id, build_id: material.created_by,
+      input_digest: "b".repeat(64), sources: [{ material_id: material.id, revision: 1, sha256: material.sha256 }],
+      state: "blocked", created_at: material.created_at, error_code: "managed_component_not_configured",
+      cards: [], stages: [], artifacts: null, gaps: null, decisions: [],
+    }] });
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.listOntologyExtractions(material.workspace_id)).toMatchObject([{
+      id: material.created_by, state: "blocked", artifacts: [], gaps: [],
+    }]);
+  });
+
+  it("falls back when a server returns an unknown extraction shape", async () => {
+    response({ items: [{ state: "future" }] });
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.listOntologyExtractions(material.workspace_id)).toEqual([]);
+  });
+
+  it("uses one durable identity for commands", async () => {
+    const extraction = {
+      id: "00000000-0000-4000-8000-000000000004", workspace_id: material.workspace_id, task_id: "", build_id: "00000000-0000-4000-8000-000000000004",
+      input_digest: "b".repeat(64), sources: [{ material_id: material.id, revision: 1, sha256: material.sha256 }], state: "waiting_for_answer", created_at: material.created_at,
+      engine_version: "0.9.8.4", metamodel: "nuwa-six-model-v1", stages: [], cards: [], artifacts: [], gaps: [], decisions: [],
+    };
+    const fetch = response(extraction);
+    const client = new ApiClient("https://api.example.test");
+    const got = await client.commandOntologyExtraction(material.workspace_id, extraction.id, "resume");
+    expect(got?.id).toBe(extraction.id);
+    expect(String(fetch.mock.calls[0]?.[0])).toContain(`/ontology/extractions/${extraction.id}/resume`);
+  });
+});

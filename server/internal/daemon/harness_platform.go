@@ -39,6 +39,8 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"JSON payload for this endpoint. Required and non-empty for issue updates, for example {\"status\":\"in_progress\"}. GET requests can omit it."}},"required":["method","path"],"additionalProperties":false}`)
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
 	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
+	extractionTool := descriptor(nuwa.ExtractionToolName, nuwa.ExtractionDescription, nuwa.ExtractionParameters)
+	tools = append(tools, extractionTool)
 	tools = append(tools, harnessAssetTools()...)
 	probe := nuwa.NewSession(os.Getenv("MULTICA_NUWA_DIR"), task.WorkspaceID, task.ID)
 	tools = append(tools, descriptor(nuwa.ToolName, nuwa.Description, nuwa.Parameters))
@@ -108,6 +110,10 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			case task.Preannotation == nil && call.Name == "multica_request":
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)
+				text(raw)
+			case task.Preannotation == nil && call.Name == nuwa.ExtractionToolName:
+				var raw []byte
+				raw, err = harnessOntologyExtractionRequest(c, run, baseURL, task, env, call.Arguments)
 				text(raw)
 			case task.Preannotation == nil && call.Name == "multica_read_attachment":
 				var args struct {
@@ -224,6 +230,8 @@ func harnessBusinessRequest(ctx context.Context, run *Client, base string, task 
 	for _, root := range []string{"/api/issues", "/api/comments", "/api/projects", "/api/agents", "/api/skills", "/api/squads", "/api/autopilots", "/api/members", "/api/issue-statuses"} {
 		allowed = allowed || u.Path == root || strings.HasPrefix(u.Path, root+"/")
 	}
+	ontologyRoot := "/api/workspaces/" + task.WorkspaceID + "/ontology/extractions"
+	allowed = allowed || u.Path == ontologyRoot || strings.HasPrefix(u.Path, ontologyRoot+"/")
 	if !allowed || strings.Contains(u.Path, "credential") || strings.Contains(u.Path, "webhook-connection") || strings.HasSuffix(u.Path, "/env") {
 		return nil, errors.New("business endpoint unavailable")
 	}

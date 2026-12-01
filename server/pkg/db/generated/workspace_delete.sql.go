@@ -532,6 +532,15 @@ func (q *Queries) DeleteWorkspaceLeafData(ctx context.Context, workspaceID pgtyp
 	return err
 }
 
+const deleteWorkspaceOntologyExtractions = `-- name: DeleteWorkspaceOntologyExtractions :exec
+DELETE FROM ontology_extraction WHERE workspace_id = $1
+`
+
+func (q *Queries) DeleteWorkspaceOntologyExtractions(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyExtractions, workspaceID)
+	return err
+}
+
 const deleteWorkspaceOntologyMaterials = `-- name: DeleteWorkspaceOntologyMaterials :exec
 WITH deleted_revisions AS (
     DELETE FROM ontology_source_material_revision AS revision WHERE revision.workspace_id = $1

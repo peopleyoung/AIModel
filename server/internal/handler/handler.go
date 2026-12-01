@@ -205,6 +205,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	OntologyExtractions    *service.OntologyExtractionService
 	AssetTransfers         *service.AssetTransferService
 	AssetTraining          *service.AssetTrainingService
 	Preannotation          *service.PreannotationService

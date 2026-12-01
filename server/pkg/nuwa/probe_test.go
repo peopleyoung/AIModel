@@ -43,7 +43,7 @@ func fakeDistribution(t *testing.T, script string) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{}
-	for _, name := range []string{"worker.py", "probe.py", "schema.py", "fixture.txt", "source.lock.json", "requirements.lock"} {
+	for _, name := range []string{"worker.py", "probe.py", "extraction_worker.py", "schema.py", "fixture.txt", "source.lock.json", "requirements.lock"} {
 		data := []byte("test-created fake peer\n")
 		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
 			t.Fatal(err)

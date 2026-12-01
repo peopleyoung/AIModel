@@ -1,0 +1,2 @@
+# The sole source-only dependency, jieba, builds with this pinned backend.
+setuptools==84.0.0

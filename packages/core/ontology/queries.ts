@@ -23,3 +23,13 @@ export function ontologySourceMaterialRevisionOptions(wsId: string, materialId: 
     enabled: !!wsId && !!materialId && revision > 0,
   });
 }
+
+export function ontologyExtractionsOptions(wsId: string) {
+  return queryOptions({
+    queryKey: [...ontologyKeys.all(wsId), "extractions"],
+    queryFn: () => api.listOntologyExtractions(wsId),
+    enabled: !!wsId,
+    refetchInterval: query => query.state.data?.some(item =>
+      ["queued", "running", "waiting_for_answer", "cancel_requested"].includes(item.state)) ? 3000 : false,
+  });
+}

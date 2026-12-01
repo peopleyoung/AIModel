@@ -1,0 +1,594 @@
+"""Durable, bounded adapter for the pinned Nuwa B1-B4 preparation stages."""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parent
+WORK = Path(sys.argv[1]).resolve(strict=True)
+sys.path[:0] = [str(ROOT), str(ROOT / "vendor/engine")]
+
+MAX_REQUEST = 8 << 20
+MAX_SOURCE_BYTES = 4 << 20
+ENGINE_VERSION = "0.9.8.4"
+METAMODEL = "nuwa-six-model-v1"
+ADAPTER_FILE = WORK / "extraction.json"
+LOCK_FILE = WORK / "extraction.lock"
+
+
+class ExtractionError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _audit(event, args):
+    if (event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn"))
+            or event in {"os.system", "os.posix_spawn"}):
+        raise PermissionError("managed_external_access_denied")
+    if event == "open" and not isinstance(args[0], int):
+        path = Path(args[0]).resolve()
+        writing = args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+        if writing and not path.is_relative_to(WORK):
+            raise PermissionError("managed_write_outside_workspace")
+        if not writing and path != Path("/dev/urandom") and not any(
+                path.is_relative_to(base) for base in (WORK, ROOT, Path(sys.base_prefix))):
+            raise PermissionError("managed_read_outside_inputs")
+    if event in {"os.mkdir", "os.remove", "os.rmdir", "os.chmod", "os.chown"}:
+        if not Path(args[0]).resolve().is_relative_to(WORK):
+            raise PermissionError("managed_write_outside_workspace")
+    if event in {"os.rename", "os.replace"}:
+        if any(not Path(raw).resolve().is_relative_to(WORK) for raw in args[:2]):
+            raise PermissionError("managed_write_outside_workspace")
+
+
+def _read_request():
+    raw = sys.stdin.buffer.read(MAX_REQUEST + 1)
+    if len(raw) > MAX_REQUEST:
+        raise ExtractionError("request_too_large")
+    try:
+        request = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ExtractionError("invalid_request")
+    allowed = {"action", "id", "workspace_id", "build_id", "operation_id",
+               "input_digest", "sources", "answer"}
+    if not isinstance(request, dict) or set(request) - allowed:
+        raise ExtractionError("invalid_request")
+    if request.get("action") not in {"submit", "query", "answer", "build", "cancel"}:
+        raise ExtractionError("unsupported_action")
+    for key in ("id", "workspace_id", "build_id", "operation_id"):
+        try:
+            request[key] = str(uuid.UUID(request[key]))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise ExtractionError("invalid_identity")
+    if not isinstance(request.get("input_digest"), str) or not re.fullmatch(
+            r"[0-9a-f]{64}", request["input_digest"]):
+        raise ExtractionError("invalid_input_digest")
+    request["sources"] = _validate_sources(request.get("sources"), request["input_digest"])
+    return request
+
+
+def _validate_sources(raw_sources, input_digest):
+    if not isinstance(raw_sources, list) or not 1 <= len(raw_sources) <= 16:
+        raise ExtractionError("invalid_sources")
+    sources = []
+    total = 0
+    for source in raw_sources:
+        if not isinstance(source, dict) or set(source) != {
+                "id", "name", "content", "sha256", "material_type", "code_nature",
+                "original_source", "source_version"} or any(not isinstance(value, str) for value in source.values()):
+            raise ExtractionError("invalid_source")
+        source_id, name, content, digest = (source["id"], source["name"], source["content"], source["sha256"])
+        match = re.fullmatch(r"([0-9a-fA-F-]{36})@([1-9][0-9]*)#([0-9a-f]{64})", source_id or "")
+        if not match or not isinstance(name, str) or not isinstance(content, str) or not isinstance(digest, str):
+            raise ExtractionError("invalid_source")
+        if match.group(3) != digest or "\x00" in content:
+            raise ExtractionError("invalid_source")
+        encoded = content.encode("utf-8")
+        total += len(encoded)
+        if total > MAX_SOURCE_BYTES or hashlib.sha256(encoded).hexdigest() != digest:
+            raise ExtractionError("invalid_source_digest")
+        sources.append({**source, "id": source_id.lower()})
+
+    refs = []
+    for source in sources:
+        match = re.fullmatch(r"([0-9a-f-]{36})@([1-9][0-9]*)#([0-9a-f]{64})", source["id"])
+        refs.append({"material_id": str(uuid.UUID(match.group(1))),
+                     "revision": int(match.group(2)), "sha256": match.group(3)})
+    refs.sort(key=lambda item: item["material_id"])
+    expected = hashlib.sha256(json.dumps(
+        refs, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    if expected != input_digest:
+        raise ExtractionError("input_digest_mismatch")
+    return sources
+
+
+def _atomic_json(path, value):
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w", encoding="utf-8") as stream:
+        json.dump(value, stream, ensure_ascii=False, separators=(",", ":"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def _load_state():
+    if not ADAPTER_FILE.exists():
+        return None
+    try:
+        with open(ADAPTER_FILE, encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, json.JSONDecodeError):
+        raise ExtractionError("saved_extraction_state_invalid")
+
+
+def _save_state(state):
+    _atomic_json(ADAPTER_FILE, state)
+
+
+def _new_state(request):
+    return {
+        "protocol": 1,
+        "id": request["id"],
+        "workspace_id": request["workspace_id"],
+        "build_id": request["build_id"],
+        "input_digest": request["input_digest"],
+        "source_refs": [{key: value for key, value in item.items() if key != "content"}
+                        for item in request["sources"]],
+        "card_fingerprints": {},
+        "status": "queued",
+        "error_code": "",
+    }
+
+
+def _bind_state(request, state):
+    if state is None:
+        state = _new_state(request)
+        _save_state(state)
+        return state
+    if any(state.get(key) != request[key] for key in
+           ("id", "workspace_id", "build_id", "input_digest")):
+        raise ExtractionError("extraction_identity_conflict")
+    expected = [{key: value for key, value in item.items() if key != "content"} for item in request["sources"]]
+    actual = state.get("source_refs", [])
+    if actual != expected:
+        raise ExtractionError("extraction_input_conflict")
+    return state
+
+
+def _write_sources(request, state):
+    input_dir = WORK / "input"
+    input_dir.mkdir(mode=0o700, exist_ok=True)
+    files = []
+    for index, source in enumerate(request["sources"], 1):
+        name = "source-%02d.txt" % index
+        path = input_dir / name
+        raw = source["content"].encode("utf-8")
+        if path.exists():
+            if hashlib.sha256(path.read_bytes()).hexdigest() != source["sha256"]:
+                raise ExtractionError("saved_input_changed")
+        else:
+            with open(path, "xb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+        files.append({"name": name, "sha256": source["sha256"]})
+    saved = state.get("input_files")
+    if saved is not None and saved != files:
+        raise ExtractionError("extraction_input_conflict")
+    state["input_files"] = files
+    _save_state(state)
+    return input_dir
+
+
+def _engine_modules():
+    from extract import config, store
+    from extract.builders import build_id, build_ledger
+    from extract.stages import b1_intake, b2_route, b3_words, b4_filter
+    return config, store, build_id, build_ledger, b1_intake, b2_route, b3_words, b4_filter
+
+
+def _stamp(store, stage, step, extra=None):
+    state = store.read_state(str(WORK))
+    run = state.setdefault("run", {})
+    run["stage"] = stage
+    run.setdefault("steps", {})[step] = {
+        "status": "done", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if extra:
+        run["steps"][step].update(extra)
+    store.write_state(str(WORK), state)
+
+
+def _engine_prepared(store):
+    run = (store.read_state(str(WORK)).get("run") or {})
+    steps = run.get("steps") or {}
+    return all((steps.get(step) or {}).get("status") == "done"
+               for step in ("b1", "b2", "b3", "b4", "b4semantic", "b4unified"))
+
+
+def _run_preparation(request, state):
+    config, store, build_id, _ledger, b1_intake, b2_route, b3_words, b4_filter = _engine_modules()
+    input_dir = _write_sources(request, state)
+    store.ensure_dirs(str(WORK))
+    cfg = config.load_config(str(WORK))
+    domain = "MC" + request["id"].replace("-", "")[:10]
+    current_stage = "B1"
+    try:
+        steps = (store.read_state(str(WORK)).get("run") or {}).get("steps") or {}
+        if (steps.get("b1") or {}).get("status") != "done":
+            materials, segments, _notes = b1_intake.intake(
+                str(WORK), str(input_dir), domain,
+                origin_map={item["name"]: "文档存档" for item in state["input_files"]})
+            store.write_ledger(str(WORK), materials)
+            store.rewrite_segments(str(WORK), segments)
+            _stamp(store, "intake", "b1",
+                   extra={"materials": len(materials), "segments": len(segments)})
+        else:
+            materials = store.read_ledger(str(WORK))
+            segments = store.read_segments(str(WORK))
+
+        current_stage = "B2"
+        if (steps.get("b2") or {}).get("status") != "done":
+            segments, materials, _notes = b2_route.route_all(str(WORK), materials, segments, cfg)
+            store.rewrite_segments(str(WORK), segments)
+            store.write_ledger(str(WORK), materials)
+            _stamp(store, "routed", "b2",
+                   extra={"channels": sorted({s["route"]["channel"] for s in segments})})
+
+        current_stage = "B3"
+        if (steps.get("b3") or {}).get("status") != "done":
+            _words, segments = b3_words.extract(str(WORK), segments, cfg)
+            store.rewrite_segments(str(WORK), segments)
+            _stamp(store, "routed", "b3", extra={"words": len(_words)})
+
+        current_stage = "B4"
+        if (steps.get("b4") or {}).get("status") != "done":
+            valid = b4_filter.filter_words(str(WORK), cfg)
+            _stamp(store, "routed", "b4", extra={"words": len(valid)})
+        else:
+            valid = store.read_jsonl(str(WORK), "valid_words.jsonl")
+        # Replay accepted proposals without manufacturing the engine's human sign.
+        # This also recovers a crash between settling a card and saving its words.
+        by_word = {row["word"]: row for row in valid}
+        for task in _ledger.read(str(WORK), _ledger.TASKS):
+            if task.get("status") != "已处理":
+                continue
+            kind = task.get("kind")
+            if kind not in (b4_filter.SEMANTIC_KIND, b4_filter.UNIFIED_KIND):
+                continue
+            unified = kind == b4_filter.UNIFIED_KIND
+            for row in (task.get("answer") or {}).get("fixes" if unified else "actions", []):
+                target = by_word.get(row.get("word"))
+                if target is not None:
+                    prefix = "llm_unified_" if unified else "llm_"
+                    target[prefix + "act"] = row["act"]
+                    target[prefix + "reason"] = row["reason"]
+                    target[prefix + ("to" if unified else "merge_to")] = row.get("to", "")
+        store.write_jsonl(str(WORK), "valid_words.jsonl", valid)
+        batches, _ = b4_filter.dispatch_semantic_filter(str(WORK), valid, cfg)
+        if not batches:
+            _stamp(store, "routed", "b4semantic")
+            batches, _ = b4_filter.dispatch_semantic_unified_check(str(WORK), valid, cfg)
+            if not batches:
+                _stamp(store, "routed", "b4unified")
+        build_id.resign(str(WORK))
+    except ExtractionError:
+        raise
+    except ModuleNotFoundError as error:
+        state["failed_stage"] = current_stage
+        state["error_code"] = (
+            "tokenizer_dependency_missing" if current_stage == "B3" and error.name == "jieba"
+            else "engine_stage_failed")
+        state["status"] = "blocked"
+        _save_state(state)
+        return
+    except Exception:
+        state["failed_stage"] = current_stage
+        state["error_code"] = "engine_stage_failed"
+        state["status"] = "blocked"
+        _save_state(state)
+        return
+
+    state["failed_stage"] = ""
+    state["error_code"] = "embedding_not_configured" if _engine_prepared(store) else ""
+    state["status"] = "waiting_for_answer"
+    _save_state(state)
+
+
+def _engine_progress(store):
+    try:
+        return store.read_state(str(WORK))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _source_evidence(request, store):
+    try:
+        materials = store.read_ledger(str(WORK))
+    except Exception:
+        materials = []
+    by_hash = {}
+    for material in materials:
+        by_hash.setdefault(material.get("sha256") or "", []).append(material.get("mat_id") or "")
+    lines = ["\n\n来源快照引用（提交答案时，evidence 必须使用方括号中的完整引用）："]
+    for source in request["sources"]:
+        ids = by_hash.get(source["sha256"], [])
+        engine_id = ", ".join(ids) if ids else "尚未登记"
+        label = " ".join(source["name"].split())[:120]
+        lines.append("- Nuwa 材料 %s；来源 %s；名称 %s" % (engine_id, source["id"], label))
+        metadata = {key: source[key] for key in ("material_type", "code_nature", "original_source", "source_version")}
+        lines.append("  来源元数据（historical 仅供历史参考，不代表现行业务）：" + json.dumps(metadata, ensure_ascii=False))
+    return "\n".join(lines)
+
+
+def _cards(request, state, ledger, store):
+    try:
+        tasks = ledger.model_tasks(str(WORK), status="待处理")
+    except Exception:
+        return []
+    evidence = _source_evidence(request, store)
+    fingerprints = state.setdefault("card_fingerprints", {})
+    result = []
+    for task in tasks:
+        task_id = str(task.get("tid") or "")
+        prompt = str(task.get("prompt") or "") + evidence
+        expect = _answer_schema(task)
+        fingerprint = hashlib.sha256(json.dumps(
+            [prompt, expect], ensure_ascii=False, sort_keys=True,
+            separators=(",", ":")).encode()).hexdigest()
+        previous = fingerprints.get(task_id) or {}
+        revision = int(previous.get("revision") or 0)
+        if previous.get("fingerprint") != fingerprint:
+            revision += 1
+        fingerprints[task_id] = {"fingerprint": fingerprint, "revision": revision}
+        result.append({"id": task_id, "revision": revision,
+                       "input_digest": request["input_digest"],
+                       "prompt": prompt, "expect": expect})
+    _save_state(state)
+    return result
+
+
+def _answer_schema(task):
+    field = "fixes" if "统一检查" in (task.get("kind") or "") else "actions"
+    return {"type": "object", "properties": {field: {
+        "type": "array", "items": {"type": "object", "properties": {
+            "word": {"type": "string", "enum": (task.get("payload") or {}).get("words", [])},
+            "act": {"type": "string", "enum": ["keep", "drop", "merge"]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "to": {"type": "string", "minLength": 1},
+        }, "required": ["word", "act", "reason"], "additionalProperties": False},
+    }}, "required": [field], "additionalProperties": False}
+
+
+def _validate_answer(task, answer):
+    import jsonschema
+    try:
+        jsonschema.validate(answer, _answer_schema(task))
+    except jsonschema.ValidationError:
+        return False
+    if not isinstance(answer, dict):
+        return False
+    kind = task.get("kind") or ""
+    words = (task.get("payload") or {}).get("words")
+    if not isinstance(words, list) or any(not isinstance(word, str) for word in words):
+        return False
+    field = "fixes" if "统一检查" in kind else "actions"
+    rows = answer.get(field)
+    if set(answer) != {field} or not isinstance(rows, list):
+        return False
+    if field == "actions" and len(rows) != len(set(words)):
+        return False
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or not {"word", "act", "reason"} <= set(row):
+            return False
+        word, action, reason = row.get("word"), row.get("act"), row.get("reason")
+        if word not in words or word in seen or action not in {"keep", "drop", "merge"}:
+            return False
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            return False
+        if action == "merge" and (not isinstance(row.get("to"), str) or not row["to"].strip()):
+            return False
+        seen.add(word)
+    return field == "fixes" or seen == set(words)
+
+
+def _apply_answer(request, state, ledger, answer_record):
+    if not isinstance(answer_record, dict) or set(answer_record) != {
+            "card_id", "revision", "input_digest", "answer", "reason", "evidence",
+            "actor_id", "created_at"}:
+        raise ExtractionError("answer_rejected")
+    card_id = answer_record.get("card_id")
+    revision = answer_record.get("revision")
+    if answer_record.get("input_digest") != request["input_digest"] or not isinstance(card_id, str):
+        raise ExtractionError("answer_rejected")
+    tasks = ledger.read(str(WORK), ledger.TASKS)
+    task = next((row for row in tasks if row.get("tid") == card_id), None)
+    if task is None:
+        raise ExtractionError("answer_rejected")
+    submitted = answer_record["answer"]
+    reason = answer_record["reason"]
+    evidence = answer_record["evidence"]
+    allowed_evidence = {item["id"] for item in request["sources"]}
+    if (not isinstance(reason, str) or not reason.strip() or len(reason) > 4000
+            or not isinstance(evidence, list) or not evidence
+            or any(item not in allowed_evidence for item in evidence)):
+        raise ExtractionError("answer_rejected")
+    if task.get("status") != "已处理":
+        _config, store, *_ = _engine_modules()
+        _cards(request, state, ledger, store)
+    saved_revision = (state.get("card_fingerprints") or {}).get(card_id, {}).get("revision")
+    if task.get("status") == "已处理":
+        if (task.get("answer") == submitted and task.get("settle_reason") == reason
+                and saved_revision == revision):
+            return
+        raise ExtractionError("answer_rejected")
+    if revision != saved_revision or not _validate_answer(task, submitted):
+        raise ExtractionError("answer_rejected")
+    ledger.settle_model_task(str(WORK), card_id, submitted,
+                             source="multica_host", reason=reason)
+
+
+def _stages(request, state, engine_state):
+    run = engine_state.get("run") or {}
+    steps = run.get("steps") or {}
+    result = []
+    for number in range(1, 7):
+        code = "B%d" % number
+        keys = {1: ("b1",), 2: ("b2",), 3: ("b3",),
+                4: ("b4", "b4semantic", "b4unified"), 5: ("b5",), 6: ("b6",)}[number]
+        complete = all((steps.get(key) or {}).get("status") == "done" for key in keys)
+        stage_state = "completed" if complete else "pending"
+        progress = run.get("progress_step") or ""
+        progress_tick = float(run.get("progress_tick") or 0)
+        progress_fresh = progress_tick > 0 and time.time() - progress_tick < 180
+        if not complete and progress == "b%d" % number and progress_fresh:
+            stage_state = "running"
+        if not complete and number == 4 and state.get("status") == "waiting_for_answer":
+            stage_state = "blocked"
+        failed = state.get("failed_stage") == code
+        if failed:
+            stage_state = "blocked"
+        if number == 5 and state.get("error_code") == "embedding_not_configured":
+            stage_state = "blocked"
+        result.append({"code": code, "state": stage_state})
+
+    build_steps = {item.get("step") for item in run.get("build_steps") or []
+                   if isinstance(item, dict)}
+    build_tick = float(run.get("build_tick") or 0)
+    build_active = bool(run.get("build_active")) and build_tick > 0 and time.time() - build_tick < 180
+    next_build_stage = next(("C%d" % number for number in range(1, 12)
+                             if "C%d" % number not in build_steps), "")
+    for number in range(1, 12):
+        code = "C%d" % number
+        complete = code in build_steps and (number != 11 or run.get("stage") == "built")
+        stage_state = "completed" if complete else "pending"
+        if not complete and build_active and code == next_build_stage:
+            stage_state = "running"
+        result.append({"code": code, "state": stage_state})
+    return result
+
+
+def _report(request, state, action, rejected=False, answered_card_id=""):
+    _config, store, _build_id, ledger, *_ = _engine_modules()
+    engine_state = _engine_progress(store)
+    cards = _cards(request, state, ledger, store)
+    prepared = _engine_prepared(store)
+    if action == "cancel" or state.get("status") == "cancelled":
+        status = "cancelled"
+        error_code = ""
+        cards = []
+    elif not prepared and state.get("failed_stage"):
+        status = "blocked"
+        error_code = state.get("error_code") or "engine_stage_failed"
+    elif cards:
+        status = "waiting_for_answer"
+        error_code = state.get("error_code") or ""
+    elif prepared:
+        status = "blocked"
+        error_code = state.get("error_code") or "embedding_not_configured"
+    else:
+        status = "unknown"
+        error_code = "external_state_unknown"
+    if rejected:
+        status = "waiting_for_answer"
+        error_code = "answer_rejected"
+    report = {
+        "id": request["id"],
+        "build_id": request["build_id"],
+        "operation_id": request["operation_id"],
+        "input_digest": request["input_digest"],
+        "state": status,
+        "engine_version": ENGINE_VERSION,
+        "metamodel": METAMODEL,
+        "error_code": error_code,
+        "stages": _stages(request, state, engine_state),
+        "cards": cards,
+        "artifacts": [],
+        "gaps": ["embedding_not_configured", "candidate_build_not_run"],
+    }
+    if answered_card_id:
+        report["answered_card_id"] = answered_card_id
+    return report
+
+
+def _execute(request):
+    saved_state = _load_state()
+    if request["action"] == "query" and saved_state is None:
+        raise ExtractionError("external_state_unknown")
+    state = _bind_state(request, saved_state)
+    if state.get("status") == "cancelled":
+        return _report(request, state, "cancel")
+    _write_sources(request, state)
+    if request["action"] == "cancel":
+        state["status"] = "cancelled"
+        state["error_code"] = ""
+        _save_state(state)
+        return _report(request, state, "cancel")
+
+    rejected = False
+    answered_card_id = ""
+    if request["action"] == "answer" or request.get("answer") is not None:
+        _config, store, _build_id, ledger, *_ = _engine_modules()
+        try:
+            _apply_answer(request, state, ledger, request.get("answer"))
+        except ExtractionError as error:
+            if error.code != "answer_rejected":
+                raise
+            rejected = True
+        if not rejected:
+            answered_card_id = request["answer"]["card_id"]
+            state["error_code"] = ""
+            _save_state(state)
+
+    if request["action"] in {"submit", "query", "answer", "build"}:
+        _config, store, _build_id, _ledger, *_ = _engine_modules()
+        if not _engine_prepared(store) and not rejected:
+            _run_preparation(request, state)
+
+    if request["action"] == "build" and _engine_prepared(store):
+        state["error_code"] = "embedding_not_configured"
+        _save_state(state)
+    return _report(request, state, request["action"], rejected=rejected,
+                   answered_card_id=answered_card_id)
+
+
+def main():
+    global _CURRENT_REQUEST
+    request = _read_request()
+    _CURRENT_REQUEST = request
+    with open(LOCK_FILE, "a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        result = _execute(request)
+    return result
+
+
+if __name__ == "__main__":
+    os.environ.clear()
+    os.environ.update({"HOME": str(WORK), "TMPDIR": str(WORK), "LANG": "C.UTF-8"})
+    sys.addaudithook(_audit)
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            output = main()
+    except ExtractionError as error:
+        output = {"id": _CURRENT_REQUEST.get("id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "build_id": _CURRENT_REQUEST.get("build_id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "operation_id": _CURRENT_REQUEST.get("operation_id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "input_digest": _CURRENT_REQUEST.get("input_digest", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "state": "unknown", "engine_version": ENGINE_VERSION, "metamodel": METAMODEL,
+                  "error_code": error.code, "stages": [], "cards": [], "artifacts": [], "gaps": []}
+    except Exception:
+        output = {"id": _CURRENT_REQUEST.get("id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "build_id": _CURRENT_REQUEST.get("build_id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "operation_id": _CURRENT_REQUEST.get("operation_id", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "input_digest": _CURRENT_REQUEST.get("input_digest", "") if "_CURRENT_REQUEST" in globals() else "",
+                  "state": "unknown", "engine_version": ENGINE_VERSION, "metamodel": METAMODEL,
+                  "error_code": "external_state_unknown", "stages": [], "cards": [],
+                  "artifacts": [], "gaps": ["external_state_unknown"]}
+    print(json.dumps(output, ensure_ascii=False, separators=(",", ":")))

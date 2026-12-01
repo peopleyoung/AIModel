@@ -1,3 +1,4 @@
-# Managed text-probe subset of the upstream requirements; no plugin server or document/embedding adapters.
+# Managed text preparation and probe subset; no document/embedding adapters.
 PyYAML>=6.0
 jsonschema>=4.0
+jieba==0.42.1

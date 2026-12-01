@@ -342,10 +342,10 @@ harness-runtime: ## Build the pinned DeepSeek Harness distribution for this host
 	@node packages/harness-runtime/scripts/install-local.mjs server/bin/harness-runtime
 
 .PHONY: nuwa-runtime test-nuwa-runtime
-nuwa-runtime: ## Explicitly build the host-local synthetic Nuwa probe (requires uv)
+nuwa-runtime: ## Explicitly build the host-local Nuwa probe and extraction runtime (requires uv)
 	python3 packages/nuwa-runtime/scripts/build.py
 
-test-nuwa-runtime: ## Verify the explicitly built Nuwa component without real models
+test-nuwa-runtime: ## Verify the explicitly built Nuwa probe and extraction protocol without real models
 	test -f packages/nuwa-runtime/dist/local/manifest.json
 	python3 -m unittest discover -s packages/nuwa-runtime/test -v
 

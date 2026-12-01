@@ -1434,6 +1434,24 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OntologyExtraction struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	TaskID      pgtype.UUID        `json:"task_id"`
+	ClientToken pgtype.UUID        `json:"client_token"`
+	InputDigest string             `json:"input_digest"`
+	Sources     []byte             `json:"sources"`
+	State       string             `json:"state"`
+	Document    []byte             `json:"document"`
+	Operation   string             `json:"operation"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	LeaseUntil  pgtype.Timestamptz `json:"lease_until"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	BuildID     pgtype.UUID        `json:"build_id"`
+}
+
 type OntologySourceMaterial struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
