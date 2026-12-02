@@ -21,3 +21,5 @@
 ## Comments
 
 2026-12-03，提交 `013fdcfa2`。已提交[执行器预检与验收步骤](../../../docs/engineering/training-executor-acceptance.zh.md)。真实执行器、私有缓存、计算资源和具体验收运行的执行授权仍待落实。验收记录待补真实作业编号、状态回查、取消确认及产物证据。
+
+2026-12-03，只读核对了相邻 AI Native Model Train Platform 的当前容器和训练侧车镜像。业务 API 接受幂等提交，但读取和取消需要平台生成的作业 ID。业务容器引用的侧车没有部署在该后端网络，本机侧车镜像仅提供探针。仍待确定能够按 Multica run ID 回查和持久记录取消墓碑的实际执行器。接口证据见[执行器预检](../../../docs/engineering/training-executor-acceptance.zh.md#当前预检)。
