@@ -1,0 +1,49 @@
+// Package ontologyexec defines the versioned, credential-free execution policy
+// shared by the trusted server and managed runtime. Definitions are not grants.
+package ontologyexec
+
+const Contract = "multica-ontology-execution/v1"
+const AssetSearch = "multica.assets.search/v1"
+
+type Mapping struct {
+	BehaviorID       string `json:"behavior_id"`
+	ConnectorVersion string `json:"connector_version"`
+}
+
+type Behavior struct {
+	BehaviorID       string `json:"behavior_id"`
+	ConnectorVersion string `json:"connector_version"`
+	Executable       bool   `json:"executable"`
+	BlockedReason    string `json:"blocked_reason"`
+}
+
+type Connector struct {
+	Version          string   `json:"version"`
+	Interface        string   `json:"interface"`
+	InputConversion  string   `json:"input_conversion"`
+	OutputConversion string   `json:"output_conversion"`
+	Prerequisites    []string `json:"prerequisites"`
+	Idempotency      string   `json:"idempotency"`
+	ResultLookup     string   `json:"result_lookup"`
+	ReadOnly         bool     `json:"read_only"`
+	AtomicWrite      bool     `json:"atomic_write"`
+}
+
+type Policy struct {
+	Contract   string      `json:"contract"`
+	Mappings   []Mapping   `json:"mappings"`
+	Behaviors  []Behavior  `json:"behaviors"`
+	Connectors []Connector `json:"connectors"`
+}
+
+// AssetSearchContract describes the implemented adapter, not an external URL
+// supplied by a model, ontology document, or runtime configuration.
+func AssetSearchContract() Connector {
+	return Connector{Version: AssetSearch, Interface: "AssetService.List (workspace asset catalog)",
+		InputConversion:  "search, kind, publication, format, framework, task_type, verification, review, tag, sort, cursor, limit; workspace from authenticated claim; no project/owner override",
+		OutputConversion: "bounded asset/version metadata, applied_filters, next_cursor; no files or credentials",
+		Prerequisites:    []string{"active_claim", "current_workspace_membership", "current_G0_publication", "current_role_binding", "explicit_readonly_mapping"},
+		Idempotency:      "operation_id bound to exact claim, binding and request digest; completed response persisted atomically with local read",
+		ResultLookup:     "GET /api/workspaces/{workspace}/ontology/behavior-operations/{operation_id}; never assume timeout means success",
+		ReadOnly:         true, AtomicWrite: false}
+}

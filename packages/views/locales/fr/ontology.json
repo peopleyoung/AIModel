@@ -284,5 +284,29 @@
     "cancel": "Annuler",
     "permissions_help": "Les définitions n’accordent aucun droit supplémentaire sur les données, outils, shell ou identifiants.",
     "gap": "Aucun connecteur autorisé n’est associé ; cette capacité ne peut pas être exécutée."
+  },
+  "behavior": {
+    "title": "Périmètre exécutable",
+    "configure": "Outils associés aux comportements",
+    "mapping": "Outil : {{name}}",
+    "unmapped": "Aucune association",
+    "asset_search": "Rechercher les ressources de l’espace (lecture seule)",
+    "readonly": "Requête en lecture seule ; autorisation de la tâche actuelle requise.",
+    "restrictions": "Seuls les outils de comportement sont accessibles. Shell, fichiers, variables d’identification personnalisées, MCP externes et API métier brutes sont désactivés.",
+    "unknown": "Aucun contrat d’exécution compatible. Exécution bloquée.",
+    "binding_unavailable": "L’affectation de rôle est indisponible. Exécution bloquée.",
+    "contract": "Contrat du connecteur",
+    "conversion": "Entrée : filtres du catalogue, curseur et limite (1–100). Sortie : métadonnées des ressources et versions, filtres appliqués et curseur suivant. L’espace vient de l’identité de tâche ; son périmètre ne peut pas être remplacé.",
+    "prerequisites": "Nécessite une tâche active, l’appartenance à l’espace, une publication G0, un rôle actuel et une association explicite en lecture seule.",
+    "replay": "Le résultat est enregistré pour l’opération et la tâche exactes. Après un délai dépassé, consulter l’opération avant de réessayer avec le même identifiant et les mêmes paramètres.",
+    "write_gap": "Toute écriture exige un connecteur métier, une approbation humaine exacte et une écriture conditionnelle atomique ou une cible isolée. Aucune n’est activée ici.",
+    "reasons": {
+      "mapping_missing": "Aucune association autorisée.",
+      "write_connector_unavailable": "Le connecteur d’écriture et ses contrôles d’approbation ne sont pas implémentés.",
+      "atomic_write_unavailable": "Aucune écriture atomique disponible.",
+      "behavior_not_in_role": "Ce comportement est hors du rôle fixé.",
+      "connector_mismatch": "La version du connecteur ne correspond pas.",
+      "unknown": "Contrat inconnu. Exécution bloquée."
+    }
   }
 }

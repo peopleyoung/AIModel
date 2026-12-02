@@ -1233,6 +1233,7 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		{name: "delete stage review events", run: func() error { return qtx.DeleteWorkspaceStageReviewEvents(ctx, requester.WorkspaceID) }},
 		{name: "delete stage reviews", run: func() error { return qtx.DeleteWorkspaceStageReviews(ctx, requester.WorkspaceID) }},
 		{name: "delete stage review policies", run: func() error { return qtx.DeleteWorkspaceStageReviewPolicies(ctx, requester.WorkspaceID) }},
+		{name: "delete ontology behavior operations", run: func() error { return qtx.DeleteWorkspaceOntologyBehaviorOperations(ctx, requester.WorkspaceID) }},
 		{name: "delete ontology run bindings", run: func() error { return qtx.DeleteWorkspaceOntologyRunBindings(ctx, requester.WorkspaceID) }},
 		{name: "delete ontology role bindings", run: func() error { return qtx.DeleteWorkspaceOntologyRoleBindings(ctx, requester.WorkspaceID) }},
 		{name: "delete ontology publications", run: func() error { return qtx.DeleteWorkspaceOntologyPublications(ctx, requester.WorkspaceID) }},

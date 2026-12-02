@@ -63,7 +63,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if task.Preannotation != nil {
+	if task.Preannotation != nil || task.Ontology != nil {
 		config = harness.Config{}
 		mcp = nil
 	}
@@ -90,13 +90,16 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	} else if task.IssueID != "" {
 		scope = task.IssueID
 	}
-	if task.Preannotation != nil {
+	if task.Preannotation != nil || task.Ontology != nil {
 		scope = task.ID
+	}
+	if task.Ontology != nil {
+		scope = fmt.Sprintf("%s-%d", task.ID, task.Attempt)
 	}
 	home := filepath.Join(d.cfg.WorkspacesRoot, ".harness", task.WorkspaceID, task.AgentID, scope)
 	gateway := strings.TrimRight(d.client.baseURL, "/") + fmt.Sprintf("/api/daemon/tasks/%s/harness/%d/%s/v1", task.ID, task.Attempt, url.PathEscape(task.DispatchedAt))
 	profile := harness.Profile{Home: home, WorkDir: workDir, Gateway: gateway, Model: model.Model, API: model.Capabilities.API, ContextTokens: model.Capabilities.ContextTokens, MaxOutputTokens: model.Capabilities.MaxOutputTokens, ImageInput: model.Capabilities.ImageInput, Preannotation: task.Preannotation != nil, Permissions: config, MCP: merged, Instructions: instructions, ToolEnv: map[string]string{}}
-	if task.Agent != nil && task.Preannotation == nil && config.Shell {
+	if task.Agent != nil && task.Preannotation == nil && task.Ontology == nil && config.Shell {
 		for key := range task.Agent.CustomEnv {
 			upper := strings.ToUpper(key)
 			if strings.HasPrefix(upper, "DSH_") || strings.HasPrefix(upper, "MULTICA_") || upper == "NODE_OPTIONS" {
@@ -107,6 +110,10 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	}
 	if task.Preannotation != nil {
 		profile.AllowedTools = []string{"mcp__multica__" + pa.SubmitToolName}
+	}
+	if task.Ontology != nil {
+		profile.OntologyRestricted = true
+		profile.AllowedTools = []string{"mcp__multica__multica_get_role_view", "mcp__multica__multica_execute_behavior", "mcp__multica__multica_get_behavior_operation"}
 	}
 	var blocks []map[string]any
 	ids := []string{}
@@ -161,6 +168,9 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 			continue
 		}
 		values[key] = value
+	}
+	if task.Ontology != nil {
+		values = map[string]string{"PATH": filepath.Dir(distribution.Node), "HOME": home, "LANG": "C.UTF-8"}
 	}
 	values["DSH_MULTICA_MODEL_TOKEN"] = task.RemoteMCPDaemonToken
 	values["PATH"] = filepath.Dir(distribution.Node) + string(os.PathListSeparator) + values["PATH"]

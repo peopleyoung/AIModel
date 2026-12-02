@@ -4559,6 +4559,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if provider != "native" {
 		return TaskResult{}, fmt.Errorf("native daemon refuses external runtime %q", provider)
 	}
+	var isolationErr error
+	task, isolationErr = isolateOntologyTask(task)
+	if isolationErr != nil {
+		return TaskResult{}, isolationErr
+	}
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
 	// A claim carries the task-row agent id both at the top level and inside

@@ -51,6 +51,10 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	if taskCanUploadArtifact(task) {
 		tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
 	}
+	if task.Ontology != nil {
+		tools = []map[string]any{descriptor("multica_get_role_view", "Read fixed role definitions, executable mappings, connector contracts and block reasons for this claim.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}
+		tools = append(tools, harnessBehaviorTools()...)
+	}
 	if task.Preannotation != nil {
 		tool := pa.SubmitTool()
 		tools = []map[string]any{descriptor(tool.Name, tool.Description, tool.Parameters)}
@@ -82,19 +86,32 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				writePluginHookMCPError(w, request.ID, -32602, "invalid tool call")
 				return
 			}
+			if task.Ontology != nil && call.Name != "multica_get_role_view" && call.Name != "multica_execute_behavior" && call.Name != "multica_get_behavior_operation" {
+				writePluginHookMCPResult(w, request.ID, map[string]any{"content": []map[string]any{{"type": "text", "text": "ontology policy blocks this raw tool"}}, "isError": true})
+				return
+			}
 			c, done := context.WithTimeout(r.Context(), 60*time.Second)
 			defer done()
 			var content []map[string]any
 			var err error
-			probeFailed := false
+			toolFailed := false
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
 			switch {
+			case task.Ontology != nil && task.Preannotation == nil && (call.Name == "multica_execute_behavior" || call.Name == "multica_get_behavior_operation"):
+				raw, requestErr := harnessBehaviorRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
+				err = requestErr
+				var outcome struct {
+					Status string `json:"status"`
+				}
+				_ = json.Unmarshal(raw, &outcome)
+				toolFailed = outcome.Status == "blocked"
+				text(raw)
 			case task.Preannotation == nil && call.Name == nuwa.ToolName:
 				raw := probe.Call(c, call.Arguments)
 				var report map[string]any
 				_ = json.Unmarshal(raw, &report)
 				report["host_harness_version"] = harness.Version
-				probeFailed = report["status"] == "failed" || report["status"] == "blocked"
+				toolFailed = report["status"] == "failed" || report["status"] == "blocked"
 				raw, _ = json.Marshal(report)
 				text(raw)
 			case task.Preannotation != nil && call.Name == pa.SubmitToolName:
@@ -159,7 +176,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			if err != nil {
 				content = []map[string]any{{"type": "text", "text": harnessPlatformErrorMessage(err)}}
 			}
-			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil || probeFailed, "content": content})
+			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil || toolFailed, "content": content})
 		default:
 			writePluginHookMCPError(w, request.ID, -32601, "unsupported method")
 		}
@@ -231,6 +248,9 @@ func harnessBusinessRequest(ctx context.Context, run *Client, base string, task 
 	case "GET", "POST", "PATCH", "PUT", "DELETE":
 	default:
 		return nil, errors.New("unsupported method")
+	}
+	if task.Ontology != nil && (input.Method != "GET" || input.Path != "/api/workspaces/"+task.WorkspaceID+"/ontology/role-consumer") {
+		return nil, errors.New("raw business API disabled for ontology run")
 	}
 	u, err := url.Parse(input.Path)
 	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "\\") {

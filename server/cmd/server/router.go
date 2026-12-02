@@ -1655,6 +1655,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// /v1 prevents the Public API from accepting session cookies.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cloudPATVerifier, cfSigner))
+		r.Use(h.RestrictOntologyTask)
 		r.Route(pluginBridgePrefix, func(r chi.Router) {
 			registerPluginActionRoutes(r, h)
 			// ui / manual only. `event` is dispatched by the host off the event
@@ -1665,6 +1666,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cloudPATVerifier, cfSigner))
+		r.Use(h.RestrictOntologyTask)
 		r.Use(middleware.RefreshCloudFrontCookies(cfSigner))
 
 		// Plugin Action API. Called by the HOST PAGE on the signed-in user's
@@ -1754,6 +1756,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/ontology/role-bindings", h.SaveOntologyRoleBinding)
 					r.Post("/ontology/role-bindings/preview", h.PreviewOntologyRoleBinding)
 					r.Get("/ontology/role-consumer", h.GetTaskOntologyRoleConsumer)
+					r.Post("/ontology/behavior-operations", h.ExecuteOntologyBehavior)
+					r.Get("/ontology/behavior-operations/{operationId}", h.GetOntologyBehaviorOperation)
 					r.Get("/stage-review-policies", h.GetStageReviewPolicies)
 					r.Put("/stage-review-policies/{checkpoint}", h.SetStageReviewPolicy)
 					r.Route("/ontology/extractions", func(r chi.Router) {

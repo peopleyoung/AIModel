@@ -284,5 +284,29 @@
     "cancel": "取消",
     "permissions_help": "岗位定义不增加业务数据、工具、shell 或凭据权限。",
     "gap": "尚未绑定经授权的连接器，此能力不可执行。"
+  },
+  "behavior": {
+    "title": "可执行范围",
+    "configure": "行为工具映射",
+    "mapping": "工具映射：{{name}}",
+    "unmapped": "未映射",
+    "asset_search": "查询工作区资产（只读）",
+    "readonly": "只读资产查询；每次调用仍须通过当前 claim 授权。",
+    "restrictions": "绑定运行仅使用行为工具；禁用 shell、文件工具、自定义凭据环境、外部 MCP 及原始业务 API。",
+    "unknown": "没有兼容的执行契约，已阻止执行。",
+    "binding_unavailable": "岗位绑定不可用，已阻止执行。",
+    "contract": "连接器契约",
+    "conversion": "输入为目录筛选、游标与条数（1–100）；输出为资产及版本元数据、实际筛选条件和下一页游标。工作区来自任务凭据，调用方不能替换资源归属。",
+    "prerequisites": "需要有效任务 claim、工作区成员资格、G0 发布、岗位绑定和明确的只读映射。",
+    "replay": "结果固定到确切操作和 claim；超时后先回查，再用相同操作 ID 和参数重试。",
+    "write_gap": "写行为需要业务连接器、精确人工批准及原子条件写或隔离目标；此处均未启用。",
+    "reasons": {
+      "mapping_missing": "尚未配置授权映射。",
+      "write_connector_unavailable": "写连接器及对应批准检查尚未实现。",
+      "atomic_write_unavailable": "缺少原子写入能力。",
+      "behavior_not_in_role": "行为不在固定岗位范围内。",
+      "connector_mismatch": "连接器版本与固定映射不符。",
+      "unknown": "执行契约未知，已阻止执行。"
+    }
   }
 }

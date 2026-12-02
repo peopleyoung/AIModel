@@ -69,7 +69,8 @@ type IssueStatusData struct {
 // Task represents a claimed task from the server.
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
-	Preannotation *pa.Batch `json:"preannotation,omitempty"`
+	Ontology      *ontologyTaskBinding `json:"ontology,omitempty"`
+	Preannotation *pa.Batch            `json:"preannotation,omitempty"`
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported       bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt              string                 `json:"dispatched_at,omitempty"`

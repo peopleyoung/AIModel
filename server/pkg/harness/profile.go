@@ -20,6 +20,7 @@ type Profile struct {
 	ContextTokens, MaxOutputTokens              int64
 	ImageInput                                  bool
 	Preannotation                               bool
+	OntologyRestricted                          bool
 	ConnectionTest                              bool
 	Permissions                                 Config
 	MCP                                         json.RawMessage
@@ -61,7 +62,7 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 	// Only task-selected business credentials are explicitly forwarded. The model
 	// gateway key stays in the parent and is scrubbed by upstream subprocesses.
 	row("tool-skill", map[string]any{})
-	if p.Preannotation || p.ConnectionTest {
+	if p.Preannotation || p.ConnectionTest || p.OntologyRestricted {
 		for _, id := range []string{"tool-skill", "skill-filesystem", "tool-fs", "tool-fs-search", "tool-working-directory"} {
 			rows = append(rows, map[string]any{"id": id, "disabled": true})
 		}
@@ -86,7 +87,7 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 	row("llm-pi-ai", map[string]any{"providers": map[string]any{"multica": provider}})
 	lifecycle := map[string]any{"id": "multica-lifecycle", "name": d.Lifecycle}
 	lifecycleConfig := map[string]any{}
-	if p.Permissions.Shell && !p.Preannotation {
+	if p.Permissions.Shell && !p.Preannotation && !p.OntologyRestricted {
 		names := []string{}
 		for _, name := range p.ShellEnvNames {
 			upper := strings.ToUpper(name)
@@ -109,6 +110,12 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 			return nil, errors.New("connection tests require an isolated read-only profile")
 		}
 		lifecycleConfig["allowedTools"] = append([]string{}, p.AllowedTools...)
+	}
+	if p.OntologyRestricted {
+		if p.Permissions.Shell || p.Permissions.WriteFiles || p.Preannotation || p.ConnectionTest || len(p.AllowedTools) != 3 {
+			return nil, errors.New("ontology runs require the restricted behavior profile")
+		}
+		lifecycleConfig["allowedTools"] = p.AllowedTools
 	}
 	lifecycle["config"] = lifecycleConfig
 	inserts := []map[string]any{lifecycle}

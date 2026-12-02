@@ -23,17 +23,18 @@ type OntologyRoleModule struct {
 }
 
 type OntologyRoleBindingInput struct {
-	SquadID          string               `json:"squad_id"`
-	AgentID          string               `json:"agent_id"`
-	ExtractionID     string               `json:"extraction_id"`
-	Version          int32                `json:"version"`
-	ContentDigest    string               `json:"content_digest"`
-	Role             string               `json:"role"`
-	ElementIDs       []string             `json:"element_ids"`
-	Modules          []OntologyRoleModule `json:"modules"`
-	State            string               `json:"state"`
-	ExpectedRevision int32                `json:"expected_revision"`
-	ClientToken      string               `json:"client_token"`
+	BehaviorMappings []OntologyBehaviorMapping `json:"behavior_mappings,omitempty"`
+	SquadID          string                    `json:"squad_id"`
+	AgentID          string                    `json:"agent_id"`
+	ExtractionID     string                    `json:"extraction_id"`
+	Version          int32                     `json:"version"`
+	ContentDigest    string                    `json:"content_digest"`
+	Role             string                    `json:"role"`
+	ElementIDs       []string                  `json:"element_ids"`
+	Modules          []OntologyRoleModule      `json:"modules"`
+	State            string                    `json:"state"`
+	ExpectedRevision int32                     `json:"expected_revision"`
+	ClientToken      string                    `json:"client_token"`
 }
 
 // A role consumer contains only published definitions, never candidate review
@@ -55,6 +56,7 @@ type OntologyRoleConsumer struct {
 }
 
 type OntologyRoleBinding struct {
+	Execution      *OntologyExecutionPolicy `json:"execution,omitempty"`
 	ID             string                   `json:"id"`
 	WorkspaceID    string                   `json:"workspace_id"`
 	SquadID        string                   `json:"squad_id"`
@@ -71,13 +73,14 @@ type OntologyRoleBinding struct {
 }
 
 type OntologyRunBinding struct {
-	TaskID         string               `json:"task_id"`
-	Attempt        int32                `json:"attempt"`
-	DispatchedAt   string               `json:"dispatched_at"`
-	BindingID      string               `json:"binding_id"`
-	Revision       int32                `json:"revision"`
-	ConsumerDigest string               `json:"consumer_digest"`
-	Consumer       OntologyRoleConsumer `json:"consumer"`
+	Execution      *OntologyExecutionPolicy `json:"execution,omitempty"`
+	TaskID         string                   `json:"task_id"`
+	Attempt        int32                    `json:"attempt"`
+	DispatchedAt   string                   `json:"dispatched_at"`
+	BindingID      string                   `json:"binding_id"`
+	Revision       int32                    `json:"revision"`
+	ConsumerDigest string                   `json:"consumer_digest"`
+	Consumer       OntologyRoleConsumer     `json:"consumer"`
 }
 
 type OntologyBindingService struct {
@@ -150,6 +153,9 @@ func buildOntologyRoleConsumer(ws string, input OntologyRoleBindingInput, public
 	if c.ConnectorVersions == nil {
 		c.ConnectorVersions = []string{}
 	}
+	if err := validateOntologyMappings(input.BehaviorMappings, c); err != nil {
+		return c, err
+	}
 	return c, nil
 }
 
@@ -164,6 +170,7 @@ func bindingFromRow(row db.OntologyRoleBinding) (OntologyRoleBinding, error) {
 		extractionDigest(b.Input.Modules) != extractionDigest(b.Consumer.Modules) {
 		return b, ErrOntologyExtractionConflict
 	}
+	b.Execution = ontologyExecutionPolicy(b)
 	return b, nil
 }
 
@@ -284,6 +291,7 @@ func (s *OntologyBindingService) Save(ctx context.Context, ws, actor pgtype.UUID
 	bindingID := newReviewUUID()
 	b = OntologyRoleBinding{ID: bindingID.String(), WorkspaceID: ws.String(), SquadID: squad.String(), AgentID: agent.String(), Revision: current.Revision + 1,
 		State: input.State, Input: input, Consumer: consumer, ConsumerDigest: extractionDigest(consumer), CreatedBy: actor.String(), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	b.Execution = ontologyExecutionPolicy(b)
 	document, err := json.Marshal(b)
 	if err != nil {
 		return b, err
@@ -421,6 +429,7 @@ func (s *OntologyBindingService) resolveRun(ctx context.Context, q *db.Queries, 
 		return nil, ErrOntologyExtractionConflict
 	}
 	run := OntologyRunBinding{TaskID: task.ID.String(), Attempt: task.Attempt, DispatchedAt: task.DispatchedAt.Time.UTC().Format(time.RFC3339Nano), BindingID: b.ID, Revision: b.Revision, ConsumerDigest: b.ConsumerDigest, Consumer: b.Consumer}
+	run.Execution = ontologyExecutionPolicy(b)
 	old, err := q.GetOntologyRunBinding(ctx, db.GetOntologyRunBindingParams{WorkspaceID: ws, TaskID: task.ID, Attempt: task.Attempt, DispatchedAt: task.DispatchedAt})
 	if err == nil {
 		var previous OntologyRunBinding

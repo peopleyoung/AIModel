@@ -128,7 +128,7 @@ func TestOntologyRoleBindingReachesOrdinaryMemberClaimAndPinnedSkill(t *testing.
 	issue := dbfx.Issue(t, "Read role definitions", map[string]any{"workspace_id": s.ws})
 	task := dbfx.Task(t, worker, map[string]any{"runtime_id": runtime, "issue_id": issue, "squad_id": squad})
 	req := newDaemonTokenRequest("POST", "/", nil, s.ws, runtimeDaemonID(t, runtime))
-	req.Header.Set("X-Client-Capabilities", "skill-bundles-v1,deepseek-harness-v1")
+	req.Header.Set("X-Client-Capabilities", "skill-bundles-v1,deepseek-harness-v1,ontology-behaviors-v1")
 	req = testutil.WithURLParams(req, "runtimeId", runtime)
 	var response struct {
 		Task *AgentTaskResponse `json:"task"`
@@ -233,7 +233,7 @@ func TestOntologyRoleBindingIsolatesSquadsAndRejectsStaleRuns(t *testing.T) {
 		task := dbfx.Task(t, agent, map[string]any{"runtime_id": runtime, "issue_id": issue, "squad_id": squad, "is_leader_task": true})
 		tasks = append(tasks, task)
 		req := newDaemonTokenRequest("POST", "/", nil, s.ws, runtimeDaemonID(t, runtime))
-		req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
+		req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1,ontology-behaviors-v1")
 		var response struct {
 			Task *AgentTaskResponse `json:"task"`
 		}
@@ -271,7 +271,7 @@ func TestOntologyRoleBindingIsolatesSquadsAndRejectsStaleRuns(t *testing.T) {
 }
 
 func TestOntologyRoleBindingDeniesMissingOrIncompatibleContext(t *testing.T) {
-	for _, mode := range []string{"missing-member-role", "member-removed", "publication-revoked", "unknown-contract", "foreign-workspace", "unbound-squad", "quick-create-missing-role"} {
+	for _, mode := range []string{"missing-member-role", "member-removed", "publication-revoked", "unknown-contract", "foreign-workspace", "unbound-squad", "quick-create-missing-role", "old-daemon"} {
 		t.Run(mode, func(t *testing.T) {
 			s, c := publicationScope(t)
 			assignPublicationReviewer(t, s, "G0", 0, s.owner)
@@ -314,7 +314,10 @@ func TestOntologyRoleBindingDeniesMissingOrIncompatibleContext(t *testing.T) {
 				dbfx.Task(t, worker, map[string]any{"runtime_id": runtime, "issue_id": issue, "squad_id": squad})
 			}
 			req := newDaemonTokenRequest("POST", "/", nil, s.ws, runtimeDaemonID(t, runtime))
-			req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
+			req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1,ontology-behaviors-v1")
+			if mode == "old-daemon" {
+				req.Header.Set("X-Client-Capabilities", "deepseek-harness-v1")
+			}
 			var response struct {
 				Task *AgentTaskResponse `json:"task"`
 			}

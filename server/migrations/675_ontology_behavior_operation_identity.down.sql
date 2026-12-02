@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS ontology_behavior_operation_identity;

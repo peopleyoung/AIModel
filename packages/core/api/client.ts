@@ -3191,14 +3191,14 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings/preview`, { method: "POST", body: JSON.stringify(ontologyRoleBindingBody(input)) });
     const result = parseWithFallback<OntologyRolePreview | null>(raw, OntologyRolePreviewSchema, null, { endpoint: "POST ontology role preview" });
     const c = result?.consumer;
-    return c?.workspaceId === wsId && c.squadId === input.squadId && c.agentId === input.agentId && c.extractionId === input.extractionId && c.version === input.version && c.contentDigest === input.contentDigest && c.role === input.role && JSON.stringify(c.modules) === JSON.stringify(input.modules) && input.elementIds.every(id => c.elements.some(e => e.id === id)) ? result : null;
+    return c?.workspaceId === wsId && c.squadId === input.squadId && c.agentId === input.agentId && c.extractionId === input.extractionId && c.version === input.version && c.contentDigest === input.contentDigest && c.role === input.role && JSON.stringify(result?.execution?.mappings ?? []) === JSON.stringify(input.behaviorMappings ?? []) && (!input.behaviorMappings?.length || result?.execution?.compatible === true) && JSON.stringify(c.modules) === JSON.stringify(input.modules) && input.elementIds.every(id => c.elements.some(e => e.id === id)) ? result : null;
   }
   async saveOntologyRoleBinding(wsId: string, input: OntologyRoleBindingInput) {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings`, { method: "PUT", body: JSON.stringify(ontologyRoleBindingBody(input)) });
     const result = parseWithFallback<OntologyRoleBinding | null>(raw, OntologyRoleBindingSchema, null, { endpoint: "PUT ontology role binding" });
     return result?.workspaceId === wsId && result.squadId === input.squadId && result.agentId === input.agentId && result.state === input.state &&
       result.input.clientToken === input.clientToken && result.revision === input.expectedRevision + 1 &&
-      result.consumer.extractionId === input.extractionId && result.consumer.version === input.version && result.consumer.contentDigest === input.contentDigest && result.consumer.role === input.role ? result : null;
+      result.consumer.extractionId === input.extractionId && result.consumer.version === input.version && result.consumer.contentDigest === input.contentDigest && result.consumer.role === input.role && JSON.stringify(result.input.behaviorMappings) === JSON.stringify(input.behaviorMappings ?? []) ? result : null;
   }
   async listOntologyPublicationLibrary(wsId: string, before = "") {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/publications${before ? `?before=${encodeURIComponent(before)}` : ""}`);

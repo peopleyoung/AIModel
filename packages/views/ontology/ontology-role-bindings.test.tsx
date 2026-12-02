@@ -84,3 +84,21 @@ it.each<[SupportedLocale, string]>([["en", "Configure binding"], ["zh-Hans", "é…
   expect(await screen.findByRole("button", { name })).toBeEnabled();
   expect(document.body.textContent).not.toContain("binding.");
 });
+
+it("requires preview again when a read-only behavior mapping changes", async () => {
+  mocks.publication.mockResolvedValue({ contentDigest: consumer.contentDigest, valid: true, elements: [...consumer.elements,
+    { ...consumer.elements[0], id: "query", name: "Find assets", label: "Find assets", section: "behaviors", data: { type: "query", writes: [] } },
+    { ...consumer.elements[0], id: "write", name: "Publish assets", label: "Publish assets", section: "behaviors", data: { type: "command", writes: ["Asset"] } },
+  ] });
+  renderBindings(); await configure();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Find assets/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview role definitions" }));
+  const save = screen.getByRole("button", { name: "Save binding" });
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("Tool mapping: Find assets"), { target: { value: "multica.assets.search/v1" } });
+  expect(save).toBeDisabled();
+  expect(screen.queryByLabelText("Tool mapping: Publish assets")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Preview role definitions" }));
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(mocks.preview.mock.calls.at(-1)?.[1]).toMatchObject({ behaviorMappings: [{ behaviorId: "query", connectorVersion: "multica.assets.search/v1" }] });
+});

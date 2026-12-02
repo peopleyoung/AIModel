@@ -43,7 +43,7 @@ func isHarnessAssetTool(name string) bool {
 	return false
 }
 func harnessAssetRequest(ctx context.Context, run *Client, base string, task Task, env map[string]string, name string, raw []byte) ([]byte, error) {
-	if task.Preannotation != nil || !isHarnessAssetTool(name) || !strings.HasPrefix(env["MULTICA_TOKEN"], "mat_") {
+	if task.Preannotation != nil || task.Ontology != nil || !isHarnessAssetTool(name) || !strings.HasPrefix(env["MULTICA_TOKEN"], "mat_") {
 		return nil, errors.New("asset tool unavailable")
 	}
 	if _, err := util.ParseUUID(task.WorkspaceID); err != nil {

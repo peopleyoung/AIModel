@@ -1434,6 +1434,17 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OntologyBehaviorOperation struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	TaskID        pgtype.UUID        `json:"task_id"`
+	Attempt       int32              `json:"attempt"`
+	DispatchedAt  pgtype.Timestamptz `json:"dispatched_at"`
+	OperationID   pgtype.UUID        `json:"operation_id"`
+	RequestDigest string             `json:"request_digest"`
+	Document      []byte             `json:"document"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type OntologyCandidateRevision struct {
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
 	ExtractionID pgtype.UUID        `json:"extraction_id"`

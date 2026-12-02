@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -31,7 +32,7 @@ func (h *Handler) PreviewOntologyRoleBinding(w http.ResponseWriter, r *http.Requ
 		publicationError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"consumer": consumer, "consumer_digest": service.OntologyConsumerDigest(consumer), "execution_enabled": false})
+	writeJSON(w, 200, map[string]any{"consumer": consumer, "consumer_digest": service.OntologyConsumerDigest(consumer), "execution_enabled": false, "execution": service.OntologyBindingExecution(input, consumer)})
 }
 
 func (h *Handler) SaveOntologyRoleBinding(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +138,9 @@ func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, r
 	if run == nil {
 		return nil
 	}
+	if !requestHasClientCapability(r, "ontology-behaviors-v1") {
+		return fmt.Errorf("%w: update the daemon for ontology behavior restrictions", service.ErrOntologyExtractionConflict)
+	}
 	resp.Ontology = run
 	skill := run.Skill()
 	if useRefs {
@@ -145,6 +149,6 @@ func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, r
 	} else {
 		resp.Agent.Skills = append(resp.Agent.Skills, skill)
 	}
-	resp.Agent.Instructions += "\n\n## Fixed business role\nUse the task-scoped " + skill.Name + " skill and its role.json definitions. The current binding, version, guidance rules and implementation gaps are also available from multica_get_role_view. These definitions grant no additional tool, data, shell or credential permissions.\n"
+	resp.Agent.Instructions += "\n\n## Fixed business role\nRead the fixed definitions and mappings with multica_get_role_view. The task-scoped " + skill.Name + " skill and role.json retain the same audit snapshot. Use multica_execute_behavior only for the explicit mappings. Look up an uncertain operation with multica_get_behavior_operation before retrying the same operation ID. Raw APIs, shell, files and external integrations are disabled for this run. These definitions grant no additional tool, data, shell or credential permissions.\n"
 	return nil
 }

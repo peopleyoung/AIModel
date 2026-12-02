@@ -140,6 +140,7 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"675_ontology_behavior_operation_identity":                  "ontology_behavior_operation_identity",
 	"659_ontology_candidate_revision_identity":                  "ontology_candidate_revision_identity",
 	"660_ontology_candidate_revision_retry":                     "ontology_candidate_revision_retry",
 	"662_stage_review_policy_identity":                          "stage_review_policy_identity",

@@ -284,5 +284,29 @@
     "cancel": "Cancel",
     "permissions_help": "Definitions grant no extra data, tool, shell or credential permissions.",
     "gap": "No authorized connector is bound; this capability cannot execute."
+  },
+  "behavior": {
+    "title": "Executable scope",
+    "configure": "Behavior tool mappings",
+    "mapping": "Tool mapping: {{name}}",
+    "unmapped": "No mapping",
+    "asset_search": "Search workspace assets (read-only)",
+    "readonly": "Read-only asset query; current claim authorization required.",
+    "restrictions": "Bound runs use the behavior tools only. Shell, file tools, custom credential environments, external MCP and raw business APIs are disabled.",
+    "unknown": "No compatible execution contract is available. Execution is blocked.",
+    "binding_unavailable": "The role binding is unavailable. Execution is blocked.",
+    "contract": "Connector contract",
+    "conversion": "Input: catalog filters, cursor and limit (1–100). Output: asset/version metadata, applied filters and next cursor. Workspace comes from the task credential; callers cannot replace ownership.",
+    "prerequisites": "Requires a current task claim, workspace membership, G0 publication, role binding and explicit read-only mapping.",
+    "replay": "Results are stored against the exact operation and claim. After a timeout, look up the operation before retrying the same ID and parameters.",
+    "write_gap": "Write behaviors require a business connector, exact human approval and an atomic conditional write or isolated target. None is enabled here.",
+    "reasons": {
+      "mapping_missing": "No authorized mapping is configured.",
+      "write_connector_unavailable": "A write connector and its approval checks have not been implemented.",
+      "atomic_write_unavailable": "No atomic write capability is available.",
+      "behavior_not_in_role": "This behavior is outside the fixed role.",
+      "connector_mismatch": "The connector version does not match the fixed mapping.",
+      "unknown": "The execution contract is unknown. Execution is blocked."
+    }
   }
 }

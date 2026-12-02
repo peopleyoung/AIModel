@@ -74,3 +74,27 @@ it.each(["workspace", "agent", "version", "role", "revision", "reference"])("rej
   response({ items: [value] });
   expect(await new ApiClient("https://api.example.test").listOntologyRoleBindings(ws)).toBeNull();
 });
+
+it("preserves exact behavior mappings in binding configuration", async () => {
+  const fetch = response({});
+  await new ApiClient("https://api.example.test").saveOntologyRoleBinding(ws, {
+    squadId: id, agentId: id, extractionId: id, version: 1, contentDigest: "a".repeat(64), role: "Discovery", elementIds: ["query"], modules: [], state: "active", expectedRevision: 0, clientToken: ws,
+    behaviorMappings: [{ behaviorId: "query", connectorVersion: "multica.assets.search/v1" }],
+  });
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).behavior_mappings).toEqual([{ behavior_id: "query", connector_version: "multica.assets.search/v1" }]);
+});
+
+it.each(["future-contract", "future-connector", "missing-map", "write-connector", "missing-contract"])("fails closed on %s execution metadata", async mode => {
+  const value = binding();
+  const execution = {
+    contract: "multica-ontology-execution/v1", mappings: [],
+    behaviors: [{ behavior_id: "query", connector_version: "multica.assets.search/v1", executable: true, blocked_reason: "" }],
+    connectors: [{ version: "multica.assets.search/v1", interface: "AssetService.List", input_conversion: "filters", output_conversion: "catalog", prerequisites: ["active_claim"], idempotency: "exact operation", result_lookup: "current claim operation", read_only: true, atomic_write: false }],
+  };
+  if (mode === "future-contract") execution.contract = "future-contract";
+  if (mode === "future-connector") execution.connectors[0]!.version = "future/v9";
+  if (mode === "write-connector") execution.connectors[0]!.read_only = false;
+  response({ items: [{ ...value, execution: mode === "missing-contract" ? undefined : execution }] });
+  const result = await new ApiClient("https://api.example.test").listOntologyRoleBindings(ws);
+  expect(result?.items[0]?.execution?.behaviors.some(b => b.executable) ?? false).toBe(false);
+});

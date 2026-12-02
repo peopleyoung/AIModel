@@ -24,6 +24,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"stage_review":                       workspaceDelete,
 	"stage_review_policy":                workspaceDelete,
 	"ontology_role_binding":              workspaceDelete,
+	"ontology_behavior_operation":        workspaceDelete,
 	"ontology_run_binding":               workspaceDelete,
 	"ontology_publication":               workspaceDelete,
 	"ontology_extraction":                workspaceDelete,

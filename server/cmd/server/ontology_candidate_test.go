@@ -195,6 +195,8 @@ func TestOntologyCandidateRoutesPersistReviewHistory(t *testing.T) {
 		{http.MethodPut, base + "/role-bindings", bindingInput, 201},
 		{http.MethodGet, base + "/role-bindings", nil, 200},
 		{http.MethodGet, base + "/role-consumer", nil, 403},
+		{http.MethodPost, base + "/behavior-operations", map[string]any{}, 403},
+		{http.MethodGet, base + "/behavior-operations/" + uuid.NewString(), nil, 403},
 	} {
 		resp = authRequest(t, call.method, call.path, call.body)
 		if resp.StatusCode != call.status {
