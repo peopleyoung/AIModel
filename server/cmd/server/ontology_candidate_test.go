@@ -180,4 +180,26 @@ func TestOntologyCandidateRoutesPersistReviewHistory(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
+	// Continue through role binding routes using the same approved version.
+	runtime := fx.Runtime(t, "Role routing fixture")
+	agent := fx.Agent(t, "Existing role member", runtime)
+	squad := fx.Squad(t, "Role routing squad", agent)
+	fx.Cleanup(t, "DELETE FROM ontology_role_binding WHERE workspace_id=$1 AND squad_id=$2", testWorkspaceID, squad)
+	bindingInput := service.OntologyRoleBindingInput{SquadID: squad, AgentID: agent, ExtractionID: extraction.ID, Version: 1, ContentDigest: review.ContentDigest, Role: "Data preparation", ElementIDs: []string{updated.Elements[0].ID}, Modules: []service.OntologyRoleModule{}, State: "active", ClientToken: uuid.NewString()}
+	for _, call := range []struct {
+		method, path string
+		body         any
+		status       int
+	}{
+		{http.MethodPost, base + "/role-bindings/preview", bindingInput, 200},
+		{http.MethodPut, base + "/role-bindings", bindingInput, 201},
+		{http.MethodGet, base + "/role-bindings", nil, 200},
+		{http.MethodGet, base + "/role-consumer", nil, 403},
+	} {
+		resp = authRequest(t, call.method, call.path, call.body)
+		if resp.StatusCode != call.status {
+			t.Fatalf("role route %s %s: %d %s", call.method, call.path, resp.StatusCode, respBody(t, resp))
+		}
+		_ = resp.Body.Close()
+	}
 }

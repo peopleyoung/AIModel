@@ -360,13 +360,14 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
-	Preannotation             *pa.Batch              `json:"preannotation,omitempty"`
-	NativeInputTaskID         string                 `json:"native_input_task_id,omitempty"`
-	CapabilityProtocolVersion string                 `json:"capability_protocol_version,omitempty"`
-	RequiredCapabilities      []string               `json:"required_capabilities,omitempty"`
-	StartClaimSupported       bool                   `json:"start_claim_supported,omitempty"`
-	CancelledByCommentChange  bool                   `json:"cancelled_by_comment_change,omitempty"`
-	CancelledBy               *TaskCancellationActor `json:"cancelled_by,omitempty"`
+	Ontology                  *service.OntologyRunBinding `json:"ontology,omitempty"`
+	Preannotation             *pa.Batch                   `json:"preannotation,omitempty"`
+	NativeInputTaskID         string                      `json:"native_input_task_id,omitempty"`
+	CapabilityProtocolVersion string                      `json:"capability_protocol_version,omitempty"`
+	RequiredCapabilities      []string                    `json:"required_capabilities,omitempty"`
+	StartClaimSupported       bool                        `json:"start_claim_supported,omitempty"`
+	CancelledByCommentChange  bool                        `json:"cancelled_by_comment_change,omitempty"`
+	CancelledBy               *TaskCancellationActor      `json:"cancelled_by,omitempty"`
 
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/harness"
@@ -158,6 +159,12 @@ func (h *Handler) loadHarnessRun(r *http.Request, taskID string, req harness.Cla
 	}
 	if err := h.authorizePreannotationTask(r, task); err != nil {
 		return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("preannotation", err.Error())
+	}
+	if _, err := h.ontologyBindings().ResolveRun(ctx, runtime.WorkspaceID, runtime.OwnerID, task, false); err != nil {
+		if service.OntologyBindingUnavailable(err) {
+			return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("ontology", "role binding or published version unavailable")
+		}
+		return db.AgentTaskQueue{}, &nativeAuthorizationError{disposition: nativeAuthorizationUnavailable, stage: "ontology", err: err}
 	}
 	return task, nil
 }

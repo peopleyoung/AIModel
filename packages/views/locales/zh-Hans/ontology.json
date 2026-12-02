@@ -253,5 +253,36 @@
       "removed": "移除",
       "unknown": "未知变更"
     }
+  },
+  "binding": {
+    "title": "岗位绑定",
+    "refresh": "刷新绑定",
+    "configure": "配置绑定",
+    "readonly": "岗位绑定由工作区管理员管理。",
+    "empty": "暂无岗位绑定。",
+    "error": "无法加载或保存绑定，请刷新当前配置后重试。",
+    "active": "可用",
+    "blocked": "不可用",
+    "preview": "预览岗位定义",
+    "edit": "编辑绑定",
+    "revoke": "撤销绑定",
+    "confirm_revoke": "确认撤销",
+    "revoke_help": "撤销后将阻止新运行及后续经授权的绑定使用。",
+    "scope_help": "首次绑定后，小队中参与运行的每名智能体都需要兼容的岗位绑定。",
+    "squad": "小队",
+    "agent": "已有成员智能体",
+    "ontology": "已发布本体",
+    "choose": "请选择…",
+    "role": "岗位名称",
+    "definitions": "岗位定义",
+    "common_help": "公共对象和规则自动包含，引用的其他定义将在预览中补齐。",
+    "add_module": "将所选定义归入专业模块",
+    "module_name": "模块名称",
+    "remove_module": "移除模块",
+    "replace_help": "将替换此成员在该小队的第 {{revision}} 次绑定修订。",
+    "save": "保存绑定",
+    "cancel": "取消",
+    "permissions_help": "岗位定义不增加业务数据、工具、shell 或凭据权限。",
+    "gap": "尚未绑定经授权的连接器，此能力不可执行。"
   }
 }

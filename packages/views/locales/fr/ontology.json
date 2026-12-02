@@ -253,5 +253,36 @@
       "removed": "Supprimé",
       "unknown": "Modification inconnue"
     }
+  },
+  "binding": {
+    "title": "Affectations de rôle",
+    "refresh": "Actualiser les affectations",
+    "configure": "Configurer une affectation",
+    "readonly": "Les administrateurs de l’espace de travail gèrent les affectations de rôle.",
+    "empty": "Aucune affectation de rôle.",
+    "error": "Impossible de charger ou d’enregistrer l’affectation. Actualisez la configuration puis réessayez.",
+    "active": "Disponible",
+    "blocked": "Indisponible",
+    "preview": "Aperçu des définitions du rôle",
+    "edit": "Modifier l’affectation",
+    "revoke": "Révoquer l’affectation",
+    "confirm_revoke": "Confirmer la révocation",
+    "revoke_help": "La révocation bloque les nouvelles exécutions et toute utilisation autorisée ultérieure de cette affectation.",
+    "scope_help": "Dès la première affectation, chaque agent participant de cette équipe doit avoir une affectation compatible.",
+    "squad": "Équipe",
+    "agent": "Agent membre existant",
+    "ontology": "Ontologie publiée",
+    "choose": "Choisir…",
+    "role": "Nom du rôle",
+    "definitions": "Définitions du rôle",
+    "common_help": "Les objets et règles communs sont inclus automatiquement. Les définitions référencées figurent dans l’aperçu.",
+    "add_module": "Regrouper les définitions sélectionnées dans un module",
+    "module_name": "Nom du module",
+    "remove_module": "Retirer le module",
+    "replace_help": "Remplace la révision {{revision}} de l’affectation de ce membre dans cette équipe.",
+    "save": "Enregistrer l’affectation",
+    "cancel": "Annuler",
+    "permissions_help": "Les définitions n’accordent aucun droit supplémentaire sur les données, outils, shell ou identifiants.",
+    "gap": "Aucun connecteur autorisé n’est associé ; cette capacité ne peut pas être exécutée."
   }
 }

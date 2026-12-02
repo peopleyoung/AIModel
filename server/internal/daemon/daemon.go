@@ -4107,7 +4107,7 @@ func (d *Daemon) resolveSkillBundle(ctx context.Context, task *Task, ref SkillRe
 	}
 	bundleRef := skillRefFromBundle(bundle)
 	validationRef := bundleRef
-	if ref.Source == skillbundle.SourcePlugin {
+	if ref.Source == skillbundle.SourcePlugin || ref.Source == skillbundle.SourceOntology {
 		validationRef = ref
 	}
 	if !validateSkillBundle(validationRef, bundle) {

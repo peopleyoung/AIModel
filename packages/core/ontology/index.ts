@@ -10,3 +10,5 @@ export type {
 
 export { stageCheckpoints } from "../api/ontology-publication-schemas";
 export type { StageReviewPolicy, StageReviewDecision, OntologyPublicationReview, OntologyPublication, OntologyPublicationRequest } from "../api/ontology-publication-schemas";
+
+export type { OntologyRoleBinding, OntologyRoleBindingInput, OntologyRoleBindings, OntologyRoleConsumer, OntologyRolePreview } from "../api/ontology-binding-schemas";

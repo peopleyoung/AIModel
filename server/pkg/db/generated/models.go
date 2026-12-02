@@ -1475,6 +1475,28 @@ type OntologyPublication struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type OntologyRoleBinding struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	SquadID     pgtype.UUID        `json:"squad_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	Revision    int32              `json:"revision"`
+	ClientToken pgtype.UUID        `json:"client_token"`
+	InputDigest string             `json:"input_digest"`
+	Document    []byte             `json:"document"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type OntologyRunBinding struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	Attempt      int32              `json:"attempt"`
+	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
+	Document     []byte             `json:"document"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type OntologySourceMaterial struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`

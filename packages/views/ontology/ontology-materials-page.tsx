@@ -13,6 +13,7 @@ import { CollectionPageHeader, CollectionPageState } from "../layout/collection-
 import { useT } from "../i18n";
 import { MaterialDialog } from "./ontology-material-form";
 import { codeNatureLabel, materialTypeLabel, knownScope } from "./ontology-material-labels";
+import { OntologyRoleBindings } from "./ontology-role-bindings";
 import { OntologyGovernance } from "./ontology-governance";
 import { OntologyExtractionPanel } from "./ontology-extraction-panel";
 
@@ -129,6 +130,7 @@ function WorkspaceMaterials({ wsId }: { wsId: string }) {
         </section>
       </div>
       <OntologyGovernance wsId={wsId} />
+      <OntologyRoleBindings wsId={wsId} />
       <OntologyExtractionPanel wsId={wsId} materials={materials.data?.items ?? []} canMaintain={canMaintain} />
     </div>
   );

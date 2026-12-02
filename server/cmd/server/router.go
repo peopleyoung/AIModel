@@ -1750,6 +1750,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
 					r.Get("/ontology/publications", h.ListOntologyPublicationLibrary)
+					r.Get("/ontology/role-bindings", h.ListOntologyRoleBindings)
+					r.Put("/ontology/role-bindings", h.SaveOntologyRoleBinding)
+					r.Post("/ontology/role-bindings/preview", h.PreviewOntologyRoleBinding)
+					r.Get("/ontology/role-consumer", h.GetTaskOntologyRoleConsumer)
 					r.Get("/stage-review-policies", h.GetStageReviewPolicies)
 					r.Put("/stage-review-policies/{checkpoint}", h.SetStageReviewPolicy)
 					r.Route("/ontology/extractions", func(r chi.Router) {

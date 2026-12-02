@@ -253,5 +253,36 @@
       "removed": "Removed",
       "unknown": "Unknown change"
     }
+  },
+  "binding": {
+    "title": "Role bindings",
+    "refresh": "Refresh bindings",
+    "configure": "Configure binding",
+    "readonly": "Workspace administrators manage role bindings.",
+    "empty": "No role bindings.",
+    "error": "The binding could not be loaded or saved. Refresh the current configuration and retry.",
+    "active": "Available",
+    "blocked": "Unavailable",
+    "preview": "Preview role definitions",
+    "edit": "Edit binding",
+    "revoke": "Revoke binding",
+    "confirm_revoke": "Confirm revocation",
+    "revoke_help": "Revocation blocks new runs and further authorized use of this binding.",
+    "scope_help": "The first binding requires every participating agent in this squad to have a compatible role binding.",
+    "squad": "Squad",
+    "agent": "Existing member agent",
+    "ontology": "Published ontology",
+    "choose": "Choose…",
+    "role": "Role name",
+    "definitions": "Role definitions",
+    "common_help": "Common objects and rules are included automatically. Referenced definitions are included in the preview.",
+    "add_module": "Group selected definitions into a module",
+    "module_name": "Module name",
+    "remove_module": "Remove module",
+    "replace_help": "This replaces binding revision {{revision}} for this member in this squad.",
+    "save": "Save binding",
+    "cancel": "Cancel",
+    "permissions_help": "Definitions grant no extra data, tool, shell or credential permissions.",
+    "gap": "No authorized connector is bound; this capability cannot execute."
   }
 }

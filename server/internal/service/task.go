@@ -4239,6 +4239,27 @@ func (s *TaskService) StartTaskForClaim(ctx context.Context, claim db.LockAgentT
 	if err != nil {
 		return nil, fmt.Errorf("lock task start claim: %w", err)
 	}
+
+	roleSquad, err := ontologyTaskSquad(task)
+	if err != nil {
+		return nil, fmt.Errorf("ontology context unavailable: %w", pgx.ErrNoRows)
+	}
+	if roleSquad.Valid {
+		runtime, err := qtx.GetAgentRuntime(ctx, task.RuntimeID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := qtx.LockStageReviewWorkspace(ctx, runtime.WorkspaceID); err != nil {
+			return nil, err
+		}
+		bindings := &OntologyBindingService{Queries: qtx, TxStarter: s.TxStarter}
+		if _, err := bindings.resolveRun(ctx, qtx, runtime.WorkspaceID, runtime.OwnerID, task, false); err != nil {
+			if OntologyBindingUnavailable(err) {
+				return nil, fmt.Errorf("ontology role unavailable: %w", pgx.ErrNoRows)
+			}
+			return nil, err
+		}
+	}
 	replay := task.Status == "running"
 	if !replay {
 		task, err = qtx.StartAgentTaskWithSupplement(ctx, db.StartAgentTaskWithSupplementParams{

@@ -1,3 +1,4 @@
+import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
@@ -3180,6 +3181,24 @@ export class ApiClient {
     if (before) params.set("before", String(before));
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions?${params}`);
     return parseWithFallback<OntologyCandidateHistory | null>(raw, OntologyCandidateHistorySchema, null, { endpoint: "GET ontology candidate revisions" });
+  }
+  async listOntologyRoleBindings(wsId: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings`);
+    const result = parseWithFallback<OntologyRoleBindings | null>(raw, OntologyRoleBindingsSchema, null, { endpoint: "GET ontology role bindings" });
+    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
+  }
+  async previewOntologyRoleBinding(wsId: string, input: OntologyRoleBindingInput) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings/preview`, { method: "POST", body: JSON.stringify(ontologyRoleBindingBody(input)) });
+    const result = parseWithFallback<OntologyRolePreview | null>(raw, OntologyRolePreviewSchema, null, { endpoint: "POST ontology role preview" });
+    const c = result?.consumer;
+    return c?.workspaceId === wsId && c.squadId === input.squadId && c.agentId === input.agentId && c.extractionId === input.extractionId && c.version === input.version && c.contentDigest === input.contentDigest && c.role === input.role && JSON.stringify(c.modules) === JSON.stringify(input.modules) && input.elementIds.every(id => c.elements.some(e => e.id === id)) ? result : null;
+  }
+  async saveOntologyRoleBinding(wsId: string, input: OntologyRoleBindingInput) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings`, { method: "PUT", body: JSON.stringify(ontologyRoleBindingBody(input)) });
+    const result = parseWithFallback<OntologyRoleBinding | null>(raw, OntologyRoleBindingSchema, null, { endpoint: "PUT ontology role binding" });
+    return result?.workspaceId === wsId && result.squadId === input.squadId && result.agentId === input.agentId && result.state === input.state &&
+      result.input.clientToken === input.clientToken && result.revision === input.expectedRevision + 1 &&
+      result.consumer.extractionId === input.extractionId && result.consumer.version === input.version && result.consumer.contentDigest === input.contentDigest && result.consumer.role === input.role ? result : null;
   }
   async listOntologyPublicationLibrary(wsId: string, before = "") {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/publications${before ? `?before=${encodeURIComponent(before)}` : ""}`);

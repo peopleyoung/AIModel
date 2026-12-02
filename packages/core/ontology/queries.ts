@@ -78,3 +78,11 @@ export function ontologyPublicationLibraryOptions(wsId: string, before = "") {
   const result = await api.listOntologyPublicationLibrary(wsId, before); if (!result) throw new Error("Invalid ontology library"); return result;
  }, enabled: !!wsId });
 }
+
+export function ontologyRoleBindingsOptions(wsId: string) {
+  return queryOptions({ queryKey: [...ontologyKeys.all(wsId), "role-bindings"], queryFn: async () => {
+    const result = await api.listOntologyRoleBindings(wsId);
+    if (!result) throw new Error("Invalid role binding response");
+    return result;
+  }, enabled: !!wsId });
+}

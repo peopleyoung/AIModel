@@ -41,6 +41,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
 	extractionTool := descriptor(nuwa.ExtractionToolName, nuwa.ExtractionDescription, nuwa.ExtractionParameters)
 	tools = append(tools, extractionTool)
+	tools = append(tools, descriptor("multica_get_role_view", "Read the fixed business role definitions and implementation gaps authorized for this exact run. This grants no extra tool or data permissions.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)))
 	tools = append(tools, harnessAssetTools()...)
 	probe := nuwa.NewSession(os.Getenv("MULTICA_NUWA_DIR"), task.WorkspaceID, task.ID)
 	tools = append(tools, descriptor(nuwa.ToolName, nuwa.Description, nuwa.Parameters))
@@ -110,6 +111,15 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			case task.Preannotation == nil && call.Name == "multica_request":
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)
+				text(raw)
+			case task.Preannotation == nil && call.Name == "multica_get_role_view":
+				var args map[string]json.RawMessage
+				if json.Unmarshal(call.Arguments, &args) != nil || args == nil || len(args) != 0 {
+					err = errors.New("role view accepts no arguments")
+					break
+				}
+				raw, requestErr := harnessBusinessRequest(c, run, baseURL, task, env, []byte(`{"method":"GET","path":"/api/workspaces/`+task.WorkspaceID+`/ontology/role-consumer"}`))
+				err = requestErr
 				text(raw)
 			case task.Preannotation == nil && call.Name == nuwa.ExtractionToolName:
 				var raw []byte
@@ -232,6 +242,7 @@ func harnessBusinessRequest(ctx context.Context, run *Client, base string, task 
 	}
 	ontologyRoot := "/api/workspaces/" + task.WorkspaceID + "/ontology/extractions"
 	allowed = allowed || u.Path == ontologyRoot || strings.HasPrefix(u.Path, ontologyRoot+"/")
+	allowed = allowed || (input.Method == http.MethodGet && u.Path == "/api/workspaces/"+task.WorkspaceID+"/ontology/role-consumer")
 	if !allowed || strings.Contains(u.Path, "credential") || strings.Contains(u.Path, "webhook-connection") || strings.HasSuffix(u.Path, "/env") {
 		return nil, errors.New("business endpoint unavailable")
 	}

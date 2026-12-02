@@ -11,6 +11,7 @@ const (
 	SourceWorkspace = "workspace"
 	SourceBuiltin   = "builtin"
 	SourcePlugin    = "plugin"
+	SourceOntology  = "ontology"
 )
 
 type File struct {

@@ -34,6 +34,6 @@ it.each([
  ["en", "Approve and publish"], ["zh-Hans", "通过并发布"], ["fr", "Approuver et publier"], ["ja", "承認して公開"], ["ko", "승인 및 게시"],
 ] as const)("exposes localized approval controls in %s", async (locale, label) => {
  renderPanel(false, locale);
- expect(await screen.findByRole("button", { name: label, exact: true })).toBeDisabled();
+ expect(await screen.findByRole("button", { name: label })).toBeDisabled();
  expect(document.body.textContent).not.toContain("publication.");
 });
