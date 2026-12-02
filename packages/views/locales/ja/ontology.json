@@ -775,5 +775,41 @@
       "operation_unconfirmed": "元の操作の外部結果が未確認です。本番運用担当者に確認してください。",
       "observation_mismatch": "観測されたサービスが承認済みのデプロイと一致しません。"
     }
+  },
+  "monitor": {
+    "title": "本番監視",
+    "unconfigured": "しきい値未設定",
+    "configure": "しきい値を編集",
+    "observe": "監視シグナルを取得",
+    "error": "監視を更新できませんでした。再試行する前に状態を更新してください。",
+    "threshold_help": "0 から 100 のスコアを入力します。リソース使用量とドリフトは高いほど、正常性と検証済み品質は低いほど悪化を示します。",
+    "alert": "アラートのしきい値",
+    "recover": "復旧のしきい値",
+    "save": "しきい値を保存",
+    "drift_alert": "モデル品質を判断する前にドリフトを調査してください。",
+    "evidence": "証拠 {{reference}}",
+    "pause_id": "リリース一時停止 {{id}}",
+    "states": {
+      "enabled": "監視は有効です",
+      "policy_required": "監視を有効にするにはしきい値を設定してください。",
+      "connector_unavailable": "監視コネクタを利用できません",
+      "historical_deployment": "過去のデプロイ",
+      "unknown": "監視状態は不明です"
+    },
+    "kinds": {
+      "health": "サービスの正常性",
+      "resources": "リソース使用量",
+      "drift": "データドリフト",
+      "quality": "検証済みモデル品質",
+      "unknown": "不明なシグナル"
+    },
+    "dispositions": {
+      "normal": "アラートのしきい値未到達",
+      "alert": "アラート発生",
+      "recovery_observed": "復旧のしきい値に到達",
+      "historical": "過去の観測",
+      "unconfigured": "しきい値未設定",
+      "unknown": "結果不明"
+    }
   }
 }

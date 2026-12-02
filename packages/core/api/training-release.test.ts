@@ -99,3 +99,16 @@ it("keeps a paused target blocked when a response still advertises submission", 
   await expect(client.pauseTrainingRelease(ws, process, release, { clientToken: review, reason: "Investigate", confirmed: true }))
     .rejects.toThrow("Invalid training release pause");
 });
+
+it("keeps incomplete monitoring unavailable and rejects wrong observation identities", async () => {
+  const status = { deployment_id: release, state: "enabled", revision: 1, configured_by: ws,
+    rules: {}, can_configure: true, can_poll: true, events: [] };
+  respond(status);
+  await expect(client.trainingDeploymentMonitoring(ws, process, release)).resolves.toMatchObject({
+    state: "unknown", canConfigure: false, canPoll: false,
+  });
+  respond({ ...status, events: [{ id: "monitor-signal", deployment_id: review, workspace_id: ws, model_version_id: ws,
+    external_id: "external", target_environment: "production", target_service: "detector", observed_at: date,
+    evidence: "health-summary", value: 25, kind: "health", disposition: "alert", policy_revision: 1 }] });
+  await expect(client.trainingDeploymentMonitoring(ws, process, release)).rejects.toThrow("Invalid training deployment monitoring");
+});

@@ -16,7 +16,7 @@ import (
 )
 
 func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
-	for _, scenario := range []string{"recover", "executor_evaluation", "revoked", "revoked_active", "ontology_revoked_active", "bad_manifest", "cancel_race", "fenced"} {
+	for _, scenario := range []string{"recover", "deployment_monitor", "executor_evaluation", "revoked", "revoked_active", "ontology_revoked_active", "bad_manifest", "cancel_race", "fenced"} {
 		t.Run(scenario, func(t *testing.T) {
 			connectors := []string{ontologyexec.TrainingSubmission}
 			if scenario == "recover" {
@@ -38,7 +38,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 			frozen := testutil.Call(t, testHandler.SaveTrainingDataset, scope.request("POST", "/", scope.owner, dataset, params...)).Want(201).Map()
 			decideDataset(t, scope, process, requestDatasetReview(t, scope, process, frozen), scope.owner, "approve", 1, 200)
 
-			runner := &fakeTrainingExecutor{lostEnsure: scenario == "recover", complete: scenario == "recover" || scenario == "executor_evaluation", evaluation: scenario == "executor_evaluation"}
+			runner := &fakeTrainingExecutor{lostEnsure: scenario == "recover" || scenario == "deployment_monitor", complete: scenario == "recover" || scenario == "deployment_monitor" || scenario == "executor_evaluation", evaluation: scenario == "executor_evaluation"}
 			descriptor := runner.Descriptor()
 			svc := &service.AssetTrainingService{Queries: testHandler.Queries, TxStarter: testHandler.TxStarter,
 				Transfers: testHandler.AssetTransfers, Executors: map[string]trainingexec.Executor{descriptor.ID: runner},
@@ -232,7 +232,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 					report["model_version_id"] != observed.OutputVersionID.String() || report["reference"] != observed.ExternalJobID {
 					t.Fatalf("incorrect executor provenance: %v", report)
 				}
-			case "recover":
+			case "recover", "deployment_monitor":
 				step("preparing") // ensure is accepted by the adapter, then the response is lost.
 				restarted := *svc
 				svc = &restarted
@@ -269,7 +269,10 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				if err != nil || v.PublicationStatus != "draft" || v.VerificationStatus != "verified" || v.ReviewStatus != "unknown" {
 					t.Fatalf("candidate was not registered as a verified draft awaiting review: %+v, %v", v, err)
 				}
-				testTrainingRunAcceptance(t, scope, other, id, observed, plan)
+				testTrainingRunAcceptance(t, scope, other, id, observed, plan, scenario == "deployment_monitor")
+				if scenario == "deployment_monitor" {
+					return
+				}
 				statusArgs := service.OntologyBehaviorRequest{OperationID: uuid.NewString(), ConnectorVersion: ontologyexec.DeploymentStatus,
 					BehaviorID: claimed.Task.Ontology.Execution.Mappings[1].BehaviorID, Parameters: []byte(`{}`)}
 				receipt := testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", statusArgs)).Want(200).Map()

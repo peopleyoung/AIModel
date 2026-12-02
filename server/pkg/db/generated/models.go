@@ -2112,6 +2112,28 @@ type TrainingIteration struct {
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingMonitorPolicy struct {
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	TargetEnvironment  string             `json:"target_environment"`
+	TargetService      string             `json:"target_service"`
+	ConnectorVersion   string             `json:"connector_version"`
+	TargetPolicyDigest string             `json:"target_policy_digest"`
+	Revision           int32              `json:"revision"`
+	ConfiguredBy       pgtype.UUID        `json:"configured_by"`
+	Rules              []byte             `json:"rules"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TrainingMonitorSignal struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	DeploymentID pgtype.UUID        `json:"deployment_id"`
+	SignalID     string             `json:"signal_id"`
+	Kind         string             `json:"kind"`
+	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+	RecordedAt   pgtype.Timestamptz `json:"recorded_at"`
+	Document     []byte             `json:"document"`
+}
+
 type TrainingPlanRevision struct {
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
 	ProcessID     pgtype.UUID        `json:"process_id"`

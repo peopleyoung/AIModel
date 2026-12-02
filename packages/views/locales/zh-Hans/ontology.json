@@ -775,5 +775,41 @@
       "operation_unconfirmed": "原操作的外部结果待核实，请联系生产运维人员。",
       "observation_mismatch": "观测到的服务与批准的部署不一致。"
     }
+  },
+  "monitor": {
+    "title": "生产监控",
+    "unconfigured": "未设阈值",
+    "configure": "编辑阈值",
+    "observe": "读取监控信号",
+    "error": "无法更新监控。请刷新状态后重试。",
+    "threshold_help": "填写 0 到 100 的分值。资源占用和漂移越高越差，健康和已核实质量越低越差。",
+    "alert": "告警阈值",
+    "recover": "恢复阈值",
+    "save": "保存阈值",
+    "drift_alert": "请先调查漂移，再判断模型质量。",
+    "evidence": "证据 {{reference}}",
+    "pause_id": "发布暂停记录 {{id}}",
+    "states": {
+      "enabled": "监控已启用",
+      "policy_required": "设置阈值以启用监控。",
+      "connector_unavailable": "监控连接器不可用",
+      "historical_deployment": "历史部署",
+      "unknown": "监控状态未知"
+    },
+    "kinds": {
+      "health": "服务健康",
+      "resources": "资源占用",
+      "drift": "数据漂移",
+      "quality": "已核实的模型质量",
+      "unknown": "未知信号"
+    },
+    "dispositions": {
+      "normal": "未触及告警阈值",
+      "alert": "已告警",
+      "recovery_observed": "已达到恢复阈值",
+      "historical": "历史观测",
+      "unconfigured": "未设阈值",
+      "unknown": "未知结果"
+    }
   }
 }

@@ -15,19 +15,19 @@ import (
 type testReleaseTargets struct{ workspace string }
 
 func (f testReleaseTargets) Resolve(_ context.Context, ws pgtype.UUID, spec service.TrainingReleaseSpec) (service.TrainingReleaseTarget, bool) {
-	if ws.String() != f.workspace || spec.Target != "defect-service" || spec.ProgramDigest != strings.Repeat("a", 64) ||
+	if ws.String() != f.workspace || (spec.Target != "defect-service" && spec.Target != "unrelated-service") || spec.ProgramDigest != strings.Repeat("a", 64) ||
 		!strings.HasPrefix(spec.ConfigurationDigest, strings.Repeat("b", 63)) || spec.ValidationPolicy != "healthy-for-5m" ||
 		spec.RollbackDeployment != "previous-verified-deployment" {
 		return service.TrainingReleaseTarget{}, false
 	}
-	return service.TrainingReleaseTarget{Environment: "fixture-production", Service: "defect-service",
+	return service.TrainingReleaseTarget{Environment: "fixture-production", Service: spec.Target,
 		ConnectorVersion: "test-deployment/v1", PolicyDigest: strings.Repeat("d", 64),
 		CredentialsReady: true, MonitoringReady: true, RollbackReady: true,
 		ValidationCriteria: "Healthy for five minutes at approved coverage", RollbackModelManifest: strings.Repeat("1", 64),
 		RollbackProgramDigest: strings.Repeat("2", 64), RollbackConfigurationDigest: strings.Repeat("3", 64)}, true
 }
 
-func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun, acceptedReview string) {
+func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun, acceptedReview string, monitor bool) {
 	t.Helper()
 	dbfx.Cleanup(t, "DELETE FROM training_release_revision WHERE workspace_id=$1", scope.ws)
 	params := []string{"processId", process}
@@ -48,6 +48,9 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 			Batches: []int{10, 40, 100}, ValidationPolicy: "healthy-for-5m", RollbackDeployment: "previous-verified-deployment",
 			Impact: "Serve the detector on 10% of requests initially", RollbackPlan: "Restore the previous verified deployment",
 		},
+	}
+	if monitor {
+		input.Spec.Batches = []int{100}
 	}
 	save := func(actor string, status int) service.TrainingReleaseRevision {
 		t.Helper()
@@ -105,7 +108,30 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 		t.Fatalf("effective G5 has the wrong deployment or model identity: %+v", got)
 	}
 
-	testTrainingDeployment(t, scope, other, process, plan, review)
+	connector := testTrainingDeployment(t, scope, other, process, plan, review, monitor)
+	if monitor {
+		for _, target := range []string{"defect-service", "unrelated-service"} {
+			input.ExpectedRevision, input.ClientToken = plan.Revision, uuid.NewString()
+			input.Spec.ConfigurationDigest = strings.Repeat("b", 63) + "c"
+			input.Spec.Target = target
+			plan = save(scope.owner, 201)
+			request = service.TrainingProcessReviewInput{ExpectedRevision: plan.Revision, ContentDigest: plan.ContentDigest, ClientToken: uuid.NewString()}
+			review = open()
+			decision.ContentDigest, decision.ClientToken = plan.ContentDigest, uuid.NewString()
+			decide(scope.member, 200)
+			want := 409
+			if target == "unrelated-service" {
+				want = 202
+			}
+			testutil.Call(t, testHandler.SubmitTrainingDeployment, scope.request("POST", "/", scope.owner,
+				service.TrainingDeploymentInput{ReleaseID: plan.ID, ContentDigest: plan.ContentDigest, ReviewID: review.ID,
+					ClientToken: uuid.NewString(), Reason: "Submit independently approved change", Confirmed: true}, params...)).Want(want)
+		}
+		if connector.submissions != 2 || connector.request.Plan.Target.Service != "unrelated-service" {
+			t.Fatal("automatic pause did not isolate the affected target")
+		}
+		return
+	}
 
 	revisions := make(chan int, 2)
 	for _, suffix := range []string{"c", "d"} {

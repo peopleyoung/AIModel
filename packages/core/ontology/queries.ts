@@ -173,6 +173,15 @@ export function trainingDeploymentsOptions(wsId: string, processId: string) {
   return queryOptions({
     queryKey: [...trainingProcessKeys.all(wsId), "deployments", processId],
     queryFn: () => api.listTrainingDeployments(wsId, processId),
+    refetchInterval: query => query.state.data?.canObserve && query.state.data.items.length > 0 ? 30_000 : false,
     enabled: !!wsId && !!processId,
+  });
+}
+
+export function trainingMonitoringOptions(wsId: string, processId: string, deploymentId: string) {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), processId, "monitoring", deploymentId],
+    queryFn: () => api.trainingDeploymentMonitoring(wsId, processId, deploymentId),
+    staleTime: 15_000,
   });
 }

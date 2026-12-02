@@ -9,7 +9,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun, plan service.TrainingPlanInput) {
+func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun, plan service.TrainingPlanInput, monitor bool) {
 	t.Helper()
 	params := []string{"processId", process, "runId", run.ID.String()}
 	get := func() map[string]any {
@@ -86,7 +86,7 @@ func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestSc
 	if output.Version.PublicationStatus != "draft" {
 		t.Fatalf("acceptance published the version: %+v", output.Version)
 	}
-	testTrainingRelease(t, scope, other, process, run, review["id"].(string))
+	testTrainingRelease(t, scope, other, process, run, review["id"].(string), monitor)
 	assignPublicationReviewer(t, scope, "G4", 1, scope.member)
 	if revoked := get(); revoked["state"] != "invalidated" || revoked["accepted"] != nil {
 		t.Fatalf("revoked reviewer retained acceptance: %v", revoked)

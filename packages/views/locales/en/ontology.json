@@ -775,5 +775,41 @@
       "operation_unconfirmed": "The original operation has no confirmed external result. Verify it with the production operator.",
       "observation_mismatch": "The observed service does not match the approved deployment."
     }
+  },
+  "monitor": {
+    "title": "Production monitoring",
+    "unconfigured": "Thresholds unset",
+    "configure": "Edit thresholds",
+    "observe": "Read monitoring signals",
+    "error": "Could not update monitoring. Refresh the status before retrying.",
+    "threshold_help": "Enter scores from 0 to 100. Higher resource usage and drift are worse. Lower health and verified quality are worse.",
+    "alert": "Alert threshold",
+    "recover": "Recovery threshold",
+    "save": "Save thresholds",
+    "drift_alert": "Investigate the drift before drawing conclusions about model quality.",
+    "evidence": "Evidence {{reference}}",
+    "pause_id": "Release pause {{id}}",
+    "states": {
+      "enabled": "Monitoring enabled",
+      "policy_required": "Set thresholds to enable monitoring.",
+      "connector_unavailable": "Monitoring connector unavailable",
+      "historical_deployment": "Historical deployment",
+      "unknown": "Monitoring status unknown"
+    },
+    "kinds": {
+      "health": "Service health",
+      "resources": "Resource usage",
+      "drift": "Data drift",
+      "quality": "Verified model quality",
+      "unknown": "Unknown signal"
+    },
+    "dispositions": {
+      "normal": "Within alert threshold",
+      "alert": "Alert raised",
+      "recovery_observed": "Recovery threshold met",
+      "historical": "Historical observation",
+      "unconfigured": "Thresholds unset",
+      "unknown": "Unknown result"
+    }
   }
 }

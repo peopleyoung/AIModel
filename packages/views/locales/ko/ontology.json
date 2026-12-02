@@ -775,5 +775,41 @@
       "operation_unconfirmed": "기존 작업의 외부 결과를 확인하지 못했습니다. 프로덕션 운영자에게 확인하세요.",
       "observation_mismatch": "관측한 서비스가 승인된 배포와 일치하지 않습니다."
     }
+  },
+  "monitor": {
+    "title": "프로덕션 모니터링",
+    "unconfigured": "임계값 미설정",
+    "configure": "임계값 편집",
+    "observe": "모니터링 신호 읽기",
+    "error": "모니터링을 업데이트할 수 없습니다. 다시 시도하기 전에 새로고침하세요.",
+    "threshold_help": "0에서 100 사이의 점수를 입력하세요. 리소스 사용량과 드리프트는 높을수록 나쁩니다. 상태 및 검증된 품질은 낮을수록 나쁩니다.",
+    "alert": "알림 임계값",
+    "recover": "복구 임계값",
+    "save": "임계값 저장",
+    "drift_alert": "모델 품질을 판단하기 전에 드리프트를 조사하세요.",
+    "evidence": "증거 {{reference}}",
+    "pause_id": "릴리스 일시 중지 {{id}}",
+    "states": {
+      "enabled": "모니터링 활성화됨",
+      "policy_required": "임계값을 설정하여 모니터링을 활성화하세요.",
+      "connector_unavailable": "모니터링 커넥터를 사용할 수 없습니다",
+      "historical_deployment": "이전 배포",
+      "unknown": "모니터링 상태를 알 수 없습니다"
+    },
+    "kinds": {
+      "health": "서비스 상태",
+      "resources": "리소스 사용량",
+      "drift": "데이터 드리프트",
+      "quality": "검증된 모델 품질",
+      "unknown": "알 수 없는 신호"
+    },
+    "dispositions": {
+      "normal": "알림 임계값 미도달",
+      "alert": "알림 발생",
+      "recovery_observed": "복구 임계값 충족",
+      "historical": "이전 관측",
+      "unconfigured": "임계값 미설정",
+      "unknown": "알 수 없는 결과"
+    }
   }
 }

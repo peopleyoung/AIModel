@@ -775,5 +775,41 @@
       "operation_unconfirmed": "Le résultat externe de l’opération reste à confirmer. Vérifiez-le auprès de l’équipe de production.",
       "observation_mismatch": "Le service observé diffère du déploiement approuvé."
     }
+  },
+  "monitor": {
+    "title": "Supervision de production",
+    "unconfigured": "Seuils non définis",
+    "configure": "Modifier les seuils",
+    "observe": "Lire les signaux",
+    "error": "Impossible de mettre à jour la supervision. Actualisez avant de réessayer.",
+    "threshold_help": "Saisissez des scores de 0 à 100. Une utilisation des ressources ou une dérive élevée est défavorable. Un score de santé ou de qualité vérifiée faible est défavorable.",
+    "alert": "Seuil d’alerte",
+    "recover": "Seuil de rétablissement",
+    "save": "Enregistrer les seuils",
+    "drift_alert": "Examinez la dérive avant de conclure sur la qualité du modèle.",
+    "evidence": "Preuve {{reference}}",
+    "pause_id": "Suspension {{id}}",
+    "states": {
+      "enabled": "Supervision activée",
+      "policy_required": "Définissez les seuils pour activer la supervision.",
+      "connector_unavailable": "Connecteur de supervision indisponible",
+      "historical_deployment": "Déploiement antérieur",
+      "unknown": "État de supervision inconnu"
+    },
+    "kinds": {
+      "health": "Santé du service",
+      "resources": "Utilisation des ressources",
+      "drift": "Dérive des données",
+      "quality": "Qualité vérifiée du modèle",
+      "unknown": "Signal inconnu"
+    },
+    "dispositions": {
+      "normal": "Seuil d’alerte non atteint",
+      "alert": "Alerte déclenchée",
+      "recovery_observed": "Seuil de rétablissement atteint",
+      "historical": "Observation antérieure",
+      "unconfigured": "Seuils non définis",
+      "unknown": "Résultat inconnu"
+    }
   }
 }

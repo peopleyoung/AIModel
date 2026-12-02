@@ -7,6 +7,7 @@ import { trainingDeploymentsOptions, trainingProcessKeys, type TrainingDeploymen
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
+import { TrainingMonitor } from "./training-monitor";
 import { useOperationToken } from "./use-operation-token";
 
 export function TrainingDeploymentPanel({ release, disabled }: { release: TrainingRelease; disabled: boolean }) {
@@ -75,7 +76,8 @@ export function TrainingDeploymentPanel({ release, disabled }: { release: Traini
     {submit.isError && <p role="alert">{t($ => $.deployment.submit_error)}</p>}
     {pauses.map(pause => <div key={pause.id} role="status" className="grid min-w-0 gap-1 rounded-md border p-2">
       <p>{t($ => $.deployment.paused_target, { environment: pause.targetEnvironment, service: pause.targetService })}</p>
-      <p className="break-words">{pause.reason}</p>
+      <p className="break-words">{pause.source === "monitoring" ?
+        t($ => $.monitor.kinds[pause.reason as keyof typeof $.monitor.kinds] ?? $.monitor.kinds.unknown) : pause.reason}</p>
       {pause.pausedBy && <p className="break-all text-caption">{t($ => $.deployment.paused_by, { user: pause.pausedBy })}</p>}
     </div>)}
     {items.map((item, index) => {
@@ -119,6 +121,7 @@ function DeploymentRecord({ item, canObserve, canPause, disabled, onObserved }: 
       aria-busy={observe.isPending} onClick={() => observe.mutate()}>{t($ => $.deployment.observe)}</Button>}
     {!canObserve && ["dispatching", "accepted", "deploying", "unknown", "unhealthy"].includes(item.state) &&
       <p>{t($ => $.deployment.connector_unavailable)}</p>}
+    {item.externalId && <TrainingMonitor item={item} disabled={disabled} />}
     {canPause && <PauseRelease item={item} disabled={disabled || observe.isPending} onPaused={onObserved} />}
     {observe.isError && <p role="alert">{t($ => $.deployment.read_error)}</p>}
     <details>

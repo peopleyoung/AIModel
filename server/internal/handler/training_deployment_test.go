@@ -18,6 +18,7 @@ type testTrainingDeploymentConnector struct {
 	reads       int
 	request     service.TrainingDeploymentRequest
 	state       string
+	signals     []service.TrainingMonitorSignal
 	changed     bool
 }
 
@@ -71,7 +72,7 @@ func (f *testTrainingDeploymentConnector) Observe(_ context.Context, request ser
 	return o, nil
 }
 
-func testTrainingDeployment(t *testing.T, scope, other ontologyMaterialTestScope, process string, release service.TrainingReleaseRevision, review service.TrainingReleaseReview) {
+func testTrainingDeployment(t *testing.T, scope, other ontologyMaterialTestScope, process string, release service.TrainingReleaseRevision, review service.TrainingReleaseReview, monitor bool) *testTrainingDeploymentConnector {
 	t.Helper()
 	dbfx.Cleanup(t, "DELETE FROM training_deployment WHERE workspace_id=$1", scope.ws)
 	dbfx.Cleanup(t, "DELETE FROM training_release_pause WHERE workspace_id=$1", scope.ws)
@@ -139,7 +140,12 @@ func testTrainingDeployment(t *testing.T, scope, other ontologyMaterialTestScope
 	if connector.submissions != 1 || connector.reads != 4 {
 		t.Fatalf("unexpected connector calls: %d submissions, %d reads", connector.submissions, connector.reads)
 	}
-	testTrainingRollout(t, scope, other, process, deployment.ID, input, connector)
+	if monitor {
+		testTrainingMonitoring(t, scope, other, process, deployment.ID, connector)
+	} else {
+		testTrainingRollout(t, scope, other, process, deployment.ID, input, connector)
+	}
+	return connector
 }
 
 func testTrainingRollout(t *testing.T, scope, other ontologyMaterialTestScope, process, first string, input service.TrainingDeploymentInput, connector *testTrainingDeploymentConnector) {

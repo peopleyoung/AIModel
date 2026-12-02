@@ -1,3 +1,4 @@
+import { TrainingMonitoringSchema, type TrainingMonitorInput, type TrainingMonitoring } from "./training-monitor-schemas";
 import {
   TrainingDeploymentSchema, TrainingDeploymentsSchema, TrainingReleasePauseSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
   type TrainingReleasePause, type TrainingReleasePauseInput,
@@ -3318,6 +3319,20 @@ export class ApiClient {
     const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment observation" });
     if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.id !== deploymentId) {
       throw new Error("Invalid training deployment observation");
+    }
+    return result;
+  }
+
+  async trainingDeploymentMonitoring(wsId: string, processId: string, deploymentId: string, input?: TrainingMonitorInput | "observe") {
+    const path = `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/monitoring`;
+    const raw = input === "observe" ? await this.fetch<unknown>(`${path}/observations`, { method: "POST" })
+      : await this.fetch<unknown>(path, input ? {
+        method: "PUT", body: JSON.stringify({ expected_revision: input.expectedRevision, rules: input.rules }),
+      } : undefined);
+    const result = parseWithFallback<TrainingMonitoring | null>(raw, TrainingMonitoringSchema, null, { endpoint: "training deployment monitoring" });
+    if (!result || result.deploymentId !== deploymentId || result.events.some(event => event.workspaceId !== wsId || event.deploymentId !== deploymentId) ||
+        (input && input !== "observe" && result.revision !== input.expectedRevision + 1)) {
+      throw new Error("Invalid training deployment monitoring");
     }
     return result;
   }
