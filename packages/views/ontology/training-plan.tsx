@@ -153,7 +153,7 @@ function PlanReview({ data, review, busy, onSaved }: { data: TrainingPlan; revie
   });
   const options = review.state === "approved" ? ["revoke"] as const : ["approve", "return", "reject"] as const;
   return <details open={review.canDecide}>
-    <summary>G3 · {t($ => $.publication.states[review.state])} · {t($ => $.revision)} {review.evidence.revision}</summary>
+    <summary>{"G3"} · {t($ => $.publication.states[review.state])} · {t($ => $.revision)} {review.evidence.revision}</summary>
     {review.waitingForReviewer && <p role="status">{t($ => $.plan.reviewer)}</p>}
     <PlanEvidence value={review.evidence} />
     <ul className="grid gap-1 text-caption">
