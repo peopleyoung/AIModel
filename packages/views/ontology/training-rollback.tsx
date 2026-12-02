@@ -61,7 +61,7 @@ function RollbackRecord({ record, item, pause, busy, canConfirm, canResume, canO
   const { workspaceId, processId } = item.plan;
   const action = record.state === "verified" ? "resume" : "confirm";
   const confirming = confirmingAction === action;
-  const operation = useMutation({
+  const operation = useMutation<TrainingRollback | TrainingReleasePause, Error, "confirm" | "observation" | "resume">({
     mutationFn: (mode: "confirm" | "observation" | "resume") => {
       if (mode === "observation") return api.writeTrainingRollback(workspaceId, processId, item.id, { action: mode, id: record.id });
       const input = { reason: reason.trim(), confirmed, contentDigest: record.contentDigest };
