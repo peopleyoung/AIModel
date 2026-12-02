@@ -73,14 +73,15 @@ type OntologyRoleBinding struct {
 }
 
 type OntologyRunBinding struct {
-	Execution      *OntologyExecutionPolicy `json:"execution,omitempty"`
-	TaskID         string                   `json:"task_id"`
-	Attempt        int32                    `json:"attempt"`
-	DispatchedAt   string                   `json:"dispatched_at"`
-	BindingID      string                   `json:"binding_id"`
-	Revision       int32                    `json:"revision"`
-	ConsumerDigest string                   `json:"consumer_digest"`
-	Consumer       OntologyRoleConsumer     `json:"consumer"`
+	TrainingProcess *TrainingProcessContext  `json:"training_process,omitempty"`
+	Execution       *OntologyExecutionPolicy `json:"execution,omitempty"`
+	TaskID          string                   `json:"task_id"`
+	Attempt         int32                    `json:"attempt"`
+	DispatchedAt    string                   `json:"dispatched_at"`
+	BindingID       string                   `json:"binding_id"`
+	Revision        int32                    `json:"revision"`
+	ConsumerDigest  string                   `json:"consumer_digest"`
+	Consumer        OntologyRoleConsumer     `json:"consumer"`
 }
 
 type OntologyBindingService struct {
@@ -376,9 +377,6 @@ func (s *OntologyBindingService) ResolveRun(ctx context.Context, ws, actor pgtyp
 	if err != nil {
 		return nil, err
 	}
-	if !squad.Valid {
-		return nil, nil
-	}
 	task.SquadID = squad
 	tx, err := s.TxStarter.Begin(ctx)
 	if err != nil {
@@ -403,6 +401,10 @@ func (s *OntologyBindingService) resolveRun(ctx context.Context, q *db.Queries, 
 	if err != nil {
 		return nil, err
 	}
+	pinned, process, err := (&TrainingProcessService{Queries: q, TxStarter: s.TxStarter}).resolveTask(ctx, q, ws, actor, task)
+	if err != nil {
+		return nil, err
+	}
 	if !squad.Valid {
 		return nil, nil
 	}
@@ -422,6 +424,9 @@ func (s *OntologyBindingService) resolveRun(ctx context.Context, q *db.Queries, 
 	if err != nil || b.State != "active" {
 		return nil, ErrOntologyExtractionConflict
 	}
+	if pinned != nil {
+		b = *pinned
+	}
 	if _, err = s.preview(ctx, q, ws, actor, b.Input); err != nil {
 		return nil, err
 	}
@@ -429,6 +434,7 @@ func (s *OntologyBindingService) resolveRun(ctx context.Context, q *db.Queries, 
 		return nil, ErrOntologyExtractionConflict
 	}
 	run := OntologyRunBinding{TaskID: task.ID.String(), Attempt: task.Attempt, DispatchedAt: task.DispatchedAt.Time.UTC().Format(time.RFC3339Nano), BindingID: b.ID, Revision: b.Revision, ConsumerDigest: b.ConsumerDigest, Consumer: b.Consumer}
+	run.TrainingProcess = process
 	run.Execution = ontologyExecutionPolicy(b)
 	old, err := q.GetOntologyRunBinding(ctx, db.GetOntologyRunBindingParams{WorkspaceID: ws, TaskID: task.ID, Attempt: task.Attempt, DispatchedAt: task.DispatchedAt})
 	if err == nil {

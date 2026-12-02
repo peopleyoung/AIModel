@@ -308,5 +308,54 @@
       "connector_mismatch": "커넥터 버전이 고정된 연결과 다릅니다.",
       "unknown": "알 수 없는 계약으로 실행이 차단되었습니다."
     }
+  },
+  "training": {
+    "title": "학습 업무 프로세스",
+    "create": "학습 프로세스 만들기",
+    "empty": "학습 프로세스가 없습니다.",
+    "name": "프로세스 이름",
+    "owner": "책임자",
+    "roles": "고정 멤버 역할",
+    "reason": "수정 사유",
+    "save": "학습 프로세스 저장",
+    "edit": "목표 수정",
+    "request": "G1 검토 요청",
+    "revision_impact": "목표 또는 평가 기준 변경 시 해당 G1 승인이 무효화됩니다. 이름과 책임자 변경은 승인을 유지합니다.",
+    "fixed_ontology": "고정 온톨로지",
+    "digest": "목표 다이제스트",
+    "identity": "프로세스 ID",
+    "waiting": "대기 사유",
+    "next_data": "다음: 데이터를 준비하고 G2 검토를 요청하세요. G1은 학습 권한을 부여하지 않습니다.",
+    "expires": "검토 만료일",
+    "review_evidence": "이 검토의 고정 근거",
+    "approval_impact": "승인하면 이 정확한 목표에 따라 데이터를 준비할 수 있습니다. 학습과 운영 배포에는 별도 승인이 필요합니다.",
+    "confirm": "위의 정확한 목표, 평가 기준, 고정 온톨로지와 멤버 역할을 확인했습니다.",
+    "related_runs": "연결된 실행",
+    "run_id": "대기 중인 실행 ID",
+    "link": "실행 연결",
+    "link_help": "이 스쿼드의 고정 역할에 속한 대기 중인 실행만 연결할 수 있습니다. 할당, 시작, 도구 실행 시 G1을 확인합니다.",
+    "history": "수정 이력",
+    "error": "작업이 실패했습니다. 입력은 유지됩니다. 다시 시도하거나 충돌 시 최신 프로세스를 불러오세요.",
+    "fields": {
+      "goal": "학습 목표",
+      "scope": "업무 범위",
+      "successCriteria": "성공 기준",
+      "evaluationProtocol": "평가 기준"
+    },
+    "stages": {
+      "objectives": "목표 및 G1 검토",
+      "data_preparation": "데이터 준비",
+      "unknown": "알 수 없는 단계"
+    },
+    "blocked": {
+      "not_requested": "G1 검토를 요청하세요.",
+      "pending": "권한이 있는 담당자의 G1 검토가 필요합니다.",
+      "binding": "고정 역할 또는 온톨로지를 사용할 수 없습니다.",
+      "owner": "현재 워크스페이스 멤버를 책임자로 지정하세요."
+    },
+    "decision_reason": "G1 결정 사유",
+    "approve": "목표 승인",
+    "review_heading": "G1",
+    "refresh": "프로세스 새로 고침"
   }
 }

@@ -86,3 +86,23 @@ export function ontologyRoleBindingsOptions(wsId: string) {
     return result;
   }, enabled: !!wsId });
 }
+
+export const trainingProcessKeys = {
+ all: (wsId: string) => ["training-processes", wsId] as const,
+ list: (wsId: string, before = "") => ["training-processes", wsId, "list", before] as const,
+ detail: (wsId: string, id: string) => ["training-processes", wsId, "detail", id] as const,
+ history: (wsId: string, id: string, before: number) => ["training-processes", wsId, "history", id, before] as const,
+};
+export function trainingProcessesOptions(wsId: string, before = "") {
+ return queryOptions({ queryKey: trainingProcessKeys.list(wsId, before), queryFn: async () => { const result = await api.listTrainingProcesses(wsId, before); if (!result) throw new Error("Invalid training processes"); return result; }, enabled: !!wsId, refetchInterval: 10000 });
+}
+export function trainingProcessOptions(wsId: string, id: string) {
+ return queryOptions({ queryKey: trainingProcessKeys.detail(wsId, id), queryFn: async () => { const result = await api.getTrainingProcess(wsId, id); if (!result) throw new Error("Invalid training process"); return result; }, enabled: !!wsId && !!id, refetchInterval: 5000 });
+}
+export function trainingProcessHistoryOptions(wsId: string, id: string, before = 2147483647) {
+ return queryOptions({ queryKey: trainingProcessKeys.history(wsId, id, before), queryFn: async () => { const result = await api.listTrainingProcessHistory(wsId, id, before); if (!result) throw new Error("Invalid training process history"); return result; }, enabled: !!wsId && !!id });
+}
+
+export function trainingProcessReviewsOptions(wsId: string, id: string, before = "") {
+ return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "reviews", id, before], queryFn: async () => {const result=await api.listTrainingProcessReviews(wsId,id,before);if(!result)throw new Error("Invalid G1 review history");return result;},enabled:!!wsId && !!id,refetchInterval:5000 });
+}

@@ -1,3 +1,4 @@
+import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
@@ -3086,6 +3087,45 @@ export class ApiClient {
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async listTrainingProcesses(wsId: string, before = "") {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+    const result = parseWithFallback<TrainingProcesses | null>(raw, TrainingProcessesSchema, null, { endpoint: "GET training processes" });
+    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
+  }
+  async getTrainingProcess(wsId: string, id: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}`);
+    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "GET training process" });
+    return result?.workspaceId === wsId && result.id === id ? result : null;
+  }
+  async saveTrainingProcess(wsId: string, id: string | null, input: TrainingProcessInput) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes${id ? `/${encodeURIComponent(id)}/revisions` : ""}`, { method: "POST", body: JSON.stringify(trainingProcessBody(input)) });
+    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "POST training process revision" });
+    return result?.workspaceId === wsId && (!id || result.id === id) ? result : null;
+  }
+  async requestTrainingProcessReview(wsId: string, id: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
+    const result = parseWithFallback<TrainingProcessReview | null>(raw, TrainingProcessReviewSchema, null, { endpoint: "POST G1 review" });
+    return result?.workspaceId === wsId && result.processId === id && result.contentDigest === input.contentDigest ? result : null;
+  }
+  async decideTrainingProcessReview(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
+    const result = parseWithFallback<TrainingProcessReview | null>(raw, TrainingProcessReviewSchema, null, { endpoint: "POST G1 decision" });
+    return result?.workspaceId === wsId && result.processId === id && result.id === reviewId && result.contentDigest === input.contentDigest ? result : null;
+  }
+  async listTrainingProcessReviews(wsId: string, id: string, before = "") {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+    const result = parseWithFallback<TrainingProcessReviews | null>(raw, TrainingProcessReviewsSchema, null, { endpoint:"GET G1 reviews" });
+    return result?.items.every(item => item.workspaceId === wsId && item.processId === id) ? result : null;
+  }
+  async listTrainingProcessHistory(wsId: string, id: string, before = 2147483647) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/revisions?before=${before}`);
+    return parseWithFallback<TrainingProcessHistory | null>(raw, TrainingProcessHistorySchema, null, { endpoint: "GET training process history" });
+  }
+  async linkTrainingProcessTask(wsId: string, id: string, input: { taskId: string; expectedRevision: number; clientToken: string }) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/tasks`, { method: "POST", body: JSON.stringify({ task_id: input.taskId, expected_revision: input.expectedRevision, client_token: input.clientToken }) });
+    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "POST training process task" });
+    return result?.workspaceId === wsId && result.id === id ? result : null;
   }
   async listOntologySourceMaterials(wsId: string, cursor = "", limit = 50): Promise<{ items: OntologySourceMaterial[]; nextCursor: string }> {
     const params = new URLSearchParams({ limit: String(limit) });

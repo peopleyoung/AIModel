@@ -308,5 +308,54 @@
       "connector_mismatch": "The connector version does not match the fixed mapping.",
       "unknown": "The execution contract is unknown. Execution is blocked."
     }
+  },
+  "training": {
+    "title": "Training processes",
+    "create": "Create training process",
+    "empty": "No training processes yet.",
+    "name": "Process name",
+    "owner": "Responsible person",
+    "roles": "Fixed member roles",
+    "reason": "Revision reason",
+    "save": "Save training process",
+    "edit": "Revise objectives",
+    "request": "Request G1 review",
+    "revision_impact": "An objective or evaluation change invalidates the corresponding G1 approval. Name and responsibility changes retain it.",
+    "fixed_ontology": "Fixed ontology",
+    "digest": "Objective digest",
+    "identity": "Process ID",
+    "waiting": "Waiting",
+    "next_data": "Next: prepare data and submit it for G2 review. G1 does not authorize training.",
+    "expires": "Review expires",
+    "review_evidence": "Fixed evidence for this review",
+    "approval_impact": "Approval permits data preparation against these exact objectives. Training and production require their own approvals.",
+    "confirm": "I confirm the exact objectives, evaluation protocol, fixed ontology and member roles shown above.",
+    "related_runs": "Related runs",
+    "run_id": "Queued run ID",
+    "link": "Link run",
+    "link_help": "Only queued runs from this squad and its fixed roles can be linked. G1 approval is checked at claim, start and tool execution.",
+    "history": "Revision history",
+    "error": "The operation failed. Your input is retained. Retry, or reload the latest process after a conflict.",
+    "fields": {
+      "goal": "Training goal",
+      "scope": "Business scope",
+      "successCriteria": "Success criteria",
+      "evaluationProtocol": "Evaluation protocol"
+    },
+    "stages": {
+      "objectives": "Objectives and G1 review",
+      "data_preparation": "Data preparation",
+      "unknown": "Unknown stage"
+    },
+    "blocked": {
+      "not_requested": "Request a G1 review.",
+      "pending": "An eligible person must review G1.",
+      "binding": "The fixed role binding or ontology is unavailable.",
+      "owner": "Assign a current workspace member as responsible person."
+    },
+    "decision_reason": "G1 decision reason",
+    "approve": "Approve objectives",
+    "review_heading": "G1",
+    "refresh": "Refresh processes"
   }
 }

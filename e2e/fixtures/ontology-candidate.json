@@ -1,0 +1,38 @@
+[
+  {
+    "name": "m1-object-model.yaml",
+    "content": "model_type: object\naggregates: [{name: RepairOrder, cn_name: Repair order, type: 读写对象, attributes: [{name: owner, type: string}]}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "m2-behavior-model.yaml",
+    "content": "model_type: behavior\nbehaviors: [{name: assign_owner, cn_name: Assign owner, type: 命令, object: RepairOrder, rules: [OwnerRequired], events: [OwnerAssigned]}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "m3-rule-model.yaml",
+    "content": "model_type: rule\nrules: [{name: OwnerRequired, cn_name: Owner required, type: 校验, message: Owner is required, object: RepairOrder, expr: owner != null, used_by: [assign_owner]}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "me-event-model.yaml",
+    "content": "model_type: event\nevents: [{name: OwnerAssigned, cn_name: Owner assigned, after: Assignment succeeds, producer: assign_owner, subscribers: []}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "m4-scene-model.yaml",
+    "content": "model_type: scene\nuse_cases: [{name: AssignRepair, cn_name: Assign repair, entry: assign_owner, steps: [{type: action, ref: assign_owner}, {type: check, ref: OwnerRequired}, {type: fact, ref: OwnerAssigned}]}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "m6-flow-model.yaml",
+    "content": "model_type: flow\nflows: [{name: RepairFlow, cn_name: Repair flow, objects: [RepairOrder], start: Start, end: End, activities: [{name: Start, type: 开始, next: Assign}, {name: Assign, type: 场景调用, use_case: AssignRepair, next: End}, {name: End, type: 结束}]}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "io-model.yaml",
+    "content": "model_type: io\ntables: [{name: repair_order, cn_name: Repair orders, object: RepairOrder, columns: [{name: owner, type: TEXT}]}]\nqueries: []\ncontracts: []\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "cases.yaml",
+    "content": "model_type: cases\ncases: [{name: AssignSuccess, cn_name: Successful assignment, given: An open order, when: Assign an owner, then: OwnerAssigned}]\nversion: '1.0'\nframework: v6\nphase: P2\ndomain: review-fixture\n"
+  },
+  {
+    "name": "manifest.json",
+    "content": "{\"model_type\":\"MANIFEST\",\"model_files\":[\"m1-object-model.yaml\",\"m2-behavior-model.yaml\",\"m3-rule-model.yaml\",\"me-event-model.yaml\",\"m4-scene-model.yaml\",\"m6-flow-model.yaml\"],\"io_file\":\"io-model.yaml\",\"cases_file\":\"cases.yaml\",\"human_approval\":false,\"production_enabled\":false,\"multica_extraction\":{\"g0_approved\":false,\"publication\":false,\"implementation_execution\":false}}"
+  }
+]

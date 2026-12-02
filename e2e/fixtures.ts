@@ -6,6 +6,7 @@
 
 import "./env";
 import pg from "pg";
+import { createHash, randomUUID } from "node:crypto";
 
 // `||` (not `??`) so an empty `NEXT_PUBLIC_API_URL=` in .env still falls
 // back to localhost. dotenv sets unset-vs-empty both as "" — treating them
@@ -92,6 +93,41 @@ export class TestApiClient {
     this.workspaceId = workspace.id;
     this.workspaceSlug = workspace.slug;
     return workspace;
+  }
+
+  async prepareTrainingProcessOntology(ownerId: string, artifacts: Array<{name: string; content: string}>) {
+    if (!this.workspaceId) throw new Error("A test workspace is required");
+    const wsId=this.workspaceId;
+    const post=async (path:string,body:unknown,method="POST") => {
+      const response=await this.authedFetch(path,{method,body:JSON.stringify(body)});
+      if(!response.ok)throw new Error(`Training fixture ${method} ${path}: ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const base=`/api/workspaces/${wsId}`;
+    const material=await post(`${base}/ontology/materials`,{name:"Synthetic repair procedure",material_type:"procedure",original_source:"Synthetic E2E fixture",source_version:"v1",code_nature:"not_code",access_scope:"workspace",content:"Assign an owner when a repair order opens."});
+    const extractionId=randomUUID();
+    const sources=[{material_id:material.material.id,revision:1,sha256:material.revision.sha256}];
+    const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
+    const document={document:{engine_version:"synthetic-e2e/v1",metamodel:"nuwa-six-model-v1",stages:[],cards:[],artifacts:artifacts.map(file=>({...file,sha256:hash(file.content)})),gaps:[],decisions:[]}};
+    // Substitute only the external extraction result. Candidate review, G0,
+    // publication, role binding and G1 all use real authenticated business APIs.
+    const database=new pg.Client(DATABASE_URL);await database.connect();
+    try {await database.query(`INSERT INTO ontology_extraction(id,build_id,workspace_id,created_by,client_token,input_digest,sources,state,document,operation_id) VALUES($1,$1,$2,$3,$4,$5,$6,'candidate_ready',$7,$8)`,[extractionId,wsId,ownerId,randomUUID(),hash(JSON.stringify(sources)),JSON.stringify(sources),JSON.stringify(document),randomUUID()]);}finally{await database.end();}
+    const extraction=`${base}/ontology/extractions/${extractionId}`;
+    const initial=await post(`${extraction}/candidate`,{});
+    const candidate=await post(`${extraction}/candidate/revisions`,{expected_revision:initial.revision,client_token:randomUUID(),reason:"Checked synthetic definitions against fixed source",artifacts:initial.artifacts.map((file:{name:string;content:string})=>({name:file.name,content:file.content})),reviews:initial.elements.map((element:{id:string;digest:string})=>({element_id:element.id,element_digest:element.digest,reviewed:true,evidence:[`${sources[0]?.material_id}@1#${sources[0]?.sha256}`],decision_ids:[],reason:"Supported by the fixed synthetic repair procedure"})),issues:[]});
+    if(!candidate.eligible_for_g0)throw new Error(`Synthetic candidate is ineligible: ${JSON.stringify(candidate.findings)}`);
+    for(const checkpoint of ["G0","G1"]) await post(`${base}/stage-review-policies/${checkpoint}`,{expected_revision:0,reviewer_ids:[ownerId]},"PUT");
+    const review=await post(`${extraction}/publication-reviews`,{expected_revision:candidate.revision,candidate_digest:candidate.digest,base_version:0,client_token:randomUUID()});
+    await post(`${extraction}/publication-reviews/${review.id}/decision`,{action:"approve",content_digest:review.content_digest,expected_event:1,client_token:randomUUID(),reason:"Approve exact synthetic definitions",confirmed:true});
+    const publicationResponse=await this.authedFetch(`${extraction}/versions/1`);
+    if(!publicationResponse.ok)throw new Error(`Read synthetic publication: ${publicationResponse.status}`);
+    const publication=await publicationResponse.json();
+    const runtime=await this.registerModelTestRuntime();
+    const agent=await post("/api/agents",{name:"Training fixture member",runtime_id:runtime.runtimes[0].id,visibility:"workspace",instructions:"Synthetic training process fixture"});
+    const squad=await post("/api/squads",{name:"Training fixture squad",leader_id:agent.id});
+    await post(`${base}/ontology/role-bindings`,{squad_id:squad.id,agent_id:agent.id,extraction_id:extractionId,version:1,content_digest:publication.content_digest,role:"Trainer",element_ids:[candidate.elements[0].id],modules:[],state:"active",expected_revision:0,client_token:randomUUID()},"PUT");
+    return {squadId:squad.id,agentId:agent.id,extractionId};
   }
 
   async registerModelTestRuntime() {

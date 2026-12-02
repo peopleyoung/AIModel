@@ -5,6 +5,7 @@ import { ApiError } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyMaterialsPage } from "./ontology-materials-page";
 
+vi.mock("./training-processes", () => ({ TrainingProcesses: () => <div data-testid="training-processes" /> }));
 vi.mock("./ontology-role-bindings", () => ({ OntologyRoleBindings: () => <div data-testid="ontology-role-bindings" /> }));
 
 vi.mock("./ontology-governance", () => ({ OntologyGovernance: () => <div data-testid="ontology-governance" /> }));

@@ -1758,6 +1758,17 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/ontology/role-consumer", h.GetTaskOntologyRoleConsumer)
 					r.Post("/ontology/behavior-operations", h.ExecuteOntologyBehavior)
 					r.Get("/ontology/behavior-operations/{operationId}", h.GetOntologyBehaviorOperation)
+					r.Route("/training-processes", func(r chi.Router) {
+						r.Get("/", h.ListTrainingProcesses)
+						r.Post("/", h.CreateTrainingProcess)
+						r.Get("/{processId}", h.GetTrainingProcess)
+						r.Post("/{processId}/revisions", h.ReviseTrainingProcess)
+						r.Get("/{processId}/revisions", h.ListTrainingProcessHistory)
+						r.Post("/{processId}/reviews", h.RequestTrainingProcessReview)
+						r.Get("/{processId}/reviews", h.ListTrainingProcessReviews)
+						r.Post("/{processId}/reviews/{reviewId}/decision", h.DecideTrainingProcessReview)
+						r.Post("/{processId}/tasks", h.LinkTrainingProcessTask)
+					})
 					r.Get("/stage-review-policies", h.GetStageReviewPolicies)
 					r.Put("/stage-review-policies/{checkpoint}", h.SetStageReviewPolicy)
 					r.Route("/ontology/extractions", func(r chi.Router) {

@@ -8138,3 +8138,17 @@ func agentToMap(a db.Agent) map[string]any {
 		"archived_by":          util.UUIDToPtr(a.ArchivedBy),
 	}
 }
+
+// WaitTrainingProcessClaim preserves the exact unstarted run while G1 waits.
+// Existing deferred-task promotion retries it without a notification loop or
+// preventing another queued run on the same runtime from being considered.
+func (s *TaskService) WaitTrainingProcessClaim(ctx context.Context, task db.AgentTaskQueue) error {
+	waiting, err := s.Queries.WaitTrainingProcessClaim(ctx, db.WaitTrainingProcessClaimParams{ID: task.ID, RuntimeID: task.RuntimeID, DispatchedAt: task.DispatchedAt})
+	if err != nil {
+		return err
+	}
+	s.forgetTaskReclaim(waiting)
+	s.ReconcileAgentStatus(ctx, waiting.AgentID)
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, waiting)
+	return nil
+}

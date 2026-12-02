@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithI18n } from "../test/i18n";
+import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
+import { TrainingProcesses } from "./training-processes";
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link}}));
+beforeEach(()=>{
+ mocks.reviews.mockResolvedValue({items:[],nextBefore:""});mocks.decide.mockRejectedValue(new Error("lost response"));mocks.list.mockResolvedValue({items:[],nextBefore:""});mocks.bindings.mockResolvedValue({items:[{id:"binding",squadId:"squad",usable:true,state:"active",agentId:"agent",consumer:{role:"Trainer",version:1}}]});mocks.members.mockResolvedValue([{user_id:"owner",name:"Business owner",email:"owner@example.test"}]);mocks.squads.mockResolvedValue([{id:"squad",name:"Training squad"}]);mocks.save.mockRejectedValue(new Error("lost response"));mocks.history.mockResolvedValue({items:[],nextBefore:0});
+});
+afterEach(()=>{cleanup();vi.resetAllMocks()});
+function mount(locale: "en" | "zh-Hans" = "en"){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});renderWithI18n(<QueryClientProvider client={client}><TrainingProcesses wsId="ws" /></QueryClientProvider>, { locale });return client;}
+it("creates with an exact objective and preserves draft and operation identity after failure",async()=>{
+ mount();const create=await screen.findByRole("button",{name:"Create training process"});await waitFor(()=>expect(create).toBeEnabled());fireEvent.click(create);
+ await screen.findByRole("option",{name:"Training squad"});fireEvent.change(screen.getByLabelText("Squad"),{target:{value:"squad"}});
+ fireEvent.change(screen.getByLabelText("Process name"),{target:{value:"Inspect parts"}});fireEvent.change(screen.getByLabelText("Responsible person"),{target:{value:"owner"}});
+ for(const [label,value] of [["Training goal","Find defects"],["Business scope","Repair images"],["Success criteria","Recall >= 95%"],["Evaluation protocol","Fixed test split, evaluator v1, CPU"],["Revision reason","Initial objective"]] as const)fireEvent.change(screen.getByLabelText(label),{target:{value}});
+ fireEvent.click(screen.getByRole("checkbox",{name:/Trainer/}));
+ const save=screen.getByRole("button",{name:"Save training process"});fireEvent.click(save);await screen.findByRole("alert");
+ await waitFor(()=>expect(save).toBeEnabled());fireEvent.click(save);await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
+ expect(mocks.save.mock.calls[1]).toEqual(mocks.save.mock.calls[0]);expect(mocks.save.mock.calls[0]?.[2]).toMatchObject({bindingIds:["binding"],expectedRevision:0,objective:{goal:"Find defects",successCriteria:"Recall >= 95%"}});
+ expect(screen.getByLabelText("Process name")).toHaveValue("Inspect parts");
+});
+
+const evidence={revision:1,name:"Repair training",ownerId:"owner",squadId:"squad",extractionId:"ontology",version:1,ontologyDigest:"a".repeat(64),consumerContract:"multica-ontology-role/v1",contractDigest:"b".repeat(64),roles:[{bindingId:"binding",revision:1,agentId:"agent",role:"Trainer",consumerDigest:"c".repeat(64)}],objective:{goal:"Detect defects",scope:"Repair images",successCriteria:"Recall >= 95%",evaluationProtocol:"Fixed evaluation v1"},contentDigest:"d".repeat(64),reason:"Initial goal",changedBy:"owner",createdAt:"2026-12-02T00:00:00Z",compatible:true};
+const review:TrainingProcessReview={id:"review",workspaceId:"ws",processId:"process",revision:1,contentDigest:evidence.contentDigest,state:"pending",canDecide:true,waitingForReviewer:false,expiresAt:"2026-12-20T00:00:00Z",evidence,events:[{sequence:1,operationId:"operation",actorId:"owner",origin:"human",state:"pending",reason:"Review requested",createdAt:evidence.createdAt}]};
+const process:TrainingProcess={...evidence,id:"process",workspaceId:"ws",stage:"objectives",blockedReason:"g1_pending",canEdit:true,reviews:[review],tasks:[]};
+function prepareReview(item=process){mocks.list.mockResolvedValue({items:[item],nextBefore:""});mocks.get.mockResolvedValue(item);mocks.reviews.mockResolvedValue({items:item.reviews,nextBefore:""});}
+it("requires a reason and confirmation of the fixed G1 evidence and keeps retry identity",async()=>{
+ prepareReview();mount();fireEvent.click(await screen.findByRole("button",{name:/Repair training/}));
+ const approve=await screen.findByRole("button",{name:"Approve objectives"});expect(approve).toBeDisabled();
+ expect(screen.queryByText("Approve and publish")).not.toBeInTheDocument();
+ fireEvent.change(screen.getByLabelText("G1 decision reason"),{target:{value:"Checked exact objective"}});
+ const confirm=screen.getByRole("checkbox",{name:/I confirm the exact objectives/});fireEvent.click(confirm);
+ await waitFor(()=>expect(approve).toBeEnabled());fireEvent.click(approve);await screen.findByRole("alert");
+ await waitFor(()=>expect(approve).toBeEnabled());fireEvent.click(approve);await waitFor(()=>expect(mocks.decide).toHaveBeenCalledTimes(2));
+ expect(mocks.decide.mock.calls[1]).toEqual(mocks.decide.mock.calls[0]);
+ expect(mocks.decide.mock.calls[0]?.[3]).toMatchObject({action:"approve",contentDigest:evidence.contentDigest,expectedEvent:1,confirmed:true});
+ fireEvent.change(screen.getByLabelText("G1 decision reason"),{target:{value:"Changed reason"}});expect(confirm).not.toBeChecked();expect(approve).toBeDisabled();
+});
+it("keeps an unknown process stage read-only even if a future server sets approval flags",async()=>{
+ prepareReview({...process,stage:"unknown",canEdit:false});mount();fireEvent.click(await screen.findByRole("button",{name:/Repair training/}));
+ expect(await screen.findByRole("article",{name:"Repair training"})).toHaveTextContent("Unknown stage");await screen.findByText(/Review requested/);
+ expect(screen.queryByRole("button",{name:"Approve objectives"})).not.toBeInTheDocument();expect(screen.queryByRole("button",{name:"Revise objectives"})).not.toBeInTheDocument();
+});
+
+it("shows the fixed G1 confirmation and revision in Chinese",async()=>{
+ prepareReview();mount("zh-Hans");fireEvent.click(await screen.findByRole("button",{name:/Repair training/}));
+ expect(await screen.findByRole("region",{name:"G1 · 版本 1"})).toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"批准目标"})).toBeDisabled();
+ expect(screen.getByRole("checkbox",{name:/我确认以上确切目标/})).toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"刷新流程"})).toBeInTheDocument();
+});

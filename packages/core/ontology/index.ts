@@ -15,3 +15,5 @@ export type { OntologyRoleBinding, OntologyRoleBindingInput, OntologyRoleBinding
 
 export { ontologyAssetSearchConnector } from "../api/ontology-execution-schemas";
 export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/ontology-execution-schemas";
+
+export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";

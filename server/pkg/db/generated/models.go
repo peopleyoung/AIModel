@@ -2046,6 +2046,45 @@ type TaskUsageHourlyRollupState struct {
 	LastError         pgtype.Text        `json:"last_error"`
 }
 
+type TrainingProcess struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	SquadID     pgtype.UUID        `json:"squad_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	ClientToken pgtype.UUID        `json:"client_token"`
+	InputDigest string             `json:"input_digest"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrainingProcessIssue struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	IssueID     pgtype.UUID        `json:"issue_id"`
+	ProcessID   pgtype.UUID        `json:"process_id"`
+	LinkedBy    pgtype.UUID        `json:"linked_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrainingProcessRevision struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProcessID   pgtype.UUID        `json:"process_id"`
+	Revision    int32              `json:"revision"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	InputDigest string             `json:"input_digest"`
+	Document    []byte             `json:"document"`
+	ChangedBy   pgtype.UUID        `json:"changed_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrainingProcessTask struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProcessID   pgtype.UUID        `json:"process_id"`
+	TaskID      pgtype.UUID        `json:"task_id"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	LinkedBy    pgtype.UUID        `json:"linked_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	InputDigest string             `json:"input_digest"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `json:"id"`
 	Name                    string             `json:"name"`

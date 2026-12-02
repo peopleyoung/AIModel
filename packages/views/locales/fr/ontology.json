@@ -308,5 +308,54 @@
       "connector_mismatch": "La version du connecteur ne correspond pas.",
       "unknown": "Contrat inconnu. Exécution bloquée."
     }
+  },
+  "training": {
+    "title": "Processus d’entraînement",
+    "create": "Créer un processus d’entraînement",
+    "empty": "Aucun processus d’entraînement.",
+    "name": "Nom du processus",
+    "owner": "Responsable",
+    "roles": "Rôles des membres figés",
+    "reason": "Motif de révision",
+    "save": "Enregistrer le processus",
+    "edit": "Réviser les objectifs",
+    "request": "Demander la revue G1",
+    "revision_impact": "Modifier les objectifs ou le protocole invalide l’approbation G1 correspondante. Les changements de nom ou de responsable la conservent.",
+    "fixed_ontology": "Ontologie figée",
+    "digest": "Empreinte des objectifs",
+    "identity": "ID du processus",
+    "waiting": "En attente",
+    "next_data": "Suite : préparer les données et demander la revue G2. G1 n’autorise pas l’entraînement.",
+    "expires": "Expiration de la revue",
+    "review_evidence": "Éléments figés de cette revue",
+    "approval_impact": "L’approbation permet de préparer les données selon ces objectifs précis. Entraînement et production nécessitent leurs propres approbations.",
+    "confirm": "Je confirme les objectifs, le protocole, l’ontologie et les rôles précis affichés.",
+    "related_runs": "Exécutions associées",
+    "run_id": "ID de l’exécution en attente",
+    "link": "Associer une exécution",
+    "link_help": "Seules les exécutions en attente de cette équipe et des rôles figés sont acceptées. G1 est vérifié à la prise en charge, au démarrage et aux appels d’outils.",
+    "history": "Historique des révisions",
+    "error": "Échec de l’opération. Votre saisie est conservée. Réessayez ou rechargez le processus après un conflit.",
+    "fields": {
+      "goal": "Objectif d’entraînement",
+      "scope": "Périmètre métier",
+      "successCriteria": "Critères de réussite",
+      "evaluationProtocol": "Protocole d’évaluation"
+    },
+    "stages": {
+      "objectives": "Objectifs et revue G1",
+      "data_preparation": "Préparation des données",
+      "unknown": "Étape inconnue"
+    },
+    "blocked": {
+      "not_requested": "Demandez une revue G1.",
+      "pending": "Une personne habilitée doit examiner G1.",
+      "binding": "Le rôle figé ou l’ontologie est indisponible.",
+      "owner": "Choisissez un membre actuel de l’espace comme responsable."
+    },
+    "decision_reason": "Motif de la décision G1",
+    "approve": "Approuver les objectifs",
+    "review_heading": "G1",
+    "refresh": "Actualiser les processus"
   }
 }

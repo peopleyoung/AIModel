@@ -3627,6 +3627,12 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 
 	if err := h.appendOntologyClaim(r, *task, runtime, &resp, useSkillRefs); err != nil {
+		if errors.Is(err, service.ErrTrainingProcessWaiting) {
+			if requeueErr := h.TaskService.WaitTrainingProcessClaim(r.Context(), *task); requeueErr != nil {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "training_process_wait_failed", status: http.StatusInternalServerError, message: "failed to preserve waiting training process run"}
+			}
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "waiting_training_process_review", settled: true}
+		}
 		if service.OntologyBindingUnavailable(err) {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
 				"The squad role binding or its fixed published ontology is missing, revoked or incompatible. Ask a workspace administrator to repair the binding.", taskfailure.ReasonInvalidTaskIdentity, "ontology_binding_unavailable", http.StatusConflict, "ontology role binding unavailable")

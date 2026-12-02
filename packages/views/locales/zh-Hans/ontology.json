@@ -308,5 +308,54 @@
       "connector_mismatch": "连接器版本与固定映射不符。",
       "unknown": "执行契约未知，已阻止执行。"
     }
+  },
+  "training": {
+    "title": "训练业务流程",
+    "create": "创建训练流程",
+    "empty": "尚无训练业务流程。",
+    "name": "流程名称",
+    "owner": "责任人",
+    "roles": "固定成员岗位",
+    "reason": "修订原因",
+    "save": "保存训练流程",
+    "edit": "修订目标",
+    "request": "申请 G1 审核",
+    "revision_impact": "目标或评测口径变化会使对应的 G1 批准失效；名称和责任人变更保留原批准。",
+    "fixed_ontology": "固定本体",
+    "digest": "目标摘要",
+    "identity": "流程 ID",
+    "waiting": "等待原因",
+    "next_data": "下一步：准备数据并提交 G2 审核。G1 不授予训练权限。",
+    "expires": "审核有效期至",
+    "review_evidence": "本次审核的固定依据",
+    "approval_impact": "批准后可按这些确切目标准备数据；训练和生产上线分别需要后续批准。",
+    "confirm": "我确认以上确切目标、评测口径、固定本体及成员岗位。",
+    "related_runs": "关联运行",
+    "run_id": "排队中的运行 ID",
+    "link": "关联运行",
+    "link_help": "仅可关联此小队固定岗位的排队运行；领取、启动和工具执行时均校验 G1 批准。",
+    "history": "修订历史",
+    "error": "操作失败，输入已保留。请重试；发生冲突时请重新加载最新流程。",
+    "fields": {
+      "goal": "训练目标",
+      "scope": "业务范围",
+      "successCriteria": "成功标准",
+      "evaluationProtocol": "评测口径"
+    },
+    "stages": {
+      "objectives": "目标与 G1 审核",
+      "data_preparation": "数据准备",
+      "unknown": "未知阶段"
+    },
+    "blocked": {
+      "not_requested": "请申请 G1 审核。",
+      "pending": "等待有资格的人员审核 G1。",
+      "binding": "固定岗位绑定或本体不可用。",
+      "owner": "请选择仍在工作区内的责任人。"
+    },
+    "decision_reason": "G1 审核理由",
+    "approve": "批准目标",
+    "review_heading": "G1",
+    "refresh": "刷新流程"
   }
 }
