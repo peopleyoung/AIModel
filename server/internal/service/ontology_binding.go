@@ -289,21 +289,27 @@ func (s *OntologyBindingService) Save(ctx context.Context, ws, actor pgtype.UUID
 			}
 		}
 	}
-	bindingID := newReviewUUID()
-	b = OntologyRoleBinding{ID: bindingID.String(), WorkspaceID: ws.String(), SquadID: squad.String(), AgentID: agent.String(), Revision: current.Revision + 1,
-		State: input.State, Input: input, Consumer: consumer, ConsumerDigest: extractionDigest(consumer), CreatedBy: actor.String(), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	b.Execution = ontologyExecutionPolicy(b)
-	document, err := json.Marshal(b)
+	b, err = insertOntologyRoleBinding(ctx, q, ws, squad, agent, actor, token, inputDigest, input, consumer)
 	if err != nil {
 		return b, err
 	}
-	_, err = q.InsertOntologyRoleBinding(ctx, db.InsertOntologyRoleBindingParams{ID: bindingID, WorkspaceID: ws, SquadID: squad, AgentID: agent, Revision: b.Revision,
-		ClientToken: token, InputDigest: inputDigest, Document: document, CreatedBy: actor})
-	if err != nil {
-		return b, err
-	}
-	b.Usable = b.State == "active"
 	return b, tx.Commit(ctx)
+}
+
+func insertOntologyRoleBinding(ctx context.Context, q *db.Queries, ws, squad, agent, actor, token pgtype.UUID, inputDigest string, input OntologyRoleBindingInput, consumer OntologyRoleConsumer) (OntologyRoleBinding, error) {
+	id := newReviewUUID()
+	b := OntologyRoleBinding{ID: id.String(), WorkspaceID: ws.String(), SquadID: squad.String(), AgentID: agent.String(),
+		Revision: input.ExpectedRevision + 1, State: input.State, Input: input, Consumer: consumer,
+		ConsumerDigest: extractionDigest(consumer), CreatedBy: actor.String(), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	b.Execution = ontologyExecutionPolicy(b)
+	if _, err := q.InsertOntologyRoleBinding(ctx, db.InsertOntologyRoleBindingParams{
+		ID: id, WorkspaceID: ws, SquadID: squad, AgentID: agent, Revision: b.Revision, ClientToken: token,
+		InputDigest: inputDigest, Document: trainingJSON(b), CreatedBy: actor,
+	}); err != nil {
+		return b, err
+	}
+	b.Usable = input.State == "active"
+	return b, nil
 }
 
 func (s *OntologyBindingService) List(ctx context.Context, ws, actor pgtype.UUID) ([]OntologyRoleBinding, error) {

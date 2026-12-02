@@ -5,8 +5,8 @@ import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn(),iterations:vi.fn(),confirmIteration:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer,listTrainingIterations:mocks.iterations,confirmTrainingIteration:mocks.confirmIteration}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn(),iterations:vi.fn(),confirmIteration:vi.fn(),publications:vi.fn(),previewMigration:vi.fn(),confirmMigration:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer,listTrainingIterations:mocks.iterations,confirmTrainingIteration:mocks.confirmIteration,listOntologyPublications:mocks.publications,previewTrainingMigration:mocks.previewMigration,confirmTrainingMigration:mocks.confirmMigration}}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "owner" } };
   return { useAuthStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
@@ -161,4 +161,47 @@ it("creates a successor only after the user confirms the proposal and displays t
   expect(mocks.confirmIteration).toHaveBeenCalledWith("ws", "process", "proposal", expect.objectContaining({
     proposalDigest: evidence.contentDigest,
   }));
+});
+
+it("compares the target version before confirming the exact migration", async () => {
+  prepareReview();
+  const source = { version: 1, contentDigest: evidence.ontologyDigest, contractDigest: evidence.contractDigest };
+  const target = { ...source, version: 2, contentDigest: "e".repeat(64) };
+  const preview = {
+    workspaceId: "ws", processId: "process", extractionId: "ontology", revision: 1, source, target,
+    changes: [], roles: [], blockers: [], digest: "f".repeat(64), compatible: true, canConfirm: true,
+  };
+  mocks.publications.mockResolvedValue({ items: [{ ...target, reviewState: "approved" }], nextBefore: 0 });
+  mocks.previewMigration.mockResolvedValue(preview);
+  mocks.confirmMigration.mockRejectedValue(new Error("lost response"));
+
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Migrate ontology version" }));
+  await screen.findByRole("option", { name: /Published version 2/ });
+  fireEvent.change(screen.getByLabelText("Target version"), { target: { value: "2" } });
+  expect(screen.queryByRole("button", { name: "Apply migration" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Compare versions" }));
+  expect(await screen.findByText(target.contentDigest)).toBeVisible();
+  expect(mocks.previewMigration).toHaveBeenCalledWith("ws", "process", {
+    expectedRevision: 1, targetVersion: 2, targetDigest: target.contentDigest,
+  });
+  const apply = screen.getByRole("button", { name: "Apply migration" });
+  expect(apply).toBeDisabled();
+  const checkbox = screen.getByRole("checkbox", { name: /I confirm this version/ });
+  const reason = screen.getByLabelText("Migration reason");
+  fireEvent.change(reason, { target: { value: "Equivalent role contracts" } });
+  fireEvent.click(checkbox);
+  fireEvent.click(apply);
+  await waitFor(() => expect(mocks.confirmMigration).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(apply).toBeEnabled());
+  fireEvent.click(apply);
+  await waitFor(() => expect(mocks.confirmMigration).toHaveBeenCalledTimes(2));
+  expect(mocks.confirmMigration.mock.calls[1]).toEqual(mocks.confirmMigration.mock.calls[0]);
+  expect(mocks.confirmMigration).toHaveBeenCalledWith("ws", "process", expect.objectContaining({
+    expectedRevision: 1, targetVersion: 2, targetDigest: target.contentDigest,
+    previewDigest: preview.digest, reason: "Equivalent role contracts",
+  }));
+  fireEvent.change(reason, { target: { value: "Updated reason" } });
+  expect(checkbox).not.toBeChecked();
 });

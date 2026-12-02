@@ -1,10 +1,11 @@
+import { TrainingMigrationPreviewSchema, trainingMigrationBody, type TrainingMigrationPreview, type TrainingMigrationRequest, type TrainingMigrationConfirmation } from "./training-migration-schemas";
 import { TrainingIterationSchema, TrainingIterationHistorySchema, type TrainingIteration, type TrainingIterationHistory, type TrainingIterationInput } from "./training-iteration-schemas";
 import { TrainingHandoffSchema, TrainingHandoffsSchema, type TrainingHandoff, type TrainingHandoffs, type TrainingHandoffInput, type TrainingHandoffDecision } from "./training-handoff-schemas";
 import { TrainingAcceptanceReviewSchema, TrainingEvaluationEvidenceSchema, TrainingRunAcceptanceSchema, type TrainingAcceptanceReview, type TrainingEvaluationEvidence, type TrainingRunAcceptance, type TrainingEvaluationInput } from "./training-acceptance-schemas";
 import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
 import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
 import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
-import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
+import { TrainingMigrationResultSchema, type TrainingMigrationResult, TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, ProcessTrainingRunsSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
@@ -3118,6 +3119,30 @@ export class ApiClient {
     );
     if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
     return { items: result.items, nextCursor: result.nextCursor };
+  }
+
+  async previewTrainingMigration(wsId: string, processId: string, input: TrainingMigrationRequest) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/migration/preview`;
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify(trainingMigrationBody(input)) });
+    const result = parseWithFallback<TrainingMigrationPreview | null>(raw, TrainingMigrationPreviewSchema, null, { endpoint: "POST training migration preview" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.revision !== input.expectedRevision ||
+        result.target.version !== input.targetVersion || result.target.contentDigest !== input.targetDigest) throw new Error("Invalid training migration preview");
+    return result;
+  }
+
+  async confirmTrainingMigration(wsId: string, processId: string, input: TrainingMigrationConfirmation) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/migration/confirmation`;
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({
+      ...trainingMigrationBody(input), preview_digest: input.previewDigest, client_token: input.clientToken, reason: input.reason, confirmed: true,
+    }) });
+    const result = parseWithFallback<TrainingMigrationResult | null>(raw, TrainingMigrationResultSchema, null, { endpoint: "POST training migration confirmation" });
+    if (!result || result.process.workspaceId !== wsId || result.process.id !== processId ||
+        result.receipt.operationId !== input.clientToken || result.receipt.previewDigest !== input.previewDigest ||
+        result.receipt.target.version !== input.targetVersion || result.receipt.target.contentDigest !== input.targetDigest ||
+        result.receipt.sourceRevision !== input.expectedRevision || result.process.revision < input.expectedRevision + 1) {
+      throw new Error("Invalid training migration receipt");
+    }
+    return result;
   }
 
   async listTrainingIterations(wsId: string, processId: string, before = "") {

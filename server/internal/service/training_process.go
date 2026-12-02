@@ -42,21 +42,22 @@ type TrainingProcessRole struct {
 	ConsumerDigest string `json:"consumer_digest"`
 }
 type TrainingProcessRevision struct {
-	Revision         int32                 `json:"revision"`
-	Name             string                `json:"name"`
-	OwnerID          string                `json:"owner_id"`
-	SquadID          string                `json:"squad_id"`
-	ExtractionID     string                `json:"extraction_id"`
-	Version          int32                 `json:"version"`
-	OntologyDigest   string                `json:"ontology_digest"`
-	ConsumerContract string                `json:"consumer_contract"`
-	ContractDigest   string                `json:"contract_digest"`
-	Roles            []TrainingProcessRole `json:"roles"`
-	Objective        TrainingObjective     `json:"objective"`
-	ContentDigest    string                `json:"content_digest"`
-	Reason           string                `json:"reason"`
-	ChangedBy        string                `json:"changed_by"`
-	CreatedAt        string                `json:"created_at"`
+	Migration        *TrainingMigrationReceipt `json:"migration,omitempty"`
+	Revision         int32                     `json:"revision"`
+	Name             string                    `json:"name"`
+	OwnerID          string                    `json:"owner_id"`
+	SquadID          string                    `json:"squad_id"`
+	ExtractionID     string                    `json:"extraction_id"`
+	Version          int32                     `json:"version"`
+	OntologyDigest   string                    `json:"ontology_digest"`
+	ConsumerContract string                    `json:"consumer_contract"`
+	ContractDigest   string                    `json:"contract_digest"`
+	Roles            []TrainingProcessRole     `json:"roles"`
+	Objective        TrainingObjective         `json:"objective"`
+	ContentDigest    string                    `json:"content_digest"`
+	Reason           string                    `json:"reason"`
+	ChangedBy        string                    `json:"changed_by"`
+	CreatedAt        string                    `json:"created_at"`
 }
 type TrainingProcessReview struct {
 	WorkspaceID        string                  `json:"workspace_id"`
@@ -285,6 +286,7 @@ func (s *TrainingProcessService) Save(ctx context.Context, ws, id, actor pgtype.
 		return TrainingProcess{}, ErrOntologyExtractionConflict
 	}
 	v.Objective = input.Objective
+	v.Migration = nil
 	v.Reason = input.Reason
 	v.ChangedBy = actor.String()
 	v.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -352,6 +354,15 @@ func (s *TrainingProcessService) liveRoles(ctx context.Context, q *db.Queries, w
 		if current.State != "active" || b.State != "active" || b.ConsumerDigest != role.ConsumerDigest || b.Consumer.ContentDigest != v.OntologyDigest || b.Revision != role.Revision || b.SquadID != v.SquadID {
 			return nil, ErrOntologyExtractionConflict
 		}
+		revoked, err := q.OntologyRoleBindingRevokedAfter(ctx, db.OntologyRoleBindingRevokedAfterParams{
+			WorkspaceID: ws, SquadID: row.SquadID, AgentID: row.AgentID, Revision: row.Revision,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if revoked {
+			return nil, ErrOntologyExtractionConflict
+		}
 		if _, err = (&OntologyBindingService{Queries: q}).preview(ctx, q, ws, actor, b.Input); err != nil {
 			return nil, err
 		}
@@ -359,20 +370,43 @@ func (s *TrainingProcessService) liveRoles(ctx context.Context, q *db.Queries, w
 	}
 	return result, nil
 }
-func (s *TrainingProcessService) reviewView(ctx context.Context, q *db.Queries, row db.StageReview, actor pgtype.UUID, digest string) (TrainingProcessReview, error) {
+func (s *TrainingProcessService) reviewBasisBlocker(ctx context.Context, q *db.Queries, ws, actor pgtype.UUID, v TrainingProcessRevision) (string, error) {
+	if _, err := s.liveRoles(ctx, q, ws, actor, v); err != nil {
+		if OntologyBindingUnavailable(err) {
+			return "binding_or_publication_unavailable", nil
+		}
+		return "", err
+	}
+	owner, err := util.ParseUUID(v.OwnerID)
+	if err != nil {
+		return "", err
+	}
+	_, err = q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: owner})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "owner_unavailable", nil
+	}
+	return "", err
+}
+
+func (s *TrainingProcessService) reviewView(ctx context.Context, q *db.Queries, row db.StageReview, actor pgtype.UUID, digest, blocker string) (TrainingProcessReview, error) {
 	var evidence TrainingProcessRevision
 	if json.Unmarshal(row.Document, &evidence) != nil || evidence.ContentDigest != row.ContentDigest || trainingObjectiveDigest(evidence) != row.ContentDigest {
 		return TrainingProcessReview{}, ErrOntologyExtractionConflict
 	}
-	events, policy, err := s.reviews().refresh(ctx, q, row, row.ContentDigest == digest, actor)
+	current := row.ContentDigest == digest && blocker == ""
+	events, policy, err := s.reviews().refresh(ctx, q, row, current, actor)
 	if err != nil {
 		return TrainingProcessReview{}, err
 	}
 	last := events[len(events)-1]
 	// A changed G1 objective invalidates its authority, while retaining the full
 	// original evidence. Metadata-only revisions deliberately preserve approval.
-	if row.ContentDigest != digest && last.State == "approved" {
-		e, err := appendStageEvent(ctx, q, row, last.Sequence+1, actor, newReviewUUID(), "system", "invalidated", "The training objective or acceptance protocol changed.")
+	if !current && last.State == "approved" {
+		reason := "The training objectives or their fixed ontology and role bindings changed."
+		if row.ContentDigest == digest {
+			reason = "The fixed ontology, role bindings or responsible member are no longer available."
+		}
+		e, err := appendStageEvent(ctx, q, row, last.Sequence+1, actor, newReviewUUID(), "system", "invalidated", reason)
 		if err != nil {
 			return TrainingProcessReview{}, err
 		}
@@ -402,12 +436,16 @@ func (s *TrainingProcessService) view(ctx context.Context, q *db.Queries, ws, id
 	if err != nil {
 		return result, err
 	}
+	blocker, err := s.reviewBasisBlocker(ctx, q, ws, actor, v)
+	if err != nil {
+		return result, err
+	}
 	reviews, err := s.reviewRows(ctx, q, ws, id)
 	if err != nil {
 		return result, err
 	}
 	for _, review := range reviews {
-		view, e := s.reviewView(ctx, q, review, actor, v.ContentDigest)
+		view, e := s.reviewView(ctx, q, review, actor, v.ContentDigest, blocker)
 		if e != nil {
 			return result, e
 		}
@@ -428,23 +466,9 @@ func (s *TrainingProcessService) view(ctx context.Context, q *db.Queries, ws, id
 	if result.BlockedReason == "g1_not_requested" && len(result.Reviews) > 0 && result.Reviews[0].State == "invalidated" {
 		result.BlockedReason = "g1_invalidated"
 	}
-	if _, err = s.liveRoles(ctx, q, ws, actor, v); err != nil {
-		if !OntologyBindingUnavailable(err) {
-			return result, err
-		}
+	if blocker != "" {
 		result.Stage = "objectives"
-		result.BlockedReason = "binding_or_publication_unavailable"
-	}
-	owner, e := util.ParseUUID(v.OwnerID)
-	if e != nil {
-		return result, e
-	}
-	if _, e = q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: owner}); e != nil {
-		if !errors.Is(e, pgx.ErrNoRows) {
-			return result, e
-		}
-		result.Stage = "objectives"
-		result.BlockedReason = "owner_unavailable"
+		result.BlockedReason = blocker
 	}
 	tasks, err := q.ListTrainingProcessTasks(ctx, db.ListTrainingProcessTasksParams{WorkspaceID: ws, ProcessID: id})
 	if err != nil {
@@ -511,15 +535,15 @@ func (s *TrainingProcessService) Request(ctx context.Context, ws, id, actor pgty
 	if input.ExpectedRevision != process.Revision || input.ContentDigest != process.ContentDigest {
 		return TrainingProcessReview{}, ErrOntologyExtractionConflict
 	}
-	if _, err = s.liveRoles(ctx, q, ws, actor, process.TrainingProcessRevision); err != nil {
-		return TrainingProcessReview{}, err
+	if process.BlockedReason == "binding_or_publication_unavailable" || process.BlockedReason == "owner_unavailable" {
+		return TrainingProcessReview{}, ErrOntologyExtractionConflict
 	}
 	retry, e := q.FindStageReviewOperation(ctx, db.FindStageReviewOperationParams{WorkspaceID: ws, OperationID: operation})
 	if e == nil {
 		if retry.SubjectType != "training_process" || retry.SubjectID != id || retry.ContentDigest != input.ContentDigest || retry.RequestedBy != actor {
 			return TrainingProcessReview{}, ErrOntologyExtractionConflict
 		}
-		v, e := s.reviewView(ctx, q, retry, actor, process.ContentDigest)
+		v, e := s.reviewView(ctx, q, retry, actor, process.ContentDigest, "")
 		if e != nil {
 			return v, e
 		}
@@ -546,7 +570,7 @@ func (s *TrainingProcessService) Request(ctx context.Context, ws, id, actor pgty
 	if _, err = appendStageEvent(ctx, q, row, 1, actor, newReviewUUID(), "human", "pending", "Requested G1 review of exact objectives and evaluation protocol."); err != nil {
 		return TrainingProcessReview{}, err
 	}
-	v, err := s.reviewView(ctx, q, row, actor, process.ContentDigest)
+	v, err := s.reviewView(ctx, q, row, actor, process.ContentDigest, "")
 	if err != nil {
 		return v, err
 	}
@@ -569,15 +593,8 @@ func (s *TrainingProcessService) Decide(ctx context.Context, ws, id, reviewID, a
 	if row.SubjectType != "training_process" || row.SubjectID != id || row.Checkpoint != "G1" {
 		return TrainingProcessReview{}, pgx.ErrNoRows
 	}
-	if input.Action == "approve" {
-		if _, err = s.liveRoles(ctx, q, ws, actor, process.TrainingProcessRevision); err != nil {
-			return TrainingProcessReview{}, err
-		}
-		if process.BlockedReason == "owner_unavailable" {
-			return TrainingProcessReview{}, ErrOntologyExtractionConflict
-		}
-	}
-	_, err = s.reviews().decide(ctx, q, row, actor, input, row.ContentDigest == process.ContentDigest)
+	basisUnavailable := process.BlockedReason == "binding_or_publication_unavailable" || process.BlockedReason == "owner_unavailable"
+	_, err = s.reviews().decide(ctx, q, row, actor, input, row.ContentDigest == process.ContentDigest && !basisUnavailable)
 	if err != nil {
 		if errors.Is(err, ErrOntologyExtractionConflict) {
 			if e := tx.Commit(ctx); e != nil {
@@ -586,7 +603,7 @@ func (s *TrainingProcessService) Decide(ctx context.Context, ws, id, reviewID, a
 		}
 		return TrainingProcessReview{}, err
 	}
-	v, err := s.reviewView(ctx, q, row, actor, process.ContentDigest)
+	v, err := s.reviewView(ctx, q, row, actor, process.ContentDigest, "")
 	if err != nil {
 		return v, err
 	}
@@ -765,13 +782,17 @@ func (s *TrainingProcessService) ReviewHistory(ctx context.Context, ws, id, acto
 	if err != nil {
 		return nil, err
 	}
+	blocker, err := s.reviewBasisBlocker(ctx, q, ws, actor, v)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.ListStageReviews(ctx, db.ListStageReviewsParams{WorkspaceID: ws, SubjectType: "training_process", SubjectID: id, BeforeTime: pgtype.Timestamptz{Time: before, Valid: true}, BeforeID: beforeID, Limit: 26})
 	if err != nil {
 		return nil, err
 	}
 	items := []TrainingProcessReview{}
 	for _, row := range rows {
-		item, e := s.reviewView(ctx, q, row, actor, v.ContentDigest)
+		item, e := s.reviewView(ctx, q, row, actor, v.ContentDigest, blocker)
 		if e != nil {
 			return nil, e
 		}

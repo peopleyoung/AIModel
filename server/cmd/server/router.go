@@ -1768,6 +1768,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Get("/{processId}/reviews", h.ListTrainingProcessReviews)
 						r.Post("/{processId}/reviews/{reviewId}/decision", h.DecideTrainingProcessReview)
 						r.Post("/{processId}/tasks", h.LinkTrainingProcessTask)
+						r.Post("/{processId}/migration/preview", h.PreviewTrainingMigration)
+						r.Post("/{processId}/migration/confirmation", h.ConfirmTrainingMigration)
 						r.Get("/{processId}/iterations", h.ListTrainingIterations)
 						r.Post("/{processId}/iterations/{iterationId}/confirmation", h.ConfirmTrainingIteration)
 						r.Post("/{processId}/runs/{runId}/acceptance/reviews/{reviewId}/iterations", h.ProposeTrainingIteration)

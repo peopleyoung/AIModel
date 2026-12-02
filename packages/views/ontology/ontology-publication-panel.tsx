@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@multica/core/api";
-import { ontologyKeys, ontologyPublicationReviewsOptions, ontologyPublicationsOptions, ontologyPublicationOptions, type OntologyCandidate, type OntologyPublicationReview, type OntologyPublication, type StageReviewDecision } from "@multica/core/ontology";
+import { ontologyKeys, trainingProcessKeys, ontologyPublicationReviewsOptions, ontologyPublicationsOptions, ontologyPublicationOptions, type OntologyCandidate, type OntologyPublicationReview, type OntologyPublication, type StageReviewDecision } from "@multica/core/ontology";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
@@ -20,7 +20,10 @@ export function OntologyPublicationPanel({ wsId, extractionId, candidate, disabl
  const versions = useQuery(ontologyPublicationsOptions(wsId, extractionId));
  const [fresh, setFresh] = useState<OntologyPublicationReview>();
  const operation = useRef<{ key: string; token: string } | null>(null);
- const refresh = () => { void client.invalidateQueries({ queryKey: ontologyKeys.all(wsId) }); };
+ const refresh = () => {
+  void client.invalidateQueries({ queryKey: ontologyKeys.all(wsId) });
+  void client.invalidateQueries({ queryKey: trainingProcessKeys.all(wsId) });
+ };
  const request = useMutation({ mutationFn: async () => {
   if (!versions.data || !reviews.data) throw new Error("Publication basis unavailable");
   const body = { expectedRevision: candidate.revision, candidateDigest: candidate.digest, baseVersion: versions.data.items[0]?.version ?? 0 };
@@ -65,6 +68,7 @@ function ReviewDecision({ wsId, extractionId, review, candidate, disabled, onSav
   {review.waitingForReviewer && <p role="status">{t($ => $.publication.waiting)}</p>}
   <OntologyChanges changes={review.changes} />
   <details><summary className="cursor-pointer">{t($ => $.publication.audit)}</summary><ol className="grid gap-2 text-caption">{review.events.map(event => <li key={event.sequence} className="break-words">{t($ => $.publication.states[event.state])} · {event.actorId} · {event.createdAt}<p className="whitespace-pre-wrap">{event.reason}</p><p className="break-all">{event.operationId}</p></li>)}</ol></details>
+  {mayAct && review.state === "approved" && <p>{t($ => $.migration.revoke_impact)}</p>}
   {mayAct && <><label className="grid gap-1">{t($ => $.publication.reason)}<Input value={reason} disabled={disabled || decision.isPending} onChange={event => { setReason(event.target.value); setConfirmedBasis(""); }} /></label><label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={disabled || decision.isPending || !reason.trim() || review.state === "pending" && !current} onChange={event => setConfirmedBasis(event.target.checked ? basis : "")} /><span>{t($ => $.publication.confirm)}</span></label><div className="flex flex-wrap gap-2">{(review.state === "approved" ? ["revoke"] as const : ["approve", "return", "reject"] as const).map(action => <Button key={action} type="button" size="sm" variant={action === "approve" ? "default" : action === "revoke" ? "destructive" : "outline"} disabled={blocked || action === "approve" && !current} aria-busy={decision.isPending && decision.variables === action} onClick={() => decision.mutate(action)}>{t($ => $.publication.actions[action])}</Button>)}</div></>}
   {decision.isError && <p role="alert">{decision.error instanceof ApiError && decision.error.status === 409 ? t($ => $.publication.conflict) : t($ => $.publication.error)}</p>}
  </article>;

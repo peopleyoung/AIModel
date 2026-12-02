@@ -5,7 +5,7 @@ export const stageCheckpoints = ["G0", "G1", "G2", "G3", "G4", "G5"] as const;
 const state = z.enum(["pending", "approved", "returned", "rejected", "revoked", "expired", "invalidated", "unknown"]).catch("unknown");
 export const StageReviewPolicySchema = z.object({ checkpoint: z.enum(stageCheckpoints), revision: z.number().int().nonnegative(), reviewer_ids: z.array(z.string().uuid()), eligible_ids: z.array(z.string().uuid()).default([]) }).transform(v => ({ checkpoint: v.checkpoint, revision: v.revision, reviewerIds: v.reviewer_ids, eligibleIds: v.eligible_ids.filter(id => v.reviewer_ids.includes(id)) }));
 export const StageReviewPoliciesSchema = z.object({ items: z.array(StageReviewPolicySchema), can_manage: z.boolean().default(false) }).transform(v => ({ items: v.items, canManage: v.can_manage }));
-const change = z.object({ kind: z.enum(["added", "changed", "removed", "unknown"]).catch("unknown"), name: z.string(), file: z.string(), before: OntologyCandidateElementSchema.nullable(), after: OntologyCandidateElementSchema.nullable() });
+export const OntologyDefinitionChangeSchema = z.object({ kind: z.enum(["added", "changed", "removed", "unknown"]).catch("unknown"), name: z.string(), file: z.string(), before: OntologyCandidateElementSchema.nullable(), after: OntologyCandidateElementSchema.nullable() });
 const event = z.object({ sequence: z.number().int().positive(), operation_id: z.string().uuid(), actor_id: z.string().uuid(), origin: z.enum(["human", "system", "unknown"]).catch("unknown"), state, reason: z.string(), created_at: z.string().datetime({ offset: true }) }).transform(v => ({ sequence: v.sequence, operationId: v.operation_id, actorId: v.actor_id, origin: v.origin, state: v.state, reason: v.reason, createdAt: v.created_at }));
 export const OntologyPublicationReviewSchema = z.object({
  id: z.string().uuid(), workspace_id: z.string().uuid(), extraction_id: z.string().uuid(), checkpoint: z.literal("G0"), action: z.literal("publish"),
@@ -13,7 +13,7 @@ export const OntologyPublicationReviewSchema = z.object({
  scope: z.object({ workspace_id: z.string().uuid(), extraction_id: z.string().uuid(), sharing: z.literal("definitions_only") }),
  operation_id: z.string().uuid(), requested_by: z.string().uuid(), policy_revision: z.number().int().nonnegative(),
  candidate_revision: z.number().int().positive(), candidate_digest: digest, base_version: z.number().int().nonnegative(),
- changes: z.array(change), state, can_decide: z.boolean().default(false), waiting_for_reviewer: z.boolean().default(true), expires_at: z.string().datetime({ offset: true }), events: z.array(event).min(1),
+ changes: z.array(OntologyDefinitionChangeSchema), state, can_decide: z.boolean().default(false), waiting_for_reviewer: z.boolean().default(true), expires_at: z.string().datetime({ offset: true }), events: z.array(event).min(1),
 }).refine(v => v.scope.workspace_id === v.workspace_id && v.scope.extraction_id === v.extraction_id && v.ontology_version === v.candidate_digest).transform(v => ({
  id: v.id, workspaceId: v.workspace_id, extractionId: v.extraction_id, checkpoint: v.checkpoint, action: v.action, contentDigest: v.content_digest,
  ontologyVersion: v.ontology_version, connectorVersions: v.connector_versions, targetState: v.target_state, scope: { workspaceId: v.scope.workspace_id, extractionId: v.scope.extraction_id, sharing: v.scope.sharing },
@@ -26,7 +26,7 @@ export const OntologyPublicationSchema = z.object({
  name: z.string().default(""), workspace_id: z.string().uuid(), extraction_id: z.string().uuid(), version: z.number().int().positive(), review_id: z.string().uuid(), candidate_digest: digest, content_digest: digest,
  candidate_revision: z.number().int().positive(), base_version: z.number().int().nonnegative(), input_digest: digest, build_id: z.string().uuid(), engine_version: z.string(), metamodel: z.string(), consumer_contract: z.string(), consumer_contract_digest: digest,
  connector_versions: z.array(z.string()), sources: z.array(z.object({ material_id: z.string().uuid(), revision: z.number().int().positive(), sha256: digest })),
- artifacts: z.array(z.object({ name: z.string(), content: z.string() })), elements: z.array(OntologyCandidateElementSchema), changes: z.array(change), published_by: z.string().uuid(), published_at: z.string().datetime({ offset: true }), review_state: state, valid: z.boolean().default(false), execution_enabled: z.boolean().default(false),
+ artifacts: z.array(z.object({ name: z.string(), content: z.string() })), elements: z.array(OntologyCandidateElementSchema), changes: z.array(OntologyDefinitionChangeSchema), published_by: z.string().uuid(), published_at: z.string().datetime({ offset: true }), review_state: state, valid: z.boolean().default(false), execution_enabled: z.boolean().default(false),
 }).transform(v => ({
  name: v.name, workspaceId: v.workspace_id, extractionId: v.extraction_id, version: v.version, reviewId: v.review_id, candidateDigest: v.candidate_digest, contentDigest: v.content_digest, candidateRevision: v.candidate_revision, baseVersion: v.base_version,
  inputDigest: v.input_digest, buildId: v.build_id, engineVersion: v.engine_version, metamodel: v.metamodel, consumerContract: v.consumer_contract, consumerContractDigest: v.consumer_contract_digest, connectorVersions: v.connector_versions,

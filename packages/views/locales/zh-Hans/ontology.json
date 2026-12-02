@@ -659,5 +659,25 @@
       "ontology": "本体",
       "unknown": "未知"
     }
+  },
+  "migration": {
+    "reason": "迁移原因",
+    "title": "迁移本体版本",
+    "target": "目标版本",
+    "choose": "选择已发布版本",
+    "empty": "暂无更新的已发布版本。",
+    "preview": "比较版本",
+    "compatible": "兼容",
+    "blocked": "迁移受阻",
+    "target_unavailable": "目标版本没有有效的 G0 批准。",
+    "contract_changed": "已发布的契约或连接器发生变化。",
+    "role_incompatible": "岗位生效定义或行为映射发生变化。",
+    "role_unavailable": "所需岗位当前不可用。",
+    "role_revoked": "所需岗位绑定已撤销。",
+    "impact": "需要重新完成 G1、G2、输入授权和 G3。原版本的待办交接将受阻。系统回查执行器后才会报告训练已取消。",
+    "confirm": "我确认目标版本及其对流程的影响。",
+    "apply": "确认迁移",
+    "error": "无法比较或迁移此版本。请刷新流程并查看当前绑定。",
+    "revoke_impact": "撤销将阻止使用此版本继续执行。执行器确认状态前，历史中仍会显示运行中的训练。"
   }
 }

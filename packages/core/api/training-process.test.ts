@@ -42,3 +42,37 @@ it("binds run links and decisions to their endpoint identity",async()=>{
  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({task_id:ws,expected_revision:1,client_token:processId});
  respond({wrong:true});expect(await client.listTrainingProcessReviews(ws,processId)).toBeNull();expect(await client.listTrainingProcessHistory(ws,processId)).toBeNull();
 });
+
+it("validates migration preview and receipt identities independently of the live revision", async () => {
+  const client = new ApiClient("https://example.test");
+  const source = { version: 1, content_digest: revision.ontology_digest, contract_digest: revision.contract_digest };
+  const target = { ...source, version: 2, content_digest: "e".repeat(64) };
+  const input = { expectedRevision: 1, targetVersion: 2, targetDigest: target.content_digest };
+  const preview = {
+    workspace_id: ws, process_id: processId, extraction_id: ws, revision: 1, source, target,
+    changes: [], roles: [{
+      binding_id: ws, agent_id: ws, role: "Trainer", revision: 1, before_digest: revision.content_digest,
+      after_digest: revision.content_digest, before_mappings: [], after_mappings: [], definition_changes: [], compatible: true,
+    }], blockers: [], digest: "f".repeat(64), compatible: true, can_confirm: true,
+  };
+  respond(preview);
+  await expect(client.previewTrainingMigration(ws, processId, input)).resolves.toMatchObject({ canConfirm: true });
+  respond({ ...preview, roles: [] });
+  await expect(client.previewTrainingMigration(ws, processId, input)).resolves.toMatchObject({ canConfirm: false });
+  respond({ ...preview, target: { ...target, content_digest: source.content_digest } });
+  await expect(client.previewTrainingMigration(ws, processId, input)).rejects.toThrow("Invalid training migration preview");
+  respond({ ...preview, blockers: null });
+  await expect(client.previewTrainingMigration(ws, processId, input)).rejects.toThrow("Invalid training migration preview");
+
+  const confirmation = { ...input, previewDigest: preview.digest, clientToken: ws, reason: "Reviewed versions" };
+  const receipt = { source_revision: 1, source, target, preview_digest: preview.digest, operation_id: ws };
+  const latest = { ...process, version: 3, revision: 3 };
+  respond({ process: latest, receipt });
+  await expect(client.confirmTrainingMigration(ws, processId, confirmation)).resolves.toMatchObject({
+    process: { revision: 3 }, receipt: { target: { version: 2 }, operationId: ws },
+  });
+  respond({ process: latest, receipt: { ...receipt, operation_id: processId } });
+  await expect(client.confirmTrainingMigration(ws, processId, confirmation)).rejects.toThrow("Invalid training migration receipt");
+  respond({ process: latest, receipt: { ...receipt, source_revision: "1" } });
+  await expect(client.confirmTrainingMigration(ws, processId, confirmation)).rejects.toThrow("Invalid training migration receipt");
+});

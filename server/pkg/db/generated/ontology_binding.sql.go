@@ -299,6 +299,33 @@ func (q *Queries) OntologyResumeContainsBinding(ctx context.Context, arg Ontolog
 	return exists, err
 }
 
+const ontologyRoleBindingRevokedAfter = `-- name: OntologyRoleBindingRevokedAfter :one
+SELECT EXISTS (
+  SELECT 1 FROM ontology_role_binding
+  WHERE workspace_id=$1 AND squad_id=$2 AND agent_id=$3 AND revision > $4
+    AND document->>'state'='revoked'
+)
+`
+
+type OntologyRoleBindingRevokedAfterParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	SquadID     pgtype.UUID `json:"squad_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	Revision    int32       `json:"revision"`
+}
+
+func (q *Queries) OntologyRoleBindingRevokedAfter(ctx context.Context, arg OntologyRoleBindingRevokedAfterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ontologyRoleBindingRevokedAfter,
+		arg.WorkspaceID,
+		arg.SquadID,
+		arg.AgentID,
+		arg.Revision,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const ontologySquadRequiresBinding = `-- name: OntologySquadRequiresBinding :one
 SELECT EXISTS(SELECT 1 FROM ontology_role_binding WHERE workspace_id=$1 AND squad_id=$2)
 `

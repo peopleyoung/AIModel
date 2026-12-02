@@ -16,7 +16,7 @@ import (
 )
 
 func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
-	for _, scenario := range []string{"recover", "executor_evaluation", "revoked", "revoked_active", "bad_manifest", "cancel_race", "fenced"} {
+	for _, scenario := range []string{"recover", "executor_evaluation", "revoked", "revoked_active", "ontology_revoked_active", "bad_manifest", "cancel_race", "fenced"} {
 		t.Run(scenario, func(t *testing.T) {
 			scope, process := trainingDatasetReadyProcess(t, ontologyexec.TrainingSubmission)
 			id := process["id"].(string)
@@ -154,10 +154,19 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
 				testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
 				step("cancelling")
-			case "revoked_active":
+			case "revoked_active", "ontology_revoked_active":
 				step("running")
-				authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
-				testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
+				if scenario == "revoked_active" {
+					authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
+					testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
+				} else {
+					extraction := process["extraction_id"].(string)
+					var history struct {
+						Items []service.OntologyPublicationReview `json:"items"`
+					}
+					testutil.Call(t, testHandler.ListOntologyPublicationReviews, scope.request("GET", "/", scope.owner, nil, "extractionId", extraction)).Want(200).JSON(&history)
+					decidePublication(t, scope, service.OntologyCandidate{ExtractionID: extraction}, history.Items[0], "revoke", 200)
+				}
 				if pending := step("cancelling"); pending.CancelReason != "authorization_lost" || pending.ExecutorState != "running" {
 					t.Fatalf("revocation did not retain the verified active job: %+v", pending)
 				}

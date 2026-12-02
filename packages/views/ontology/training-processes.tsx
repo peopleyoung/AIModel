@@ -14,6 +14,7 @@ import { TrainingRunCard } from "../assets/asset-training";
 import { useOperationToken } from "./use-operation-token";
 import { TrainingAcceptancePanel } from "./training-acceptance";
 import { TrainingAuthorizationPanel } from "./training-authorization";
+import { TrainingMigrationAudit, TrainingMigrationPanel } from "./training-migration";
 import { TrainingIterationHistoryPanel } from "./training-iteration";
 import { TrainingHandoffPanel } from "./training-handoff";
 import { TrainingPlanPanel } from "./training-plan";
@@ -108,6 +109,7 @@ function TrainingProcessDetail({ wsId, id, openProcess }: { wsId: string; id: st
     {item.blockedReason && <p role="status">{t($ => $.training.waiting)}: {trainingBlockedLabel(item.blockedReason, t)}</p>}
     <p className="break-all text-caption">{t($ => $.training.identity)}: {item.id}</p>
     <TrainingEvidence evidence={item} />
+    {item.compatible && item.stage !== "unknown" && <TrainingMigrationPanel process={item} disabled={blocked} />}
     {item.canEdit && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" disabled={blocked} onClick={() => setEditing(value => !value)}>{t($ => $.training.edit)}</Button><Button type="button" size="sm" disabled={blocked || !item.compatible || (!!currentReview && ["pending", "approved"].includes(currentReview.state)) || ["binding_or_publication_unavailable", "owner_unavailable"].includes(item.blockedReason)} aria-busy={request.isPending} onClick={() => request.mutate()}>{t($ => $.training.request)}</Button></div>}
     {editing && item.canEdit && <TrainingProcessForm key={item.revision} wsId={wsId} initial={item} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />}
     {request.isError && <p role="alert">{t($ => $.training.error)}</p>}
@@ -212,7 +214,7 @@ function TrainingHistory({ wsId, id }: { wsId: string; id: string }) {
   const locale = useLocale();
   const [cursors, setCursors] = useState([2147483647]);
   const history = useQuery(trainingProcessHistoryOptions(wsId, id, cursors.at(-1)));
-  return <details className="min-w-0"><summary className="cursor-pointer">{t($ => $.training.history)}</summary>{history.isError && <p role="alert">{t($ => $.training.error)}</p>}{history.data?.items.map(item => <details key={item.revision} className="my-2 min-w-0 rounded-md border p-2"><summary className="cursor-pointer break-words">{t($ => $.revision)} {item.revision} · {item.reason}</summary><p className="break-all text-caption">{item.changedBy} · {new Date(item.createdAt).toLocaleString(locale)}</p><TrainingEvidence evidence={item} /></details>)}{(cursors.length > 1 || !!history.data?.nextBefore) && <div className="flex gap-2"><Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{t($ => $.previous_page)}</Button><Button size="sm" variant="outline" disabled={!history.data?.nextBefore} onClick={() => { if (history.data?.nextBefore) setCursors(value => [...value, history.data.nextBefore]); }}>{t($ => $.next_page)}</Button></div>}</details>;
+  return <details className="min-w-0"><summary className="cursor-pointer">{t($ => $.training.history)}</summary>{history.isError && <p role="alert">{t($ => $.training.error)}</p>}{history.data?.items.map(item => <details key={item.revision} className="my-2 min-w-0 rounded-md border p-2"><summary className="cursor-pointer break-words">{t($ => $.revision)} {item.revision} · {item.reason}</summary><p className="break-all text-caption">{item.changedBy} · {new Date(item.createdAt).toLocaleString(locale)}</p><TrainingEvidence evidence={item} />{item.migration && <TrainingMigrationAudit migration={item.migration} />}</details>)}{(cursors.length > 1 || !!history.data?.nextBefore) && <div className="flex gap-2"><Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{t($ => $.previous_page)}</Button><Button size="sm" variant="outline" disabled={!history.data?.nextBefore} onClick={() => { if (history.data?.nextBefore) setCursors(value => [...value, history.data.nextBefore]); }}>{t($ => $.next_page)}</Button></div>}</details>;
 }
 
 function TrainingReviewHistory({wsId,process,disabled,onSaved}:{wsId:string;process:TrainingProcess;disabled:boolean;onSaved:()=>void}) {

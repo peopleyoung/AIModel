@@ -43,3 +43,10 @@ SELECT EXISTS (
       AND ((sqlc.arg(session_id)::text <> '' AND t.session_id=sqlc.arg(session_id))
         OR (sqlc.arg(work_dir)::text <> '' AND t.work_dir=sqlc.arg(work_dir)))
 );
+
+-- name: OntologyRoleBindingRevokedAfter :one
+SELECT EXISTS (
+  SELECT 1 FROM ontology_role_binding
+  WHERE workspace_id=$1 AND squad_id=$2 AND agent_id=$3 AND revision > $4
+    AND document->>'state'='revoked'
+);

@@ -659,5 +659,25 @@
       "ontology": "Ontologie",
       "unknown": "Inconnu"
     }
+  },
+  "migration": {
+    "reason": "Motif de la migration",
+    "title": "Migrer la version de l’ontologie",
+    "target": "Version cible",
+    "choose": "Sélectionner une version publiée",
+    "empty": "Aucune version publiée plus récente.",
+    "preview": "Comparer les versions",
+    "compatible": "Compatible",
+    "blocked": "Migration bloquée",
+    "target_unavailable": "La version cible a besoin d’une approbation G0 active.",
+    "contract_changed": "Le contrat publié ou les connecteurs ont changé.",
+    "role_incompatible": "Les définitions de rôle ou les correspondances de comportement diffèrent.",
+    "role_unavailable": "Un rôle requis est indisponible.",
+    "role_revoked": "Une liaison de rôle requise a été révoquée.",
+    "impact": "G1, G2, l’autorisation des entrées et G3 doivent être renouvelés. Les transferts liés à l’ancienne version sont bloqués. L’annulation de l’entraînement est vérifiée auprès de l’exécuteur.",
+    "confirm": "Je confirme cette version et ses effets sur le processus.",
+    "apply": "Appliquer la migration",
+    "error": "Impossible de comparer ou de migrer cette version. Actualisez le processus et vérifiez ses liaisons.",
+    "revoke_impact": "La révocation bloque les opérations liées à cette version. L’entraînement reste actif dans l’historique jusqu’à confirmation de son état par l’exécuteur."
   }
 }

@@ -659,5 +659,25 @@
       "ontology": "Ontology",
       "unknown": "Unknown"
     }
+  },
+  "migration": {
+    "reason": "Migration reason",
+    "title": "Migrate ontology version",
+    "target": "Target version",
+    "choose": "Select a published version",
+    "empty": "There are no newer published versions.",
+    "preview": "Compare versions",
+    "compatible": "Compatible",
+    "blocked": "Migration blocked",
+    "target_unavailable": "The target version has no active G0 approval.",
+    "contract_changed": "The published contract or connectors changed.",
+    "role_incompatible": "Effective role definitions or behavior mappings differ.",
+    "role_unavailable": "A required role is unavailable.",
+    "role_revoked": "A required role binding was revoked.",
+    "impact": "G1, G2, input authorization and G3 must be renewed. Pending handoffs tied to the prior version cannot proceed. Active training is reconciled before cancellation is reported.",
+    "confirm": "I confirm this version and its impact on the process.",
+    "apply": "Apply migration",
+    "error": "Could not compare or migrate this version. Refresh the process and review its current bindings.",
+    "revoke_impact": "Revocation blocks further work under this version. A training job stays active in the history until the executor confirms its status."
   }
 }
