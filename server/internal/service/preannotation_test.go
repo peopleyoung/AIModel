@@ -32,7 +32,10 @@ func (f *preannotationCVATFixture) ImportStatus(context.Context, string) (string
 	}
 	return f.status, nil
 }
-func (f *preannotationCVATFixture) SubmitImport(_ context.Context, _, _ string, w pa.Workflow, labels []pa.CVATLabel) error {
+func (f *preannotationCVATFixture) SubmitProtectedImport(_ context.Context, _, _, baselineDigest string, w pa.Workflow, labels []pa.CVATLabel) error {
+	if pa.SnapshotDigest(f.snapshot) != baselineDigest {
+		return ErrPreannotationConflict
+	}
 	f.writes++
 	expected, e := pa.ExpectedAnnotations(w, labels)
 	if e != nil {
@@ -182,5 +185,45 @@ func TestPreannotationCancelledCropCannotCommitAndResumeRetriesOnlyThatCrop(t *t
 	progress, e = s.Status(ctx, in.WorkspaceID, in.ID)
 	if e != nil || progress.Status != "annotating" || progress.ActiveTaskID == "" || progress.ActiveTaskID == util.UUIDToString(task) {
 		t.Fatalf("explicit resume did not retry crop: %+v %v", progress, e)
+	}
+}
+
+type readOnlyPreannotationCVAT struct {
+	PreannotationCVAT
+}
+
+func TestPreannotationUnprotectedTargetWaitsForManualDelivery(t *testing.T) {
+	f, s, in, cvat := preannotationFixture(t)
+	ctx := context.Background()
+	if _, err := s.Create(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	f.Exec(t, "UPDATE preannotation_workflow SET status='validating' WHERE id=$1", in.ID)
+	f.Exec(t, "UPDATE preannotation_item SET status='detected', coverage='[{\"width\":2560,\"height\":100}]', annotations='[{\"label\":\"copper\",\"x1\":10,\"y1\":10,\"x2\":20,\"y2\":20}]' WHERE workflow_id=$1", in.ID)
+	s.Connection = func(string, string) (PreannotationCVAT, error) {
+		return readOnlyPreannotationCVAT{cvat}, nil
+	}
+
+	if err := s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := s.Status(ctx, in.WorkspaceID, in.ID)
+	if err != nil || progress.Status != "awaiting_manual_delivery" || progress.Enabled || progress.ImportRequestID != "" || cvat.writes != 0 {
+		t.Fatalf("unprotected target must wait for manual delivery: %+v, writes=%d, err=%v", progress, cvat.writes, err)
+	}
+	if _, err = s.ExportDelivery(ctx, in.WorkspaceID, in.ID, in.AccountableUserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Control(ctx, in.WorkspaceID, in.ID, in.AccountableUserID, "verify-delivery"); !errors.Is(err, ErrPreannotationConflict) {
+		t.Fatalf("delivery without readback matches must not get a receipt: %v", err)
+	}
+	cvat.snapshot.Shapes = []pa.CVATShape{{Frame: 0, LabelID: 7, Type: "rectangle", Points: []float64{10, 10, 20, 20}}}
+	delivered, err := s.Control(ctx, in.WorkspaceID, in.ID, in.AccountableUserID, "verify-delivery")
+	if err != nil || delivered.Status != "ready_for_human_review" || !strings.Contains(string(delivered.ImportReceipt), `"manual"`) || cvat.writes != 0 {
+		t.Fatalf("readback did not verify manual delivery: %+v, writes=%d, err=%v", delivered, cvat.writes, err)
+	}
+	retry, err := s.Control(ctx, in.WorkspaceID, in.ID, in.AccountableUserID, "verify-delivery")
+	if err != nil || string(retry.ImportReceipt) != string(delivered.ImportReceipt) {
+		t.Fatalf("retry changed the original delivery receipt: %+v, err=%v", retry, err)
 	}
 }

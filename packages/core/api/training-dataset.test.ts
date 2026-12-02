@@ -61,3 +61,15 @@ it("keeps future sample states, splits and task types from enabling G2 decisions
   expect(await client.requestTrainingDatasetReview(ws, process, { expectedRevision: 1, contentDigest: hash, clientToken: ws })).toMatchObject({ canDecide: false });
  }
 });
+
+it("rejects foreign and malformed annotation revisions when syncing for G2", async () => {
+ const client = new ApiClient("https://example.test");
+ const revision = { workflow_id: ws, snapshot_digest: hash, source_revision: "2 / 2026-12-02T12:00:00Z", sample_count: 2, unmarked_count: 1 };
+ const fetch = respond(revision);
+ await expect(client.syncPreannotationReview(ws, process, ws)).resolves.toMatchObject({ workflowId: ws, snapshotDigest: hash, sampleCount: 2, unmarkedCount: 1 });
+ expect(String(fetch.mock.calls[0]?.[0])).toContain(`/training-processes/${process}/dataset/preannotation/${ws}/sync`);
+ respond({ ...revision, workflow_id: process });
+ await expect(client.syncPreannotationReview(ws, process, ws)).rejects.toThrow("Invalid preannotation revision");
+ respond({ ...revision, unmarked_count: 3 });
+ await expect(client.syncPreannotationReview(ws, process, ws)).rejects.toThrow("Invalid preannotation revision");
+});

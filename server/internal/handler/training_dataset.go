@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
@@ -12,7 +13,7 @@ import (
 )
 
 func (h *Handler) trainingDatasets() *service.TrainingDatasetService {
-	return &service.TrainingDatasetService{Processes: h.trainingProcesses(), Transfers: h.AssetTransfers}
+	return &service.TrainingDatasetService{Processes: h.trainingProcesses(), Transfers: h.AssetTransfers, Preannotation: h.Preannotation}
 }
 func (h *Handler) GetTrainingDataset(w http.ResponseWriter, r *http.Request) {
 	ws, user, _, ok := h.ontologySourceMaterialAccess(w, r, true)
@@ -167,4 +168,28 @@ func (h *Handler) ListTrainingDatasetReviews(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": out, "next_before": next})
+}
+
+func (h *Handler) SyncTrainingPreannotationReview(w http.ResponseWriter, r *http.Request) {
+	ws, user, _, ok := h.ontologySourceMaterialAccess(w, r, true)
+	if !ok {
+		return
+	}
+	process, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "processId"), "process_id")
+	if !ok {
+		return
+	}
+	workflow, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workflowId"), "workflow_id")
+	if !ok {
+		return
+	}
+	out, err := h.trainingDatasets().SyncPreannotationReview(r.Context(), ws, process, parseUUID(user), workflow)
+	if errors.Is(err, service.ErrPreannotationUnavailable) {
+		writeError(w, 503, err.Error())
+	} else if err != nil {
+		publicationError(w, err)
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, out)
+	}
 }

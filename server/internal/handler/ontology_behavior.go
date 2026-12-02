@@ -19,7 +19,7 @@ func ontologyBehaviorError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) ontologyBehaviors() *service.OntologyBehaviorService {
-	return &service.OntologyBehaviorService{Queries: h.Queries, TxStarter: h.TxStarter}
+	return &service.OntologyBehaviorService{Queries: h.Queries, TxStarter: h.TxStarter, Preannotation: h.Preannotation}
 }
 func (h *Handler) ExecuteOntologyBehavior(w http.ResponseWriter, r *http.Request) {
 	ws, _, _, ok := h.ontologySourceMaterialAccess(w, r, false)

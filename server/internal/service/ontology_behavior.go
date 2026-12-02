@@ -44,12 +44,12 @@ func validateOntologyMappings(mappings []OntologyBehaviorMapping, c OntologyRole
 	}
 	seen := map[string]bool{}
 	for _, m := range mappings {
-		if seen[m.BehaviorID] || m.ConnectorVersion != ontologyexec.AssetSearch {
+		if seen[m.BehaviorID] {
 			return ErrOntologyExtractionInvalid
 		}
 		found := false
 		for _, e := range c.Elements {
-			if e.ID == m.BehaviorID && readonlyOntologyBehavior(e) {
+			if e.ID == m.BehaviorID && e.Section == "behaviors" && (m.ConnectorVersion == ontologyexec.AssetSearch && readonlyOntologyBehavior(e) || m.ConnectorVersion == ontologyexec.PreannotationDelivery && !readonlyOntologyBehavior(e)) {
 				found = true
 			}
 		}
@@ -86,10 +86,8 @@ func ontologyExecutionPolicy(b OntologyRoleBinding) *OntologyExecutionPolicy {
 	return p
 }
 
-// An intention fixes a requested write but is never approval. Concrete business
-// tickets must add a subject-specific adapter with live evidence checks and an
-// atomic conditional write (or an actually isolated target) in the same boundary.
-// No such adapter is registered here; approval IDs cannot activate a write.
+// An intention fixes a requested write but carries no approval or credentials.
+// Subject adapters validate live evidence before recording a proposal.
 type OntologyWriteIntent struct {
 	Action           string `json:"action"`
 	SubjectID        string `json:"subject_id"`
@@ -127,11 +125,13 @@ type OntologyBehaviorOperation struct {
 	Status            string               `json:"status"`
 	BlockedReason     string               `json:"blocked_reason"`
 	Result            *AssetListResponse   `json:"result,omitempty"`
+	Preannotation     *PreannotationIntent `json:"preannotation,omitempty"`
 	CompletedAt       string               `json:"completed_at"`
 }
 type OntologyBehaviorService struct {
-	Queries   *db.Queries
-	TxStarter TxStarter
+	Queries       *db.Queries
+	TxStarter     TxStarter
+	Preannotation *PreannotationService
 }
 
 // Restricted includes historical pins so removing a squad/binding cannot turn
@@ -308,6 +308,16 @@ func (s *OntologyBehaviorService) Execute(ctx context.Context, ws pgtype.UUID, h
 			continue
 		}
 		out.BlockedReason = b.BlockedReason
+		if b.Executable && b.ConnectorVersion == ontologyexec.PreannotationDelivery && input.ConnectorVersion == b.ConnectorVersion {
+			proposal, e := s.proposePreannotationDelivery(ctx, q, ws, task, run, input)
+			if e != nil {
+				return out, e
+			}
+			out.Status = "proposed"
+			out.BlockedReason = "manual_delivery_required"
+			out.Preannotation = &proposal
+			break
+		}
 		if input.WriteIntent != nil {
 			out.BlockedReason = "atomic_write_unavailable"
 			break

@@ -104,7 +104,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {request.isError && <p role="alert">{t($ => $.training.error)}</p>}
     <TrainingReviewHistory wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
     <TrainingTaskLinks wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
-    {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} />}
+    {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} process={item} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
 }

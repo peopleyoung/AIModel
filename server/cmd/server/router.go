@@ -1769,6 +1769,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Post("/{processId}/reviews/{reviewId}/decision", h.DecideTrainingProcessReview)
 						r.Post("/{processId}/tasks", h.LinkTrainingProcessTask)
 						r.Get("/{processId}/dataset", h.GetTrainingDataset)
+						r.Post("/{processId}/dataset/preannotation/{workflowId}/sync", h.SyncTrainingPreannotationReview)
 						r.Post("/{processId}/dataset/revisions", h.SaveTrainingDataset)
 						r.Get("/{processId}/dataset/revisions", h.ListTrainingDatasetHistory)
 						r.Post("/{processId}/dataset/reviews", h.RequestTrainingDatasetReview)

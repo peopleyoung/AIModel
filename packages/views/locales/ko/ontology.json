@@ -443,5 +443,37 @@
     "review_heading": "G2",
     "file_bytes": "{{value}} B",
     "older_reviews": "이전 G2 검토"
+  },
+  "preannotation": {
+    "propose": "사전 어노테이션 전달 제안",
+    "title": "사전 어노테이션",
+    "source_issue": "원본 이슈",
+    "start": "사전 어노테이션 시작",
+    "error": "사전 어노테이션을 업데이트할 수 없습니다. 권한, 설정된 대상 및 최신 어노테이션을 확인하세요.",
+    "progress": "자른 영역 {{done}}/{{total}}",
+    "coverage": "이미지: 감지 {{detected}}, 미감지 {{unmarked}}, 검토 필요 {{review}}, 실패 {{failed}}, 대기 {{pending}}",
+    "manual_help": "별도 CVAT 작업으로 COCO 파일을 가져오거나 기존 어노테이션과 수동으로 대조하세요. 대상에서 전달을 확인한 뒤 수동 검토 후 동기화하세요.",
+    "export": "COCO 다운로드",
+    "verify": "전달 확인",
+    "resume": "사전 어노테이션 재개",
+    "sync": "수동 수정 동기화",
+    "connection": "설정된 CVAT 연결",
+    "target": "설정된 CVAT 작업 ID",
+    "inventory_help": "모든 CVAT 프레임에는 파일명과 크기가 같은 이미지 첨부가 있어야 합니다.",
+    "labels": "라벨(쉼표로 구분)",
+    "instructions": "어노테이션 지침",
+    "synced": "CVAT에서 이미지 {{count}}개를 읽었습니다. G2를 요청하기 전에 표시가 없는 이미지 {{unmarked}}개 중 실제 음성 샘플을 관리형 데이터세트에서 확인하세요.",
+    "states": {
+      "inventory": "인벤토리 확인 중",
+      "annotating": "어노테이션 중",
+      "validating": "범위 확인 중",
+      "importing": "가져오는 중",
+      "verifying": "가져오기 확인 중",
+      "awaiting_manual_delivery": "수동 전달 대기",
+      "ready_for_human_review": "사람의 검토 대기",
+      "paused": "일시 중지됨",
+      "failed": "실패",
+      "cancelled": "취소됨"
+    }
   }
 }

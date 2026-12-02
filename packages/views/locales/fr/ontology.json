@@ -443,5 +443,37 @@
     "review_heading": "G2",
     "file_bytes": "{{value}} B",
     "older_reviews": "Revues G2 antérieures"
+  },
+  "preannotation": {
+    "propose": "Proposer la livraison de la préannotation",
+    "title": "Préannotation",
+    "source_issue": "Tâche source",
+    "start": "Lancer la préannotation",
+    "error": "Impossible de mettre à jour la préannotation. Vérifiez les droits, la cible configurée et les dernières annotations.",
+    "progress": "Zones traitées : {{done}} sur {{total}}",
+    "coverage": "Images : {{detected}} détectées, {{unmarked}} sans détection, {{review}} à vérifier, {{failed}} en échec, {{pending}} en attente",
+    "manual_help": "Importez le fichier COCO dans une tâche CVAT séparée ou rapprochez-le manuellement des annotations existantes. Vérifiez ensuite la livraison sur la cible et synchronisez après la revue humaine.",
+    "export": "Télécharger le fichier COCO",
+    "verify": "Vérifier la livraison",
+    "resume": "Reprendre la préannotation",
+    "sync": "Synchroniser les corrections",
+    "connection": "Connexion CVAT configurée",
+    "target": "ID de la tâche CVAT configurée",
+    "inventory_help": "Chaque image CVAT doit avoir une pièce jointe de même nom et de mêmes dimensions.",
+    "labels": "Libellés (séparés par des virgules)",
+    "instructions": "Consignes d’annotation",
+    "synced": "{{count}} images lues dans CVAT. Avant de demander G2, confirmez les vrais négatifs parmi les {{unmarked}} images sans annotation dans le jeu de données géré.",
+    "states": {
+      "inventory": "Inventaire",
+      "annotating": "Annotation en cours",
+      "validating": "Vérification de la couverture",
+      "importing": "Importation",
+      "verifying": "Vérification de l’importation",
+      "awaiting_manual_delivery": "En attente de livraison manuelle",
+      "ready_for_human_review": "En attente de revue humaine",
+      "paused": "En pause",
+      "failed": "Échec",
+      "cancelled": "Annulée"
+    }
   }
 }

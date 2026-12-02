@@ -443,5 +443,37 @@
     "review_heading": "G2",
     "file_bytes": "{{value}} B",
     "older_reviews": "以前の G2 審査"
+  },
+  "preannotation": {
+    "propose": "事前アノテーションの納品を提案",
+    "title": "事前アノテーション",
+    "source_issue": "元のタスク",
+    "start": "事前アノテーションを開始",
+    "error": "事前アノテーションを更新できません。権限、設定済みの対象、最新の注釈を確認してください。",
+    "progress": "画像領域 {{done}} / {{total}}",
+    "coverage": "画像：検出あり {{detected}}、検出なし {{unmarked}}、レビュー待ち {{review}}、失敗 {{failed}}、未処理 {{pending}}",
+    "manual_help": "別の CVAT タスクに COCO ファイルを取り込むか、既存の注釈と手動で照合してください。対象で納品を確認し、人によるレビュー後に同期してください。",
+    "export": "COCO をダウンロード",
+    "verify": "納品を確認",
+    "resume": "事前アノテーションを再開",
+    "sync": "手動修正を同期",
+    "connection": "設定済みの CVAT 接続",
+    "target": "設定済みの CVAT タスク ID",
+    "inventory_help": "各 CVAT フレームに、同じファイル名と寸法の画像を添付してください。",
+    "labels": "ラベル（カンマ区切り）",
+    "instructions": "注釈の指示",
+    "synced": "CVAT から {{count}} 枚の画像を読み込みました。G2 を申請する前に、印のない {{unmarked}} 枚のうち真の負例を管理対象データセットで確認してください。",
+    "states": {
+      "inventory": "確認中",
+      "annotating": "注釈作成中",
+      "validating": "検出範囲を確認中",
+      "importing": "インポート中",
+      "verifying": "インポートを確認中",
+      "awaiting_manual_delivery": "手動納品待ち",
+      "ready_for_human_review": "人によるレビュー待ち",
+      "paused": "一時停止",
+      "failed": "失敗",
+      "cancelled": "キャンセル済み"
+    }
   }
 }

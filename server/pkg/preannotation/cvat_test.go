@@ -3,11 +3,9 @@ package preannotation
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -50,53 +48,18 @@ func TestCVATPollUsesPersistedRequestIDAndNoWrites(t *testing.T) {
 	}
 }
 
-func TestCVATSubmitImportUsesMultipartAndPersistsRequestIdentity(t *testing.T) {
-	const requestID = "import-task-391-fixed"
-	var imported map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut || r.URL.Path != "/api/tasks/391/annotations" {
-			t.Errorf("unexpected import request: %s %s", r.Method, r.URL)
-			http.Error(w, "unexpected request", http.StatusBadRequest)
-			return
-		}
-		if r.URL.Query().Get("format") != "COCO 1.0" || r.URL.Query().Get("rq_id") != requestID {
-			t.Errorf("unexpected import identity: %s", r.URL.RawQuery)
-			http.Error(w, "missing import identity", http.StatusBadRequest)
-			return
-		}
-		if r.Header.Get("Authorization") != "Token fixture" {
-			t.Error("missing credential")
-		}
-		mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "multipart/form-data" {
-			t.Errorf("expected multipart import, got %q (%v)", mediaType, err)
-			http.Error(w, "wrong content type", http.StatusBadRequest)
-			return
-		}
-		reader := multipart.NewReader(r.Body, params["boundary"])
-		part, err := reader.NextPart()
-		if err != nil || part.FormName() != "annotation_file" || part.FileName() != "preannotations.json" {
-			t.Errorf("unexpected upload part: part=%v err=%v", part, err)
-			http.Error(w, "wrong upload part", http.StatusBadRequest)
-			return
-		}
-		data, err := io.ReadAll(part)
-		if err != nil || json.Unmarshal(data, &imported) != nil {
-			t.Errorf("invalid COCO payload: %v", err)
-			http.Error(w, "invalid payload", http.StatusBadRequest)
-			return
-		}
-		_, _ = io.Copy(io.Discard, r.Body)
-		_ = json.NewEncoder(w).Encode(map[string]string{"rq_id": requestID})
-	}))
-	defer srv.Close()
-	client, err := NewCVATClient(srv.URL, "fixture", srv.Client())
+func TestExportCOCOPreservesFrameAndCategoryMapping(t *testing.T) {
+	flow := Workflow{Status: StatusValidating, ExpectedItems: 1, AllowedLabels: map[string]bool{"copper": true}, Items: []Item{{
+		AttachmentID: "fixture", SHA256: strings.Repeat("a", 64), Filename: "001.jpg", Frame: 0, Width: 100, Height: 80,
+		Status: ItemDetected, Coverage: []Region{{Width: 100, Height: 80}},
+		Annotations: []Box{{Label: "copper", X1: 10, Y1: 20, X2: 30, Y2: 40}},
+	}}}
+	raw, err := ExportCOCO(flow, []CVATLabel{{ID: 7, Name: "copper"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	flow := Workflow{Items: []Item{{Filename: "001.jpg", Frame: 0, Width: 100, Height: 80, Annotations: []Box{{Label: "copper", X1: 10, Y1: 20, X2: 30, Y2: 40}}}}}
-	labels := []CVATLabel{{ID: 7, Name: "copper"}}
-	if err := client.SubmitImport(context.Background(), "391", requestID, flow, labels); err != nil {
+	var imported map[string]any
+	if err := json.Unmarshal(raw, &imported); err != nil {
 		t.Fatal(err)
 	}
 	images, ok := imported["images"].([]any)

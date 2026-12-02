@@ -13,9 +13,9 @@ export type { StageReviewPolicy, StageReviewDecision, OntologyPublicationReview,
 
 export type { OntologyRoleBinding, OntologyRoleBindingInput, OntologyRoleBindings, OntologyRoleConsumer, OntologyRolePreview } from "../api/ontology-binding-schemas";
 
-export { ontologyAssetSearchConnector } from "../api/ontology-execution-schemas";
+export { ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector } from "../api/ontology-execution-schemas";
 export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/ontology-execution-schemas";
 
 export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";
 
-export type { TrainingDataset, TrainingDatasetInput, TrainingDatasetRevision, TrainingDatasetReview } from "../api/training-dataset-schemas";
+export type { PreannotationReview, TrainingDataset, TrainingDatasetInput, TrainingDatasetRevision, TrainingDatasetReview } from "../api/training-dataset-schemas";

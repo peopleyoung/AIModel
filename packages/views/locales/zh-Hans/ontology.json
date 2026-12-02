@@ -443,5 +443,37 @@
     "review_heading": "G2",
     "file_bytes": "{{value}} B",
     "older_reviews": "更早的 G2 审核"
+  },
+  "preannotation": {
+    "propose": "提出预标注交付请求",
+    "title": "预标注",
+    "source_issue": "来源任务",
+    "start": "启动预标注",
+    "error": "无法更新预标注。请检查权限、已配置的目标和最新标注。",
+    "progress": "裁剪进度 {{done}}/{{total}}",
+    "coverage": "图像：检测到 {{detected}} 张，未检测到 {{unmarked}} 张，待审核 {{review}} 张，失败 {{failed}} 张，待处理 {{pending}} 张",
+    "manual_help": "在独立的 CVAT 任务中导入 COCO 文件，或手动与现有标注合并。先回读核验交付，再在人工审核后同步。",
+    "export": "下载 COCO",
+    "verify": "核验交付",
+    "resume": "恢复预标注",
+    "sync": "同步人工修订",
+    "connection": "已配置的 CVAT 连接",
+    "target": "已配置的 CVAT 任务 ID",
+    "inventory_help": "每个 CVAT 帧都需要同名、同尺寸的图像附件。",
+    "labels": "标签（用逗号分隔）",
+    "instructions": "标注说明",
+    "synced": "已从 CVAT 读取 {{count}} 张图像。提交 G2 前，请在托管数据集中确认 {{unmarked}} 张未标记图像中哪些是真正的负样本。",
+    "states": {
+      "inventory": "清点中",
+      "annotating": "标注中",
+      "validating": "核验覆盖范围",
+      "importing": "导入中",
+      "verifying": "核验导入",
+      "awaiting_manual_delivery": "等待人工交付",
+      "ready_for_human_review": "等待人工审核",
+      "paused": "已暂停",
+      "failed": "失败",
+      "cancelled": "已取消"
+    }
   }
 }

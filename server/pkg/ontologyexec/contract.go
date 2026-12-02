@@ -47,3 +47,17 @@ func AssetSearchContract() Connector {
 		ResultLookup:     "GET /api/workspaces/{workspace}/ontology/behavior-operations/{operation_id}; never assume timeout means success",
 		ReadOnly:         true, AtomicWrite: false}
 }
+
+const PreannotationDelivery = "multica.preannotation.delivery/v1"
+
+func PreannotationDeliveryContract() Connector {
+	return Connector{
+		Version: PreannotationDelivery, Interface: "Propose preannotation delivery to the fixed workflow target",
+		InputConversion:  "write_intent: propose_preannotation_import, workflow UUID, awaiting_manual_delivery, revision 0, ready_for_human_review, empty review_id; parameters: optional output_sha256 from the fixed workflow. The service pins the verified digest on first acceptance",
+		OutputConversion: "Operation receipt with the fixed workflow, output digest, and manual delivery requirement",
+		Prerequisites:    []string{"active_claim", "current_role_binding", "linked_training_process", "verified_crop_coverage", "allowlisted_annotation_target"},
+		Idempotency:      "operation_id bound to exact claim and request",
+		ResultLookup:     "GET /api/workspaces/{workspace}/ontology/behavior-operations/{operation_id}",
+		ReadOnly:         false, AtomicWrite: false,
+	}
+}

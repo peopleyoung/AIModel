@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import {
-  ontologyKeys, ontologyAssetSearchConnector, ontologyRoleBindingsOptions, ontologyPublicationLibraryOptions, ontologyPublicationOptions,
+  ontologyKeys, ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyRoleBindingsOptions, ontologyPublicationLibraryOptions, ontologyPublicationOptions,
   type OntologyRoleBinding, type OntologyRoleBindingInput, type OntologyRoleConsumer, type OntologyBehaviorMapping,
 } from "@multica/core/ontology";
 import { Button } from "@multica/ui/components/ui/button";
@@ -113,11 +113,16 @@ function RoleBindingForm({ wsId, initial, bindings, onClose }: { wsId: string; i
       })}</div>
       <fieldset className="grid min-w-0 gap-2"><legend className="mb-2 font-medium">{t($ => $.behavior.configure)}</legend>
         <p className="text-caption">{t($ => $.behavior.write_gap)}</p>
-        {publication.data.elements.filter(e => e.section === "behaviors" && input.elementIds.includes(e.id) && ["query", "查询"].includes(String(e.data.type).toLowerCase()) && (e.data.writes == null || Array.isArray(e.data.writes) && e.data.writes.length === 0)).map(e => <label key={e.id} className="grid min-w-0 gap-1 text-caption">{t($ => $.behavior.mapping, { name: e.label || e.name })}
+        {publication.data.elements.filter(e => e.section === "behaviors" && input.elementIds.includes(e.id)).map(e => {
+          const query = ["query", "查询"].includes(String(e.data.type).toLowerCase()) && (e.data.writes == null || Array.isArray(e.data.writes) && e.data.writes.length === 0);
+          return <label key={e.id} className="grid min-w-0 gap-1 text-caption">{t($ => $.behavior.mapping, { name: e.label || e.name })}
           <select aria-label={t($ => $.behavior.mapping, { name: e.label || e.name })} className="min-w-0 rounded-md border bg-background p-2" value={behaviorMappings.find(m => m.behaviorId === e.id)?.connectorVersion ?? ""} onChange={event => { setBehaviorMappings(v => [...v.filter(m => m.behaviorId !== e.id), ...(event.target.value ? [{ behaviorId: e.id, connectorVersion: event.target.value }] : [])]); changed(); }}>
-            <option value="">{t($ => $.behavior.unmapped)}</option><option value={ontologyAssetSearchConnector}>{t($ => $.behavior.asset_search)}</option>
+            <option value="">{t($ => $.behavior.unmapped)}</option>{query
+              ? <option value={ontologyAssetSearchConnector}>{t($ => $.behavior.asset_search)}</option>
+              : <option value={ontologyPreannotationDeliveryConnector}>{t($ => $.preannotation.propose)}</option>}
           </select>
-        </label>)}
+        </label>;
+        })}
       </fieldset>
       <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={!input.elementIds.length || modules.length >= 32} onClick={() => { setModules(v => [...v, { name: "", elementIds: [...input.elementIds] }]); changed(); }}>{t($ => $.binding.add_module)}</Button>
       {modules.map((module, index) => <div key={index} className="grid min-w-0 gap-2 rounded border p-2"><label className="grid gap-1 text-caption">{t($ => $.binding.module_name)}<Input value={module.name} maxLength={80} onChange={e => { setModules(v => v.map((m, i) => i === index ? { ...m, name: e.target.value } : m)); changed(); }} /></label><p className="break-all text-caption">{module.elementIds.map(id => publication.data?.elements.find(e => e.id === id)?.name ?? id).join(", ")}</p><Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => { setModules(v => v.filter((_, i) => i !== index)); changed(); }}>{t($ => $.binding.remove_module)}</Button></div>)}

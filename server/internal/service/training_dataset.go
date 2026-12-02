@@ -38,10 +38,11 @@ type DatasetAnnotation struct {
 	Polygon [][]float64 `json:"polygon,omitempty"`
 }
 type DatasetDelivery struct {
-	Revision        string `json:"revision"`
-	Evidence        string `json:"evidence"`
-	LatestConfirmed bool   `json:"latest_confirmed"`
-	PendingChanges  bool   `json:"pending_changes"`
+	Revision        string               `json:"revision"`
+	Evidence        string               `json:"evidence"`
+	LatestConfirmed bool                 `json:"latest_confirmed"`
+	Preannotation   *PreannotationReview `json:"preannotation,omitempty"`
+	PendingChanges  bool                 `json:"pending_changes"`
 }
 type TrainingDatasetInput struct {
 	Dataset          TrainingReference  `json:"dataset"`
@@ -107,8 +108,9 @@ type TrainingDataset struct {
 	BlockedReason string                   `json:"blocked_reason"`
 }
 type TrainingDatasetService struct {
-	Processes *TrainingProcessService
-	Transfers *AssetTransferService
+	Processes     *TrainingProcessService
+	Transfers     *AssetTransferService
+	Preannotation *PreannotationService
 }
 
 func datasetDigest(v TrainingDatasetRevision) string {
@@ -563,6 +565,9 @@ func (s *TrainingDatasetService) Save(ctx context.Context, ws, id, actor pgtype.
 		if e != nil {
 			return TrainingDataset{}, e
 		}
+		if err = s.verifyPreannotationReview(ctx, q, ws, id, in, inputs); err != nil {
+			return TrainingDataset{}, err
+		}
 		v := TrainingDatasetRevision{Revision: revision + 1, ObjectiveDigest: p.ContentDigest, Input: in, Inputs: inputs, DeliveredBy: actor.String(), DeliveredAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		v.ContentDigest = datasetDigest(v)
 		raw, _ := json.Marshal(v)
@@ -617,6 +622,9 @@ func (s *TrainingDatasetService) Request(ctx context.Context, ws, id, actor pgty
 	if !data.CanRequest {
 		return TrainingDatasetReview{}, ErrOntologyExtractionConflict
 	}
+	if err = s.verifyPreannotationReview(ctx, q, ws, id, data.Current.Input, data.Inputs); err != nil {
+		return TrainingDatasetReview{}, err
+	}
 	policy, err := s.Processes.reviews().policy(ctx, q, ws, "G2")
 	if err != nil {
 		return TrainingDatasetReview{}, err
@@ -660,6 +668,11 @@ func (s *TrainingDatasetService) Decide(ctx context.Context, ws, id, review, act
 		return TrainingDatasetReview{}, pgx.ErrNoRows
 	}
 	current := data.Current != nil && data.Current.ContentDigest == row.ContentDigest && data.BlockedReason == ""
+	if current && in.Action == "approve" {
+		if err = s.verifyPreannotationReview(ctx, q, ws, id, data.Current.Input, data.Inputs); err != nil {
+			return TrainingDatasetReview{}, err
+		}
+	}
 	_, err = s.Processes.reviews().decide(ctx, q, row, actor, in, current)
 	if err != nil {
 		if errors.Is(err, ErrOntologyExtractionConflict) {

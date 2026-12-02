@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const ontologyAssetSearchConnector = "multica.assets.search/v1";
+export const ontologyPreannotationDeliveryConnector = "multica.preannotation.delivery/v1";
 const mapping = z.object({ behavior_id: z.string(), connector_version: z.string() })
   .transform(v => ({ behaviorId: v.behavior_id, connectorVersion: v.connector_version }));
 export const OntologyBehaviorMappingSchema = mapping;
@@ -11,8 +12,8 @@ export const OntologyExecutionPolicySchema = z.object({
   connectors: z.array(z.object({ version: z.string(), interface: z.string(), input_conversion: z.string(), output_conversion: z.string(), prerequisites: z.array(z.string()), idempotency: z.string(), result_lookup: z.string(), read_only: z.boolean(), atomic_write: z.boolean() })),
 }).refine(v => new Set(v.mappings.map(m => m.behaviorId)).size === v.mappings.length && new Set(v.behaviors.map(b => b.behavior_id)).size === v.behaviors.length)
   .transform(v => {
-    const compatible = v.contract === "multica-ontology-execution/v1" && v.connectors.every(c => c.version === ontologyAssetSearchConnector && c.read_only && !c.atomic_write) &&
-      v.mappings.every(m => m.connectorVersion === ontologyAssetSearchConnector && v.behaviors.some(b => b.behavior_id === m.behaviorId && b.connector_version === m.connectorVersion));
+    const compatible = v.contract === "multica-ontology-execution/v1" && v.connectors.every(c => !c.atomic_write && (c.version === ontologyAssetSearchConnector && c.read_only || c.version === ontologyPreannotationDeliveryConnector && !c.read_only)) &&
+      v.mappings.every(m => [ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector].includes(m.connectorVersion) && v.behaviors.some(b => b.behavior_id === m.behaviorId && b.connector_version === m.connectorVersion));
     return { contract: v.contract, mappings: v.mappings, compatible,
       behaviors: v.behaviors.map(b => ({ behaviorId: b.behavior_id, connectorVersion: b.connector_version,
         executable: compatible && b.executable && b.blocked_reason === "" && v.mappings.some(m => m.behaviorId === b.behavior_id && m.connectorVersion === b.connector_version) && v.connectors.some(c => c.version === b.connector_version),

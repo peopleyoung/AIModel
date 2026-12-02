@@ -4,20 +4,22 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { assetListOptions, assetVersionsOptions } from "@multica/core/assets";
-import { trainingDatasetOptions, trainingDatasetHistoryOptions, trainingDatasetReviewsOptions, trainingProcessKeys, type TrainingDataset, type TrainingDatasetInput, type TrainingDatasetReview, type TrainingDatasetRevision, type StageReviewDecision } from "@multica/core/ontology";
+import { trainingDatasetOptions, trainingDatasetHistoryOptions, trainingDatasetReviewsOptions, trainingProcessKeys, type PreannotationReview, type TrainingProcess, type TrainingDataset, type TrainingDatasetInput, type TrainingDatasetReview, type TrainingDatasetRevision, type StageReviewDecision } from "@multica/core/ontology";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useLocale, useT } from "../i18n";
+import { TrainingPreannotation } from "./training-preannotation";
 import { useOperationToken } from "./use-operation-token";
 
 type Reference = TrainingDatasetInput["dataset"];
 type Inventory = TrainingDataset["inputs"][number];
 
-export function TrainingDatasetPanel({ wsId, processId }: { wsId: string; processId: string }) {
+export function TrainingDatasetPanel({ wsId, processId, process }: { wsId: string; processId: string; process?: TrainingProcess }) {
   const { t } = useT("ontology");
   const client = useQueryClient();
   const query = useQuery(trainingDatasetOptions(wsId, processId));
   const [editing, setEditing] = useState(false);
+  const [synced, setSynced] = useState<PreannotationReview>();
   const token = useOperationToken();
   const refresh = () => { void client.invalidateQueries({ queryKey: trainingProcessKeys.all(wsId) }); };
   const request = useMutation({ mutationFn: async () => {
@@ -35,9 +37,10 @@ export function TrainingDatasetPanel({ wsId, processId }: { wsId: string; proces
     <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={busy} onClick={refresh}>{t($ => $.dataset.refresh)}</Button>
     {data.blockedReason && <p role="status">{datasetIssueLabel(data.blockedReason, t)}</p>}
     <ul className="grid min-w-0 gap-1">{data.checks.map((issue, index) => <li key={`${issue.code}:${issue.role}:${issue.path}:${index}`} className="break-words text-caption">{datasetIssueLabel(issue.code, t)} · {roleLabel(issue.role, t)} {issue.path}</li>)}</ul>
+    {process && <TrainingPreannotation process={process} onSync={review => { setSynced(review); setEditing(true); }} />}
     {data.current && <DatasetEvidence evidence={data.current} inputs={data.inputs} />}
     {data.canEdit && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setEditing(value => !value)}>{t($ => $.dataset.edit)}</Button><Button type="button" size="sm" disabled={busy || !data.canRequest} aria-busy={request.isPending} onClick={() => request.mutate()}>{t($ => $.dataset.request)}</Button></div>}
-    {editing && data.canEdit && <DatasetForm key={data.current?.revision ?? 0} wsId={wsId} processId={processId} initial={data} disabled={busy} onSaved={() => { setEditing(false); refresh(); }} onCancel={() => setEditing(false)} />}
+    {editing && data.canEdit && <DatasetForm key={`${data.current?.revision ?? 0}:${synced?.snapshotDigest ?? ""}`} wsId={wsId} processId={processId} initial={data} synced={synced} disabled={busy} onSaved={() => { setEditing(false); setSynced(undefined); refresh(); }} onCancel={() => setEditing(false)} />}
     {request.isError && <p role="alert">{t($ => $.dataset.error)}</p>}
     {data.reviews.map(review => <DatasetReview key={`${review.id}:${review.events.at(-1)?.sequence}`} wsId={wsId} processId={processId} data={data} review={review} disabled={busy} onSaved={refresh} />)}
     <DatasetOlderReviews wsId={wsId} processId={processId} data={data} disabled={busy} onSaved={refresh} />
@@ -45,21 +48,22 @@ export function TrainingDatasetPanel({ wsId, processId }: { wsId: string; proces
   </section>;
 }
 
-function DatasetForm({ wsId, processId, initial, disabled, onSaved, onCancel }: { wsId: string; processId: string; initial: TrainingDataset; disabled: boolean; onSaved: () => void; onCancel: () => void }) {
+function DatasetForm({ wsId, processId, initial, synced, disabled, onSaved, onCancel }: { wsId: string; processId: string; initial: TrainingDataset; synced?: PreannotationReview; disabled: boolean; onSaved: () => void; onCancel: () => void }) {
   const { t } = useT("ontology");
   const token = useOperationToken();
   const current = initial.current;
   const [dataset, setDataset] = useState<Reference | undefined>(current?.input.dataset);
   const [baseModel, setBaseModel] = useState(current?.input.baseModel);
   const [evaluation, setEvaluation] = useState(current?.input.evaluation);
-  const [revision, setRevision] = useState(current?.input.delivery.revision ?? "");
+  const review = synced ?? current?.input.delivery.preannotation;
+  const [revision, setRevision] = useState(review?.sourceRevision ?? current?.input.delivery.revision ?? "");
   const [evidence, setEvidence] = useState(current?.input.delivery.evidence ?? "");
   const [latestConfirmed, setLatestConfirmed] = useState(false);
   const [pendingChanges, setPendingChanges] = useState(current?.input.delivery.pendingChanges ?? false);
   const [reason, setReason] = useState("");
   const save = useMutation({ mutationFn: async () => {
     if (!dataset) throw new Error("Missing fixed dataset");
-    const body = { dataset, baseModel, evaluation, delivery: { revision, evidence, latestConfirmed, pendingChanges }, expectedRevision: current?.revision ?? 0, reason };
+    const body = { dataset, baseModel, evaluation, delivery: { revision, evidence, latestConfirmed, pendingChanges, ...(review ? { preannotation: review } : {}) }, expectedRevision: current?.revision ?? 0, reason };
     const result = await api.saveTrainingDataset(wsId, processId, { ...body, clientToken: token(body) });
     if (!result) throw new Error("Invalid G2 response"); return result;
   }, onSuccess: onSaved });
@@ -67,7 +71,11 @@ function DatasetForm({ wsId, processId, initial, disabled, onSaved, onCancel }: 
     <fieldset className="grid min-w-0 gap-3" disabled={disabled || save.isPending}>
       {(["dataset", "base_model", "evaluation"] as const).map(role => <AssetReferencePicker key={role} wsId={wsId} role={role} initialAssetId={initial.inputs.find(item => item.role === role)?.assetId ?? ""} value={role === "dataset" ? dataset : role === "base_model" ? baseModel : evaluation} onChange={value => { (role === "dataset" ? setDataset : role === "base_model" ? setBaseModel : setEvaluation)(value); setLatestConfirmed(false); }} />)}
       <p className="text-caption text-muted-foreground">{t($ => $.dataset.manifest_help)}</p>
-      <label className="grid gap-1">{t($ => $.dataset.delivery_revision)}<Input maxLength={500} value={revision} onChange={event => { setRevision(event.target.value); setLatestConfirmed(false); }} /></label>
+      {review && <div role="status" className="grid gap-1">
+        <p>{t($ => $.preannotation.synced, { count: review.sampleCount, unmarked: review.unmarkedCount })}</p>
+        <p className="break-all text-caption">{review.snapshotDigest}</p>
+      </div>}
+      <label className="grid gap-1">{t($ => $.dataset.delivery_revision)}<Input readOnly={!!review} maxLength={500} value={revision} onChange={event => { setRevision(event.target.value); setLatestConfirmed(false); }} /></label>
       <label className="grid gap-1">{t($ => $.dataset.delivery_evidence)}<textarea rows={3} maxLength={8000} value={evidence} className="min-w-0 rounded-md border bg-background p-2" onChange={event => { setEvidence(event.target.value); setLatestConfirmed(false); }} /></label>
       <label className="flex items-start gap-2"><input type="checkbox" checked={pendingChanges} onChange={event => { setPendingChanges(event.target.checked); setLatestConfirmed(false); }} /><span>{t($ => $.dataset.pending_changes)}</span></label>
       <label className="flex items-start gap-2"><input type="checkbox" checked={latestConfirmed} onChange={event => setLatestConfirmed(event.target.checked)} /><span>{t($ => $.dataset.latest_confirm)}</span></label>

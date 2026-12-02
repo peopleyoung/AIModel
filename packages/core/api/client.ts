@@ -1,4 +1,4 @@
-import { TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
+import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
 import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
@@ -18,7 +18,7 @@ import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import type { CreatePreannotationInput, PreannotationProgress } from "../types/preannotation";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
-import { PreannotationProgressSchema } from "./schemas";
+import { PreannotationExportSchema, PreannotationProgressSchema } from "./schemas";
 import type { InboxFilters } from "../inbox/filter-store";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { configStore } from "../config";
@@ -1378,7 +1378,7 @@ export class ApiClient {
     return parsed;
   }
 
-  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"):Promise<PreannotationProgress>{
+  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"|"verify-delivery"):Promise<PreannotationProgress>{
     const raw=await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/${action}`,{method:"POST"});
     const parsed=parseWithFallback<PreannotationProgress|null>(raw,PreannotationProgressSchema,null,{endpoint:"POST /api/issues/:id/preannotation/:id/:action"});
     if(!parsed)throw new Error("Could not update preannotation workflow");
@@ -3089,6 +3089,22 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
   }
+  async exportPreannotationDelivery(issueId: string, workflowId: string) {
+    const path = `/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/export-delivery`;
+    const raw = await this.fetch<unknown>(path, { method: "POST" });
+    const result = parseWithFallback(raw, PreannotationExportSchema, null, { endpoint: "POST preannotation export" });
+    if (!result) throw new Error("Invalid preannotation export");
+    return result;
+  }
+
+  async syncPreannotationReview(wsId: string, processId: string, workflowId: string) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/dataset/preannotation/${encodeURIComponent(workflowId)}/sync`;
+    const raw = await this.fetch<unknown>(path, { method: "POST" });
+    const result = parseWithFallback<PreannotationReview | null>(raw, PreannotationReviewSchema, null, { endpoint: "POST G2 preannotation sync" });
+    if (!result || result.workflowId !== workflowId) throw new Error("Invalid preannotation revision");
+    return result;
+  }
+
   async getTrainingDataset(wsId: string, id: string) {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset`);
     const result = parseWithFallback<TrainingDataset | null>(raw, TrainingDatasetSchema, null, { endpoint: "GET G2 dataset" });

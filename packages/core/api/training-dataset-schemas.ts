@@ -3,7 +3,21 @@ import { AssetMetadataSchema } from "./asset-schemas";
 const id = z.string().uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const reference = z.object({ version_id: id, manifest_digest: z.union([digest, z.literal("")]) }).transform(v => ({ versionId: v.version_id, manifestDigest: v.manifest_digest }));
-const delivery = z.object({ revision: z.string(), evidence: z.string(), latest_confirmed: z.boolean(), pending_changes: z.boolean() }).transform(v => ({ revision: v.revision, evidence: v.evidence, latestConfirmed: v.latest_confirmed, pendingChanges: v.pending_changes }));
+export const PreannotationReviewSchema = z.object({
+  workflow_id: id,
+  snapshot_digest: digest,
+  source_revision: z.string().min(1),
+  sample_count: z.number().int().positive(),
+  unmarked_count: z.number().int().nonnegative(),
+}).refine(v => v.unmarked_count <= v.sample_count).transform(v => ({
+  workflowId: v.workflow_id,
+  snapshotDigest: v.snapshot_digest,
+  sourceRevision: v.source_revision,
+  sampleCount: v.sample_count,
+  unmarkedCount: v.unmarked_count,
+}));
+export type PreannotationReview = z.infer<typeof PreannotationReviewSchema>;
+const delivery = z.object({ revision: z.string(), evidence: z.string(), latest_confirmed: z.boolean(), pending_changes: z.boolean(), preannotation: PreannotationReviewSchema.optional() }).transform(v => ({ revision: v.revision, evidence: v.evidence, latestConfirmed: v.latest_confirmed, pendingChanges: v.pending_changes, ...(v.preannotation ? { preannotation: v.preannotation } : {}) }));
 const input = z.object({ dataset: reference, base_model: reference.optional(), evaluation: reference.optional(), delivery, expected_revision: z.number().int().nonnegative(), client_token: id, reason: z.string() }).transform(v => ({ dataset: v.dataset, baseModel: v.base_model, evaluation: v.evaluation, delivery: v.delivery, expectedRevision: v.expected_revision, clientToken: v.client_token, reason: v.reason }));
 const annotation = z.object({ class: z.string(), box: z.array(z.number()).optional(), polygon: z.array(z.array(z.number())).optional() });
 const manifest = z.object({ schema: z.string(), classes: z.array(z.string()), samples: z.array(z.object({ path: z.string(), split: z.string(), state: z.string(), annotations: z.array(annotation).nullable() })) });
@@ -36,8 +50,9 @@ export type TrainingDatasetRevision = z.infer<typeof TrainingDatasetRevisionSche
 export type TrainingDatasetReview = z.infer<typeof TrainingDatasetReviewSchema>;
 export type TrainingDatasetInput = z.infer<typeof input>;
 export function trainingDatasetBody(v: TrainingDatasetInput) {
+ const proof = v.delivery.preannotation;
  const ref = (r: TrainingDatasetInput["dataset"] | undefined) => r ? { version_id: r.versionId, manifest_digest: r.manifestDigest } : undefined;
- return { dataset: ref(v.dataset), base_model: ref(v.baseModel), evaluation: ref(v.evaluation), delivery: { revision: v.delivery.revision, evidence: v.delivery.evidence, latest_confirmed: v.delivery.latestConfirmed, pending_changes: v.delivery.pendingChanges }, expected_revision: v.expectedRevision, client_token: v.clientToken, reason: v.reason };
+ return { dataset: ref(v.dataset), base_model: ref(v.baseModel), evaluation: ref(v.evaluation), delivery: { revision: v.delivery.revision, evidence: v.delivery.evidence, latest_confirmed: v.delivery.latestConfirmed, pending_changes: v.delivery.pendingChanges, ...(proof ? { preannotation: { workflow_id: proof.workflowId, snapshot_digest: proof.snapshotDigest, source_revision: proof.sourceRevision, sample_count: proof.sampleCount, unmarked_count: proof.unmarkedCount } } : {}) }, expected_revision: v.expectedRevision, client_token: v.clientToken, reason: v.reason };
 }
 
 export type TrainingDatasetHistory = z.infer<typeof TrainingDatasetHistorySchema>;

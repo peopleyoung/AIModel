@@ -443,5 +443,37 @@
     "review_heading": "G2",
     "file_bytes": "{{value}} B",
     "older_reviews": "Older G2 reviews"
+  },
+  "preannotation": {
+    "propose": "Propose preannotation delivery",
+    "title": "Preannotation",
+    "source_issue": "Source issue",
+    "start": "Start preannotation",
+    "error": "Preannotation could not be updated. Check permissions, the configured target and the latest annotations.",
+    "progress": "Crops {{done}} of {{total}}",
+    "coverage": "Images: {{detected}} with detections, {{unmarked}} with no detections, {{review}} need review, {{failed}} failed, {{pending}} pending",
+    "manual_help": "Bring the COCO file into a separate CVAT task or reconcile it manually with existing annotations. Confirm delivery by checking the target, then sync after human review.",
+    "export": "Download COCO",
+    "verify": "Verify delivery",
+    "resume": "Resume preannotation",
+    "sync": "Sync human edits",
+    "connection": "Configured CVAT connection",
+    "target": "Configured CVAT task ID",
+    "inventory_help": "Each CVAT frame needs an image attachment with the same filename and dimensions.",
+    "labels": "Labels (comma-separated)",
+    "instructions": "Annotation instructions",
+    "synced": "Read {{count}} images from CVAT. Confirm which of the {{unmarked}} unmarked images are true negatives in the managed dataset before requesting G2.",
+    "states": {
+      "inventory": "Inventory",
+      "annotating": "Annotating",
+      "validating": "Validating coverage",
+      "importing": "Importing",
+      "verifying": "Verifying import",
+      "awaiting_manual_delivery": "Awaiting manual delivery",
+      "ready_for_human_review": "Awaiting human review",
+      "paused": "Paused",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    }
   }
 }
