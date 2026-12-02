@@ -60,7 +60,7 @@ func (q *Queries) FindTrainingDeploymentOperation(ctx context.Context, arg FindT
 }
 
 const getActiveTrainingReleasePause = `-- name: GetActiveTrainingReleasePause :one
-SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at FROM training_release_pause WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3 AND resumed_at IS NULL
+SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at, resumed_by, resume_operation_id, resume_reason FROM training_release_pause WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3 AND resumed_at IS NULL
 `
 
 type GetActiveTrainingReleasePauseParams struct {
@@ -83,6 +83,9 @@ func (q *Queries) GetActiveTrainingReleasePause(ctx context.Context, arg GetActi
 		&i.Reason,
 		&i.CreatedAt,
 		&i.ResumedAt,
+		&i.ResumedBy,
+		&i.ResumeOperationID,
+		&i.ResumeReason,
 	)
 	return i, err
 }
@@ -151,7 +154,7 @@ func (q *Queries) GetTrainingDeployment(ctx context.Context, arg GetTrainingDepl
 }
 
 const getTrainingReleasePause = `-- name: GetTrainingReleasePause :one
-SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at FROM training_release_pause WHERE workspace_id=$1 AND id=$2
+SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at, resumed_by, resume_operation_id, resume_reason FROM training_release_pause WHERE workspace_id=$1 AND id=$2
 `
 
 type GetTrainingReleasePauseParams struct {
@@ -173,6 +176,9 @@ func (q *Queries) GetTrainingReleasePause(ctx context.Context, arg GetTrainingRe
 		&i.Reason,
 		&i.CreatedAt,
 		&i.ResumedAt,
+		&i.ResumedBy,
+		&i.ResumeOperationID,
+		&i.ResumeReason,
 	)
 	return i, err
 }
@@ -263,7 +269,7 @@ func (q *Queries) SaveTrainingDeployment(ctx context.Context, arg SaveTrainingDe
 
 const saveTrainingReleasePause = `-- name: SaveTrainingReleasePause :one
 INSERT INTO training_release_pause (workspace_id,id,deployment_id,target_environment,target_service,paused_by,source,reason)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at, resumed_by, resume_operation_id, resume_reason
 `
 
 type SaveTrainingReleasePauseParams struct {
@@ -300,6 +306,9 @@ func (q *Queries) SaveTrainingReleasePause(ctx context.Context, arg SaveTraining
 		&i.Reason,
 		&i.CreatedAt,
 		&i.ResumedAt,
+		&i.ResumedBy,
+		&i.ResumeOperationID,
+		&i.ResumeReason,
 	)
 	return i, err
 }

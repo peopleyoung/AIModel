@@ -13,13 +13,18 @@ import (
 )
 
 type testTrainingDeploymentConnector struct {
-	submissions int
-	advances    int
-	reads       int
-	request     service.TrainingDeploymentRequest
-	state       string
-	signals     []service.TrainingMonitorSignal
-	changed     bool
+	submissions      int
+	advances         int
+	reads            int
+	request          service.TrainingDeploymentRequest
+	state            string
+	signals          []service.TrainingMonitorSignal
+	deploymentID     string
+	rollbackRequests int
+	rollbackRequest  service.TrainingRollbackRequest
+	rollbackState    string
+	rollbackChanged  bool
+	changed          bool
 }
 
 func (f *testTrainingDeploymentConnector) Submit(_ context.Context, request service.TrainingDeploymentRequest) (service.TrainingDeploymentObservation, error) {
@@ -140,6 +145,7 @@ func testTrainingDeployment(t *testing.T, scope, other ontologyMaterialTestScope
 	if connector.submissions != 1 || connector.reads != 4 {
 		t.Fatalf("unexpected connector calls: %d submissions, %d reads", connector.submissions, connector.reads)
 	}
+	connector.deploymentID = deployment.ID
 	if monitor {
 		testTrainingMonitoring(t, scope, other, process, deployment.ID, connector)
 	} else {

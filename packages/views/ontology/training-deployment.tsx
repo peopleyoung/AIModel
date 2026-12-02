@@ -7,6 +7,7 @@ import { trainingDeploymentsOptions, trainingProcessKeys, type TrainingDeploymen
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
+import { TrainingRollbackPanel } from "./training-rollback";
 import { TrainingMonitor } from "./training-monitor";
 import { useOperationToken } from "./use-operation-token";
 
@@ -85,7 +86,7 @@ export function TrainingDeploymentPanel({ release, disabled }: { release: Traini
       const paused = pauses.some(pause => pause.targetEnvironment === item.plan.target?.environment && pause.targetService === item.plan.target?.service);
       return <DeploymentRecord key={item.id} item={item}
         canPause={query.data?.canPause === true && isLatestForTarget && !paused}
-        canObserve={query.data?.canObserve === true} disabled={busy} onObserved={refresh} />;
+        canObserve={query.data?.canObserve === true} paused={paused} disabled={busy} onObserved={refresh} />;
     })}
   </section>;
 }
@@ -94,8 +95,8 @@ function sameDeploymentTarget(a: TrainingDeployment, b: TrainingDeployment) {
   return a.plan.target?.environment === b.plan.target?.environment && a.plan.target?.service === b.plan.target?.service;
 }
 
-function DeploymentRecord({ item, canObserve, canPause, disabled, onObserved }: {
-  item: TrainingDeployment; canObserve: boolean; canPause: boolean; disabled: boolean; onObserved: () => Promise<void>;
+function DeploymentRecord({ item, canObserve, canPause, paused, disabled, onObserved }: {
+  item: TrainingDeployment; canObserve: boolean; canPause: boolean; paused: boolean; disabled: boolean; onObserved: () => Promise<void>;
 }) {
   const { t } = useT("ontology");
   const locale = useLocale();
@@ -122,6 +123,7 @@ function DeploymentRecord({ item, canObserve, canPause, disabled, onObserved }: 
     {!canObserve && ["dispatching", "accepted", "deploying", "unknown", "unhealthy"].includes(item.state) &&
       <p>{t($ => $.deployment.connector_unavailable)}</p>}
     {item.externalId && <TrainingMonitor item={item} disabled={disabled} />}
+    {item.externalId && <TrainingRollbackPanel item={item} paused={paused} disabled={disabled} />}
     {canPause && <PauseRelease item={item} disabled={disabled || observe.isPending} onPaused={onObserved} />}
     {observe.isError && <p role="alert">{t($ => $.deployment.read_error)}</p>}
     <details>

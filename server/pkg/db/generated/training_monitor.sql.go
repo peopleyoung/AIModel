@@ -30,8 +30,11 @@ func (q *Queries) DeleteWorkspaceTrainingMonitorSignals(ctx context.Context, wor
 }
 
 const getLastReadyTrainingTargetDeployment = `-- name: GetLastReadyTrainingTargetDeployment :one
-SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at, batch_index FROM training_deployment WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3
-AND state='ready' ORDER BY created_at DESC,id DESC LIMIT 1
+SELECT d.workspace_id, d.process_id, d.id, d.operation_id, d.review_id, d.target_environment, d.target_service, d.initiated_by, d.request_digest, d.state, d.document, d.created_at, d.batch_index FROM training_deployment d WHERE d.workspace_id=$1 AND d.target_environment=$2 AND d.target_service=$3
+AND d.state='ready' AND NOT EXISTS (
+  SELECT 1 FROM training_rollback r WHERE r.workspace_id=d.workspace_id AND r.target_environment=d.target_environment
+    AND r.target_service=d.target_service AND r.state='verified' AND r.verified_at >= d.created_at
+) ORDER BY d.created_at DESC,d.id DESC LIMIT 1
 `
 
 type GetLastReadyTrainingTargetDeploymentParams struct {

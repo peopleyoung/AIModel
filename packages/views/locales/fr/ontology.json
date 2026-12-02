@@ -811,5 +811,45 @@
       "unconfigured": "Seuils non définis",
       "unknown": "Résultat inconnu"
     }
+  },
+  "rollback": {
+    "title": "Retour arrière et rétablissement",
+    "propose": "Vérifier la faisabilité",
+    "current": "Déploiement observé",
+    "target": "Cible du retour arrière",
+    "impact": "Impact attendu",
+    "evidence": "Preuve de vérification",
+    "pause": "Suspension des déploiements",
+    "proposed_by": "Proposé par",
+    "expires": "Expiration de la confirmation",
+    "confirmed_by": "Confirmé par",
+    "reason": "Motif de la décision",
+    "resumed": "Déploiements repris",
+    "observe": "Vérifier le retour arrière",
+    "resume": "Examiner la reprise",
+    "review": "Examiner le retour arrière",
+    "resume_confirm": "J’ai vérifié la configuration en service et autorise les prochains déploiements sur cette cible.",
+    "confirm": "Je confirme le déploiement, l’impact et la cible du retour arrière affichés.",
+    "resume_apply": "Confirmer la reprise",
+    "apply": "Confirmer le retour arrière",
+    "error": "Impossible de confirmer l’action. Actualisez l’état avant de réessayer.",
+    "states": {
+      "proposed": "En attente de confirmation humaine",
+      "dispatching": "Préparation du retour arrière",
+      "accepted": "Retour arrière accepté",
+      "recovering": "Rétablissement en cours",
+      "partial": "Partiellement rétabli",
+      "unknown": "Résultat du retour arrière non confirmé",
+      "failed": "Échec du retour arrière",
+      "verified": "Rétablissement vérifié",
+      "blocked": "Retour arrière bloqué"
+    },
+    "details": {
+      "confirmation_changed": "Le déploiement actif, la cible ou la confirmation a changé.",
+      "connector_unreachable": "Connecteur de retour arrière injoignable.",
+      "observation_mismatch": "Le service observé ne correspond pas au retour arrière confirmé.",
+      "connector_unavailable": "Connecteur indisponible. Coordonnez le rétablissement avec l’opérateur de production.",
+      "current_service_unconfirmed": "Impossible de vérifier le service actuel pour le retour arrière."
+    }
   }
 }

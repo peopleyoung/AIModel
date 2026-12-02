@@ -811,5 +811,45 @@
       "unconfigured": "しきい値未設定",
       "unknown": "結果不明"
     }
+  },
+  "rollback": {
+    "title": "ロールバックと復旧",
+    "propose": "ロールバックの可否を確認",
+    "current": "観測されたデプロイ",
+    "target": "ロールバック先",
+    "impact": "想定される影響",
+    "evidence": "調査の証拠",
+    "pause": "リリース一時停止",
+    "proposed_by": "提案者",
+    "expires": "確認の有効期限",
+    "confirmed_by": "確認者",
+    "reason": "判断理由",
+    "resumed": "リリースを再開済み",
+    "observe": "ロールバック状態を確認",
+    "resume": "再開内容を確認",
+    "review": "ロールバックを確認",
+    "resume_confirm": "稼働中の設定を確認し、この対象への今後のリリースを承認します。",
+    "confirm": "表示されたデプロイ、影響、ロールバック先を確認します。",
+    "resume_apply": "再開を確定",
+    "apply": "ロールバックを確定",
+    "error": "操作の結果を確認できませんでした。状態を更新してから再試行してください。",
+    "states": {
+      "proposed": "担当者の確認待ち",
+      "dispatching": "ロールバックを準備中",
+      "accepted": "ロールバックを受理済み",
+      "recovering": "サービスを復旧中",
+      "partial": "一部復旧済み",
+      "unknown": "ロールバック結果は未確認",
+      "failed": "ロールバックに失敗",
+      "verified": "復旧を確認済み",
+      "blocked": "ロールバックをブロック済み"
+    },
+    "details": {
+      "confirmation_changed": "稼働中のデプロイ、ロールバック先、または確認内容が変更されました。",
+      "connector_unreachable": "ロールバックコネクタに接続できませんでした。",
+      "observation_mismatch": "観測されたサービスが確定済みのロールバックと一致しません。",
+      "connector_unavailable": "ロールバックコネクタを利用できません。本番運用担当者と復旧を調整してください。",
+      "current_service_unconfirmed": "ロールバックに必要な稼働中のサービスを確認できません。"
+    }
   }
 }

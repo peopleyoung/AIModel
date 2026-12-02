@@ -30,3 +30,4 @@ export type { TrainingRelease, TrainingReleaseInput, TrainingReleaseRevision, Tr
 export type { TrainingDeployment, TrainingDeploymentInput, TrainingDeployments, TrainingReleasePause, TrainingReleasePauseInput } from "../api/training-deployment-schemas";
 
 export { trainingMonitorKinds, type TrainingMonitorKind, type TrainingMonitorInput, type TrainingMonitoring } from "../api/training-monitor-schemas";
+export type { TrainingRollback, TrainingRollbacks, TrainingRollbackDecision } from "../api/training-rollback-schemas";

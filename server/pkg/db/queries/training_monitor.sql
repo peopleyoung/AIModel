@@ -26,8 +26,11 @@ SELECT * FROM training_monitor_signal WHERE workspace_id=$1 AND deployment_id=$2
 ORDER BY observed_at DESC, recorded_at DESC, signal_id LIMIT 25;
 
 -- name: GetLastReadyTrainingTargetDeployment :one
-SELECT * FROM training_deployment WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3
-AND state='ready' ORDER BY created_at DESC,id DESC LIMIT 1;
+SELECT d.* FROM training_deployment d WHERE d.workspace_id=$1 AND d.target_environment=$2 AND d.target_service=$3
+AND d.state='ready' AND NOT EXISTS (
+  SELECT 1 FROM training_rollback r WHERE r.workspace_id=d.workspace_id AND r.target_environment=d.target_environment
+    AND r.target_service=d.target_service AND r.state='verified' AND r.verified_at >= d.created_at
+) ORDER BY d.created_at DESC,d.id DESC LIMIT 1;
 
 -- name: ListMonitoredTrainingTargets :many
 SELECT * FROM training_monitor_policy ORDER BY workspace_id,target_environment,target_service;

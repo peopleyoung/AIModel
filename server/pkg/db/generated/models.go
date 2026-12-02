@@ -2215,6 +2215,9 @@ type TrainingReleasePause struct {
 	Reason            string             `json:"reason"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	ResumedAt         pgtype.Timestamptz `json:"resumed_at"`
+	ResumedBy         pgtype.UUID        `json:"resumed_by"`
+	ResumeOperationID pgtype.UUID        `json:"resume_operation_id"`
+	ResumeReason      pgtype.Text        `json:"resume_reason"`
 }
 
 type TrainingReleaseRevision struct {
@@ -2227,6 +2230,21 @@ type TrainingReleaseRevision struct {
 	ChangedBy   pgtype.UUID        `json:"changed_by"`
 	Document    []byte             `json:"document"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrainingRollback struct {
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ProcessID         pgtype.UUID        `json:"process_id"`
+	DeploymentID      pgtype.UUID        `json:"deployment_id"`
+	PauseID           pgtype.UUID        `json:"pause_id"`
+	ID                pgtype.UUID        `json:"id"`
+	OperationID       pgtype.UUID        `json:"operation_id"`
+	TargetEnvironment string             `json:"target_environment"`
+	TargetService     string             `json:"target_service"`
+	State             string             `json:"state"`
+	VerifiedAt        pgtype.Timestamptz `json:"verified_at"`
+	Document          []byte             `json:"document"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 type User struct {

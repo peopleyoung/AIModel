@@ -112,3 +112,12 @@ it("keeps incomplete monitoring unavailable and rejects wrong observation identi
     evidence: "health-summary", value: 25, kind: "health", disposition: "alert", policy_revision: 1 }] });
   await expect(client.trainingDeploymentMonitoring(ws, process, release)).rejects.toThrow("Invalid training deployment monitoring");
 });
+
+it("requires a verified receipt before displaying the release resumption action", async () => {
+  respond({ deployment_id: release, can_observe: true, can_resume: true, items: [],
+    pause: { id: review, deployment_id: release, target_environment: "production", target_service: "detector",
+      paused_by: ws, source: "manual", reason: "Check service", created_at: date } });
+  await expect(client.listTrainingRollbacks(ws, process, release)).resolves.toMatchObject({ canResume: false });
+  respond({ deployment_id: review, pause: null, items: [] });
+  await expect(client.listTrainingRollbacks(ws, process, release)).rejects.toThrow("Invalid training rollbacks");
+});

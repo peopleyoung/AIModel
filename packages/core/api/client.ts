@@ -1,3 +1,6 @@
+import {
+  TrainingRollbackSchema, TrainingRollbacksSchema, type TrainingRollbackDecision, type TrainingRollback, type TrainingRollbacks,
+} from "./training-rollback-schemas";
 import { TrainingMonitoringSchema, type TrainingMonitorInput, type TrainingMonitoring } from "./training-monitor-schemas";
 import {
   TrainingDeploymentSchema, TrainingDeploymentsSchema, TrainingReleasePauseSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
@@ -3334,6 +3337,47 @@ export class ApiClient {
         (input && input !== "observe" && result.revision !== input.expectedRevision + 1)) {
       throw new Error("Invalid training deployment monitoring");
     }
+    return result;
+  }
+
+  private trainingRollbackPath(wsId: string, processId: string, deploymentId: string) {
+    return `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/rollbacks`;
+  }
+
+  async listTrainingRollbacks(wsId: string, processId: string, deploymentId: string) {
+    const raw = await this.fetch<unknown>(this.trainingRollbackPath(wsId, processId, deploymentId));
+    const result = parseWithFallback<TrainingRollbacks | null>(raw, TrainingRollbacksSchema, null, { endpoint: "GET training rollbacks" });
+    if (!result || result.deploymentId !== deploymentId || result.items.some(v => v.workspaceId !== wsId || v.deploymentId !== deploymentId)) {
+      throw new Error("Invalid training rollbacks");
+    }
+    return result;
+  }
+
+  async writeTrainingRollback(wsId: string, processId: string, deploymentId: string, operation?:
+    { action: "confirm"; id: string; input: TrainingRollbackDecision } | { action: "observation"; id: string }) {
+    const suffix = operation ? `/${encodeURIComponent(operation.id)}/${operation.action}` : "";
+    const input = operation?.action === "confirm" ? operation.input : undefined;
+    const raw = await this.fetch<unknown>(this.trainingRollbackPath(wsId, processId, deploymentId) + suffix, {
+      method: "POST",
+      body: input ? JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed, content_digest: input.contentDigest }) : undefined,
+    });
+    const result = parseWithFallback<TrainingRollback | null>(raw, TrainingRollbackSchema, null, { endpoint: "POST training rollback" });
+    if (!result || result.workspaceId !== wsId || result.deploymentId !== deploymentId || (operation && result.id !== operation.id) ||
+        (!operation && result.state !== "proposed") ||
+        (input && (result.operationId !== input.clientToken || result.contentDigest !== input.contentDigest))) {
+      throw new Error("Invalid training rollback");
+    }
+    return result;
+  }
+
+  async resumeTrainingRelease(wsId: string, processId: string, deploymentId: string, pauseId: string, rollbackId: string, input: TrainingRollbackDecision) {
+    const raw = await this.fetch<unknown>(`${this.trainingRollbackPath(wsId, processId, deploymentId)}/${encodeURIComponent(rollbackId)}/resume`, {
+      method: "POST",
+      body: JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed, content_digest: input.contentDigest }),
+    });
+    const result = parseWithFallback<TrainingReleasePause | null>(raw, TrainingReleasePauseSchema, null, { endpoint: "POST resume training release" });
+    if (!result || result.id !== pauseId || result.resumeOperationId !== input.clientToken || result.resumeReason !== input.reason ||
+        !result.resumedAt || !result.resumedBy) throw new Error("Invalid training release resumption");
     return result;
   }
 

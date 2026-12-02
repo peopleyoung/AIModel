@@ -811,5 +811,45 @@
       "unconfigured": "未设阈值",
       "unknown": "未知结果"
     }
+  },
+  "rollback": {
+    "title": "回滚与恢复",
+    "propose": "核查回滚可行性",
+    "current": "观测到的部署",
+    "target": "回滚目标",
+    "impact": "预计影响",
+    "evidence": "核查证据",
+    "pause": "发布暂停",
+    "proposed_by": "建议人",
+    "expires": "确认有效期",
+    "confirmed_by": "确认人",
+    "reason": "决定原因",
+    "resumed": "已恢复发布",
+    "observe": "核查回滚状态",
+    "resume": "审核恢复发布",
+    "review": "审核回滚",
+    "resume_confirm": "我已核实服务配置，并批准恢复此目标的后续发布。",
+    "confirm": "我确认上方所示的部署、影响及确切回滚目标。",
+    "resume_apply": "确认恢复发布",
+    "apply": "确认回滚",
+    "error": "无法确认操作结果。请刷新回滚状态后重试。",
+    "states": {
+      "proposed": "等待人工确认",
+      "dispatching": "正在准备回滚",
+      "accepted": "回滚已受理",
+      "recovering": "正在恢复服务",
+      "partial": "已部分恢复",
+      "unknown": "回滚结果待核实",
+      "failed": "回滚失败",
+      "verified": "已核实恢复",
+      "blocked": "回滚已阻止"
+    },
+    "details": {
+      "confirmation_changed": "现网部署、回滚目标或确认条件已变化。",
+      "connector_unreachable": "无法连接回滚连接器。",
+      "observation_mismatch": "观测到的服务与已确认的回滚不符。",
+      "connector_unavailable": "回滚连接器不可用。请与生产运维人员协调恢复。",
+      "current_service_unconfirmed": "无法核实现网服务以执行回滚。"
+    }
   }
 }

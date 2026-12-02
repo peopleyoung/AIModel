@@ -811,5 +811,45 @@
       "unconfigured": "Thresholds unset",
       "unknown": "Unknown result"
     }
+  },
+  "rollback": {
+    "title": "Rollback and recovery",
+    "propose": "Check rollback feasibility",
+    "current": "Observed deployment",
+    "target": "Rollback target",
+    "impact": "Expected impact",
+    "evidence": "Inspection evidence",
+    "pause": "Release pause",
+    "proposed_by": "Proposed by",
+    "expires": "Confirmation expires",
+    "confirmed_by": "Confirmed by",
+    "reason": "Decision reason",
+    "resumed": "Releases resumed",
+    "observe": "Check rollback status",
+    "resume": "Review resumption",
+    "review": "Review rollback",
+    "resume_confirm": "I verified the serving configuration and approve future releases to this target.",
+    "confirm": "I confirm the deployment, impact, and exact rollback target shown above.",
+    "resume_apply": "Confirm resumption",
+    "apply": "Confirm rollback",
+    "error": "Could not confirm the action. Refresh the rollback status before retrying.",
+    "states": {
+      "proposed": "Awaiting human confirmation",
+      "dispatching": "Preparing rollback",
+      "accepted": "Rollback accepted",
+      "recovering": "Restoring service",
+      "partial": "Partially restored",
+      "unknown": "Rollback result unconfirmed",
+      "failed": "Rollback failed",
+      "verified": "Restoration verified",
+      "blocked": "Rollback blocked"
+    },
+    "details": {
+      "confirmation_changed": "The live deployment, rollback target, or confirmation changed.",
+      "connector_unreachable": "The rollback connector could not be reached.",
+      "observation_mismatch": "The observed service did not match the confirmed rollback.",
+      "connector_unavailable": "Rollback connector unavailable. Coordinate recovery with the production operator.",
+      "current_service_unconfirmed": "The current deployed service cannot be verified for rollback."
+    }
   }
 }

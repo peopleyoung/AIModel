@@ -24,19 +24,27 @@ type TrainingReleasePauseInput struct {
 }
 
 type TrainingReleasePause struct {
-	ID                string    `json:"id"`
-	DeploymentID      string    `json:"deployment_id"`
-	TargetEnvironment string    `json:"target_environment"`
-	TargetService     string    `json:"target_service"`
-	PausedBy          string    `json:"paused_by"`
-	Source            string    `json:"source"`
-	Reason            string    `json:"reason"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID                string     `json:"id"`
+	DeploymentID      string     `json:"deployment_id"`
+	TargetEnvironment string     `json:"target_environment"`
+	TargetService     string     `json:"target_service"`
+	PausedBy          string     `json:"paused_by"`
+	Source            string     `json:"source"`
+	Reason            string     `json:"reason"`
+	CreatedAt         time.Time  `json:"created_at"`
+	ResumedAt         *time.Time `json:"resumed_at"`
+	ResumedBy         string     `json:"resumed_by"`
+	ResumeOperationID string     `json:"resume_operation_id"`
+	ResumeReason      string     `json:"resume_reason"`
 }
 
 func releasePause(row db.TrainingReleasePause) TrainingReleasePause {
-	return TrainingReleasePause{ID: row.ID.String(), DeploymentID: row.DeploymentID.String(), TargetEnvironment: row.TargetEnvironment,
+	out := TrainingReleasePause{ID: row.ID.String(), DeploymentID: row.DeploymentID.String(), TargetEnvironment: row.TargetEnvironment,
 		TargetService: row.TargetService, PausedBy: row.PausedBy.String(), Source: row.Source, Reason: row.Reason, CreatedAt: row.CreatedAt.Time}
+	if row.ResumedAt.Valid {
+		out.ResumedAt, out.ResumedBy, out.ResumeOperationID, out.ResumeReason = &row.ResumedAt.Time, row.ResumedBy.String(), row.ResumeOperationID.String(), row.ResumeReason.String
+	}
+	return out
 }
 
 func activeReleasePause(ctx context.Context, q *db.Queries, ws pgtype.UUID, target TrainingReleaseTarget) (*TrainingReleasePause, error) {
@@ -140,6 +148,18 @@ func rolloutPredecessor(ctx context.Context, q *db.Queries, ws, process, review,
 	}
 	if row.ReviewID != review || out.Plan.ContentDigest != plan.ContentDigest || out.State != "ready" ||
 		out.Observation == nil || out.Batch+1 >= len(plan.Spec.Batches) {
+		return out, ErrOntologyExtractionConflict
+	}
+	lastServing, err := q.GetLastReadyTrainingTargetDeployment(ctx, db.GetLastReadyTrainingTargetDeploymentParams{
+		WorkspaceID: ws, TargetEnvironment: plan.Target.Environment, TargetService: plan.Target.Service,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = ErrOntologyExtractionConflict
+		}
+		return out, err
+	}
+	if lastServing.ID != previous {
 		return out, ErrOntologyExtractionConflict
 	}
 	return out, nil

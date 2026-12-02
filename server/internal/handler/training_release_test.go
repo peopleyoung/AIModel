@@ -126,6 +126,9 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 			testutil.Call(t, testHandler.SubmitTrainingDeployment, scope.request("POST", "/", scope.owner,
 				service.TrainingDeploymentInput{ReleaseID: plan.ID, ContentDigest: plan.ContentDigest, ReviewID: review.ID,
 					ClientToken: uuid.NewString(), Reason: "Submit independently approved change", Confirmed: true}, params...)).Want(want)
+			if target == "defect-service" {
+				testTrainingRollback(t, scope, other, process, connector.deploymentID, connector)
+			}
 		}
 		if connector.submissions != 2 || connector.request.Plan.Target.Service != "unrelated-service" {
 			t.Fatal("automatic pause did not isolate the affected target")

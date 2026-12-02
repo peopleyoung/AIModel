@@ -185,3 +185,10 @@ export function trainingMonitoringOptions(wsId: string, processId: string, deplo
     staleTime: 15_000,
   });
 }
+
+export function trainingRollbacksOptions(wsId: string, processId: string, deploymentId: string) {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), processId, "rollbacks", deploymentId],
+    queryFn: () => api.listTrainingRollbacks(wsId, processId, deploymentId),
+  });
+}

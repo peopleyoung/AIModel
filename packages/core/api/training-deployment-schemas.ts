@@ -47,9 +47,12 @@ export const TrainingDeploymentSchema = z.object({
 export const TrainingReleasePauseSchema = z.object({
   id, deployment_id: id, target_environment: reference, target_service: reference, paused_by: id.or(z.literal("")),
   source: z.enum(["manual", "monitoring", "unknown"]).catch("unknown"), reason: z.string().max(4000), created_at: timestamp,
+  resumed_at: timestamp.nullable().default(null), resumed_by: id.or(z.literal("")).default(""),
+  resume_operation_id: id.or(z.literal("")).default(""), resume_reason: z.string().max(4000).default(""),
 }).transform(v => ({
   id: v.id, deploymentId: v.deployment_id, targetEnvironment: v.target_environment, targetService: v.target_service,
   pausedBy: v.paused_by, source: v.source, reason: v.reason, createdAt: v.created_at,
+  resumedAt: v.resumed_at, resumedBy: v.resumed_by, resumeOperationId: v.resume_operation_id, resumeReason: v.resume_reason,
 }));
 
 export const TrainingDeploymentsSchema = z.object({
