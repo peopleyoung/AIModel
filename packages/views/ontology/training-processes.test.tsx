@@ -5,8 +5,8 @@ import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn(),iterations:vi.fn(),confirmIteration:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer,listTrainingIterations:mocks.iterations,confirmTrainingIteration:mocks.confirmIteration}}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "owner" } };
   return { useAuthStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
@@ -17,6 +17,7 @@ vi.mock("@multica/core/paths", async original => {
 });
 beforeEach(()=>{
  mocks.runs.mockResolvedValue({ items: [], nextCursor: "" });
+ mocks.iterations.mockResolvedValue({ items: [], incoming: null, confirmed: null, nextBefore: "", canConfirm: false });
  mocks.handoffs.mockResolvedValue({ items: [], nextBefore: "" });
  mocks.plan.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,revisions:[],reviews:[],runners:[],state:"waiting",blockedReason:"runner_unavailable",authorizationState:"inputs_required",dataset:null,canEdit:false,canRequest:false});
  mocks.authorization.mockResolvedValue({workspaceId:"ws",processId:"process",scope:null,scopeDigest:"",state:"inputs_required",g2State:"waiting",canAuthorize:false,canRevoke:false,approval:null,history:[]});
@@ -132,4 +133,32 @@ it("offers work to an existing linked task at the current revision", async () =>
   await waitFor(() => expect(mocks.offer).toHaveBeenCalledWith("ws", "process", expect.objectContaining({
     taskId: "queued-task", expectedRevision: 2, nextWork: "Verify the reviewed dataset delivery.",
   })));
+});
+
+it("creates a successor only after the user confirms the proposal and displays the recorded link", async () => {
+  prepareReview({ ...process, stage: "data_preparation", blockedReason: "" });
+  const testBasis = { assetId: "test", dataset: { versionId: "test-v1" }, split: "test" };
+  const draft = {
+    id: "proposal", processId: "process", name: "Repair detector follow-up",
+    rationale: "Inspect the returned example", returnEvent: { reason: "Review the false positive" },
+    successorId: null, areas: ["data"], objective: evidence.objective, proposalDigest: evidence.contentDigest,
+    originalTest: testBasis, testBasis, evidence: { assetId: "candidate", modelVersionId: "candidate-v1" },
+  };
+  mocks.iterations.mockResolvedValue({ items: [draft], incoming: null, confirmed: null, nextBefore: "", canConfirm: true });
+  mocks.confirmIteration.mockImplementation(async () => {
+    const confirmed = { ...draft, successorId: "successor" };
+    mocks.iterations.mockResolvedValue({ items: [confirmed], confirmed, incoming: null, nextBefore: "", canConfirm: false });
+    return confirmed;
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
+  const confirm = await screen.findByRole("button", { name: "Create next round" });
+  expect(confirm).toBeDisabled();
+  expect(screen.getByText("Review the false positive")).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: /I confirm these changes/ }));
+  fireEvent.click(confirm);
+  expect(await screen.findByRole("button", { name: "Open next round" })).toBeVisible();
+  expect(mocks.confirmIteration).toHaveBeenCalledWith("ws", "process", "proposal", expect.objectContaining({
+    proposalDigest: evidence.contentDigest,
+  }));
 });

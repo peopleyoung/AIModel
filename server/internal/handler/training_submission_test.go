@@ -256,7 +256,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				if err != nil || v.PublicationStatus != "draft" || v.VerificationStatus != "verified" || v.ReviewStatus != "unknown" {
 					t.Fatalf("candidate was not registered as a verified draft awaiting review: %+v, %v", v, err)
 				}
-				testTrainingRunAcceptance(t, scope, other, id, observed)
+				testTrainingRunAcceptance(t, scope, other, id, observed, plan)
 				testutil.Call(t, testHandler.GetOntologyBehaviorOperation, taskRequest(scope, "GET", nil, "operationId", operation.OperationID)).Want(200).JSON(&replay)
 				if replay.Training == nil || replay.Training.OutputVersionID != observed.OutputVersionID {
 					t.Fatal("operation lookup did not return the current candidate")

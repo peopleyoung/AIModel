@@ -152,3 +152,11 @@ export function trainingHandoffsOptions(wsId: string, processId: string, before 
     refetchInterval: 10000,
   });
 }
+
+export function trainingIterationHistoryOptions(wsId: string, processId: string, before = "") {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "iterations", processId, before],
+    queryFn: () => api.listTrainingIterations(wsId, processId, before),
+    enabled: !!wsId && !!processId,
+  });
+}

@@ -1,3 +1,4 @@
+import { TrainingIterationSchema, TrainingIterationHistorySchema, type TrainingIteration, type TrainingIterationHistory, type TrainingIterationInput } from "./training-iteration-schemas";
 import { TrainingHandoffSchema, TrainingHandoffsSchema, type TrainingHandoff, type TrainingHandoffs, type TrainingHandoffInput, type TrainingHandoffDecision } from "./training-handoff-schemas";
 import { TrainingAcceptanceReviewSchema, TrainingEvaluationEvidenceSchema, TrainingRunAcceptanceSchema, type TrainingAcceptanceReview, type TrainingEvaluationEvidence, type TrainingRunAcceptance, type TrainingEvaluationInput } from "./training-acceptance-schemas";
 import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
@@ -3117,6 +3118,45 @@ export class ApiClient {
     );
     if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
     return { items: result.items, nextCursor: result.nextCursor };
+  }
+
+  async listTrainingIterations(wsId: string, processId: string, before = "") {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/iterations`;
+    const raw = await this.fetch<unknown>(before ? `${path}?before=${encodeURIComponent(before)}` : path);
+    const result = parseWithFallback<TrainingIterationHistory | null>(raw, TrainingIterationHistorySchema, null, { endpoint: "GET training iterations" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training iteration history");
+    return result;
+  }
+
+  async proposeTrainingIteration(wsId: string, processId: string, runId: string, reviewId: string, input: TrainingIterationInput) {
+    const path = `${this.trainingAcceptancePath(wsId, processId, runId)}/reviews/${encodeURIComponent(reviewId)}/iterations`;
+    const raw = await this.fetch<unknown>(path, {
+      method: "POST",
+      body: JSON.stringify({
+        client_token: input.clientToken, return_event: input.returnEvent, evidence_digest: input.evidenceDigest,
+        name: input.name, areas: input.areas, rationale: input.rationale,
+        objective: input.objective && { goal: input.objective.goal, scope: input.objective.scope,
+          success_criteria: input.objective.successCriteria, evaluation_protocol: input.objective.evaluationProtocol },
+        test_revision: input.testRevision && { dataset: { version_id: input.testRevision.dataset.versionId,
+          manifest_digest: input.testRevision.dataset.manifestDigest }, split: input.testRevision.split, source: input.testRevision.source },
+      }),
+    });
+    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST training iteration" });
+    if (!result || result.processId !== processId || result.reviewId !== reviewId || result.evidence.trainingRunId !== runId ||
+        result.evidenceDigest !== input.evidenceDigest || result.returnEvent.sequence !== input.returnEvent) throw new Error("Invalid training iteration");
+    return result;
+  }
+
+  async confirmTrainingIteration(wsId: string, processId: string, id: string, input: { proposalDigest: string; clientToken: string }) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/iterations/${encodeURIComponent(id)}/confirmation`;
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({
+      proposal_digest: input.proposalDigest, client_token: input.clientToken, confirmed: true,
+    }) });
+    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST training iteration confirmation" });
+    if (!result?.successorId || result.id !== id || result.processId !== processId || result.proposalDigest !== input.proposalDigest) {
+      throw new Error("Invalid training iteration confirmation");
+    }
+    return result;
   }
 
   private trainingHandoffPath(wsId: string, processId: string) {

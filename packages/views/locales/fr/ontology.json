@@ -627,5 +627,37 @@
       "return": "Renvoyer la passation",
       "reject": "Refuser la passation"
     }
+  },
+  "iteration": {
+    "propose": "Proposer le prochain cycle",
+    "submit": "Enregistrer la proposition",
+    "history": "Historique des itérations",
+    "areas_label": "Éléments à réviser",
+    "rationale": "Motif et éléments justificatifs",
+    "replace_test": "Remplacer le jeu de test fixe",
+    "test_not_comparable": "Les résultats des deux jeux de test ne sont pas directement comparables.",
+    "test_version": "Identifiant de la nouvelle version du jeu de test",
+    "test_manifest": "Empreinte du manifeste de test",
+    "test_split": "Partition de test",
+    "test": "Test",
+    "validation": "Validation",
+    "test_source": "Source et motif du changement",
+    "ontology_g0": "Une révision de l’ontologie exige l’approbation G0.",
+    "return_reason": "Motif du retour G4",
+    "original_test": "Jeu de test fixe d’origine",
+    "open_prior": "Ouvrir le cycle précédent",
+    "open_successor": "Ouvrir le cycle suivant",
+    "impact": "Je confirme ces changements. Le nouveau cycle exige G1, G2, l’autorisation des entrées et G3.",
+    "confirm": "Créer le prochain cycle",
+    "error": "Impossible d’enregistrer l’itération. Actualisez et vérifiez le retour et les autorisations.",
+    "areas": {
+      "data": "Données",
+      "objective": "Objectifs",
+      "code": "Code",
+      "parameters": "Paramètres",
+      "resources": "Ressources",
+      "ontology": "Ontologie",
+      "unknown": "Inconnu"
+    }
   }
 }

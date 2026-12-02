@@ -51,18 +51,19 @@ type TrainingTestBasis struct {
 }
 
 type TrainingRunAcceptance struct {
-	WorkspaceID   string                       `json:"workspace_id"`
-	ProcessID     string                       `json:"process_id"`
-	RunID         string                       `json:"run_id"`
-	State         string                       `json:"state"`
-	BlockedReason string                       `json:"blocked_reason"`
-	Model         *TrainingAcceptedModel       `json:"model"`
-	TestBasis     *TrainingTestBasis           `json:"test_basis"`
-	Accepted      *TrainingAcceptanceEvidence  `json:"accepted"`
-	Evaluations   []TrainingEvaluationEvidence `json:"evaluations"`
-	Reviews       []TrainingAcceptanceReview   `json:"reviews"`
-	CanRecord     bool                         `json:"can_record"`
-	CanRequest    bool                         `json:"can_request"`
+	WorkspaceID         string                       `json:"workspace_id"`
+	ProcessID           string                       `json:"process_id"`
+	RunID               string                       `json:"run_id"`
+	State               string                       `json:"state"`
+	BlockedReason       string                       `json:"blocked_reason"`
+	Model               *TrainingAcceptedModel       `json:"model"`
+	TestBasis           *TrainingTestBasis           `json:"test_basis"`
+	Accepted            *TrainingAcceptanceEvidence  `json:"accepted"`
+	Evaluations         []TrainingEvaluationEvidence `json:"evaluations"`
+	Reviews             []TrainingAcceptanceReview   `json:"reviews"`
+	CanProposeIteration bool                         `json:"can_propose_iteration"`
+	CanRecord           bool                         `json:"can_record"`
+	CanRequest          bool                         `json:"can_request"`
 }
 
 type TrainingAcceptanceRequest struct {
@@ -314,6 +315,23 @@ func (s *TrainingDatasetService) TrainingRunAcceptance(ctx context.Context, ws, 
 		latest := out.Reviews[0]
 		out.State = latest.State
 		out.CanRequest = out.CanRequest && latest.State != "pending" && latest.State != "approved"
+		if latest.State == "returned" && out.BlockedReason == "" {
+			p, err := s.Processes.view(ctx, q, ws, process, actor)
+			if err != nil {
+				return out, err
+			}
+			policy, err := s.Processes.reviews().policy(ctx, q, ws, "G4")
+			if err != nil {
+				return out, err
+			}
+			event := latest.Events[len(latest.Events)-1]
+			if event.Origin == "human" && slices.Contains(policy.EligibleIDs, event.ActorID) {
+				out.CanProposeIteration, err = s.canProposeIteration(ctx, q, ws, actor, p)
+			}
+			if err != nil {
+				return out, err
+			}
+		}
 		if latest.State == "approved" {
 			out.Accepted = &latest.Evidence
 		}

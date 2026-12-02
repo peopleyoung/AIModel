@@ -289,6 +289,13 @@ func (s *TrainingDatasetService) SaveTrainingPlan(ctx context.Context, ws, proce
 	if !planInputsMatch(input.Spec, out.Dataset) {
 		return out, ErrOntologyExtractionConflict
 	}
+	iteration, err := incomingTrainingIteration(ctx, q, ws, process)
+	if err != nil {
+		return out, err
+	}
+	if iteration != nil && !iteration.allowsPlan(input.Spec) {
+		return out, ErrOntologyExtractionConflict
+	}
 	if reason := validatePlanRunner(&input, out.Runners); reason != "" {
 		if reason == "invalid_runner_spec" {
 			return out, ErrOntologyExtractionInvalid

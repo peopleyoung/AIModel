@@ -44,3 +44,16 @@ it("validates run identity and metrics before exposing a training evaluation", a
     state: "ready", canRequest: true, evaluations: [{ source: "executor_reported", metrics: { recall: 0.95 } }],
   });
 });
+
+it("rejects iteration histories with mismatched lineage or an incomplete proposal", async () => {
+  const client = new ApiClient("https://example.test");
+  respond({ workspace_id: workspace, process_id: process, items: [] });
+  await expect(client.listTrainingIterations(workspace!, process!)).resolves.toMatchObject({ incoming: null, canConfirm: false });
+  respond({ workspace_id: workspace, process_id: run, items: [], can_confirm: true });
+  await expect(client.listTrainingIterations(workspace!, process!)).rejects.toThrow("Invalid training iteration history");
+  respond({ workspace_id: workspace, process_id: process, items: [{ id: version, process_id: process, name: "Incomplete" }], can_confirm: true });
+  await expect(client.listTrainingIterations(workspace!, process!)).rejects.toThrow("Invalid training iteration history");
+  respond({ id: version, process_id: process, successor_id: run });
+  await expect(client.confirmTrainingIteration(workspace!, process!, version!, { proposalDigest: hash, clientToken: report! }))
+    .rejects.toThrow("Invalid training iteration confirmation");
+});

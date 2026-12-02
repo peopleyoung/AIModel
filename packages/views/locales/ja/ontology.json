@@ -627,5 +627,37 @@
       "return": "引き継ぎを差し戻す",
       "reject": "引き継ぎを拒否"
     }
+  },
+  "iteration": {
+    "propose": "次のラウンドを提案",
+    "submit": "提案を保存",
+    "history": "反復履歴",
+    "areas_label": "見直しの対象",
+    "rationale": "理由と根拠",
+    "replace_test": "固定テストセットを変更",
+    "test_not_comparable": "変更前のテストセットの結果とは直接比較できません。",
+    "test_version": "新しいテストセットのバージョン ID",
+    "test_manifest": "テストマニフェストのダイジェスト",
+    "test_split": "テストデータの分割",
+    "test": "テスト",
+    "validation": "検証",
+    "test_source": "変更理由と出典",
+    "ontology_g0": "オントロジーの改訂には G0 の承認が必要です。",
+    "return_reason": "G4 の差し戻し理由",
+    "original_test": "元の固定テストセット",
+    "open_prior": "前のラウンドを開く",
+    "open_successor": "次のラウンドを開く",
+    "impact": "これらの変更を確認しました。新しいラウンドでは G1、G2、入力の承認、G3 が必要です。",
+    "confirm": "次のラウンドを作成",
+    "error": "反復を保存できませんでした。更新して差し戻し記録と権限を確認してください。",
+    "areas": {
+      "data": "データ",
+      "objective": "目標",
+      "code": "コード",
+      "parameters": "パラメーター",
+      "resources": "リソース",
+      "ontology": "オントロジー",
+      "unknown": "不明"
+    }
   }
 }

@@ -14,6 +14,7 @@ import { TrainingRunCard } from "../assets/asset-training";
 import { useOperationToken } from "./use-operation-token";
 import { TrainingAcceptancePanel } from "./training-acceptance";
 import { TrainingAuthorizationPanel } from "./training-authorization";
+import { TrainingIterationHistoryPanel } from "./training-iteration";
 import { TrainingHandoffPanel } from "./training-handoff";
 import { TrainingPlanPanel } from "./training-plan";
 import { TrainingDatasetPanel } from "./training-dataset";
@@ -29,7 +30,7 @@ export function TrainingProcesses({ wsId }: { wsId: string }) {
     {creating && <TrainingProcessForm key={wsId} wsId={wsId} onSaved={item => { setCreating(false); setCursors([""]); setSelected(item.id); }} onCancel={() => setCreating(false)} />}
     {list.isPending ? <p role="status">{t($ => $.loading)}</p> : list.isError ? <p role="alert">{t($ => $.training.error)}</p> : list.data.items.length === 0 ? <p>{t($ => $.training.empty)}</p> : <ul className="grid gap-2">{list.data.items.map(item => <li key={item.id}><button type="button" aria-expanded={selected === item.id} className="w-full rounded-md border p-3 text-left text-body hover:bg-surface-hover aria-expanded:bg-accent aria-expanded:text-accent-foreground" onClick={() => setSelected(item.id)}><span className="break-words font-medium">{item.name}</span><span className="ml-2 text-caption">{t($ => $.training.stages[item.stage])} · {t($ => $.revision)} {item.revision}</span></button></li>)}</ul>}
     <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { void list.refetch(); }}>{t($ => $.training.refresh)}</Button>{(cursors.length > 1 || list.data?.nextBefore) && <><Button type="button" size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{t($ => $.previous_page)}</Button><Button type="button" size="sm" variant="outline" disabled={!list.data?.nextBefore} onClick={() => { if (list.data?.nextBefore) setCursors(value => [...value, list.data.nextBefore]); }}>{t($ => $.next_page)}</Button></>}</div>
-    {selected && <TrainingProcessDetail key={`${wsId}:${selected}`} wsId={wsId} id={selected} />}
+    {selected && <TrainingProcessDetail key={`${wsId}:${selected}`} wsId={wsId} id={selected} openProcess={setSelected} />}
   </section>;
 }
 
@@ -80,7 +81,7 @@ function TrainingEvidence({ evidence }: { evidence: TrainingProcessRevision }) {
   </dl>;
 }
 
-function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
+function TrainingProcessDetail({ wsId, id, openProcess }: { wsId: string; id: string; openProcess: (id: string) => void }) {
   const { t } = useT("ontology");
   const client = useQueryClient();
   const token = useOperationToken();
@@ -117,6 +118,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {item.compatible && item.stage !== "unknown" && <TrainingAuthorizationPanel wsId={wsId} processId={id} />}
     {item.compatible && item.stage === "data_preparation" && <TrainingPlanPanel wsId={wsId} processId={id} />}
     {item.compatible && item.stage !== "unknown" && <ProcessTrainingRuns wsId={wsId} processId={id} userId={userId} admin={role === "owner" || role === "admin"} />}
+    {item.compatible && <TrainingIterationHistoryPanel wsId={wsId} processId={id} openProcess={openProcess} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
 }

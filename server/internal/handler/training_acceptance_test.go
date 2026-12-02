@@ -9,7 +9,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun) {
+func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestScope, process string, run service.TrainingRun, plan service.TrainingPlanInput) {
 	t.Helper()
 	params := []string{"processId", process, "runId", run.ID.String()}
 	get := func() map[string]any {
@@ -69,6 +69,7 @@ func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestSc
 	if get()["state"] != "returned" {
 		t.Fatal("returned decision was not retained")
 	}
+	testTrainingIteration(t, scope, other, process, run, review, plan)
 	request["client_token"], request["evaluation_id"], request["evidence_digest"] = uuid.NewString(), record["id"], record["digest"]
 	review = open()
 	decision["content_digest"] = review["content_digest"]

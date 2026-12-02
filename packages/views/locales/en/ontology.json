@@ -627,5 +627,37 @@
       "return": "Return handoff",
       "reject": "Reject handoff"
     }
+  },
+  "iteration": {
+    "propose": "Propose next round",
+    "submit": "Save proposal",
+    "history": "Iteration history",
+    "areas_label": "Areas to revise",
+    "rationale": "Reason and supporting evidence",
+    "replace_test": "Replace the fixed test set",
+    "test_not_comparable": "Results from the two test sets cannot be compared directly.",
+    "test_version": "New test asset version ID",
+    "test_manifest": "Test manifest digest",
+    "test_split": "Test split",
+    "test": "Test",
+    "validation": "Validation",
+    "test_source": "Source and reason for the change",
+    "ontology_g0": "An ontology revision requires G0 approval.",
+    "return_reason": "G4 return reason",
+    "original_test": "Original fixed test set",
+    "open_prior": "Open previous round",
+    "open_successor": "Open next round",
+    "impact": "I confirm these changes. The new round requires G1, G2, input authorization and G3.",
+    "confirm": "Create next round",
+    "error": "Could not save the iteration. Refresh and check the return record and permissions.",
+    "areas": {
+      "data": "Data",
+      "objective": "Objectives",
+      "code": "Code",
+      "parameters": "Parameters",
+      "resources": "Resources",
+      "ontology": "Ontology",
+      "unknown": "Unknown"
+    }
   }
 }

@@ -566,6 +566,13 @@ func (s *TrainingDatasetService) Save(ctx context.Context, ws, id, actor pgtype.
 		if e != nil {
 			return TrainingDataset{}, e
 		}
+		iteration, e := incomingTrainingIteration(ctx, q, ws, id)
+		if e != nil {
+			return TrainingDataset{}, e
+		}
+		if iteration != nil && !iteration.allowsDataset(in, inputs) {
+			return TrainingDataset{}, ErrOntologyExtractionConflict
+		}
 		if err = s.verifyPreannotationReview(ctx, q, ws, id, in, inputs); err != nil {
 			return TrainingDataset{}, err
 		}

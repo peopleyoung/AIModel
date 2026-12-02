@@ -46,7 +46,7 @@ function modelView(v: z.infer<z.ZodObject<typeof modelFields>>) {
   };
 }
 const model = z.object(modelFields).transform(modelView);
-const evidence = z.object({
+export const TrainingAcceptanceEvidenceSchema = z.object({
   ...modelFields, evaluation: TrainingEvaluationEvidenceSchema, objective: TrainingObjectiveSchema,
   objective_digest: digest, dataset_digest: digest, run: ProcessContextSchema, training_run_id: id, training_spec_digest: digest,
 }).refine(v => v.evaluation.runId === v.training_run_id && v.evaluation.modelVersionId === v.model_version_id &&
@@ -54,13 +54,13 @@ const evidence = z.object({
   ...modelView(v), evaluation: v.evaluation, objective: v.objective, objectiveDigest: v.objective_digest,
   datasetDigest: v.dataset_digest, run: v.run, trainingRunId: v.training_run_id, trainingSpecDigest: v.training_spec_digest,
 }));
-const event = z.object({
+export const TrainingAcceptanceEventSchema = z.object({
   sequence: z.number().int().positive(), state, actor_id: id, created_at: timestamp, reason: z.string(),
   origin: z.enum(["human", "system", "unknown"]).catch("unknown"),
 }).transform(v => ({ sequence: v.sequence, state: v.state, actorId: v.actor_id, createdAt: v.created_at, reason: v.reason, origin: v.origin }));
 
 export const TrainingAcceptanceReviewSchema = z.object({
-  id, content_digest: digest, state, evidence, events: z.array(event).min(1),
+  id, content_digest: digest, state, evidence: TrainingAcceptanceEvidenceSchema, events: z.array(TrainingAcceptanceEventSchema).min(1),
   waiting_for_reviewer: z.boolean().default(true), can_decide: z.boolean().default(false), can_approve: z.boolean().default(false),
 }).refine(v => v.events.at(-1)?.state === v.state).transform(v => {
   const canDecide = v.can_decide && !v.waiting_for_reviewer && (v.state === "pending" || v.state === "approved") &&
@@ -73,13 +73,18 @@ export const TrainingAcceptanceReviewSchema = z.object({
   };
 });
 
+export const TrainingTestBasisSchema = z.object({
+  asset_id: id, dataset: testDataset, split: z.string().min(1), protocol: z.string().min(1),
+}).transform(v => ({ assetId: v.asset_id, dataset: v.dataset, split: v.split, protocol: v.protocol }));
+
 export const TrainingRunAcceptanceSchema = z.object({
   workspace_id: id, process_id: id, run_id: id,
   state: z.enum(["waiting", "missing_evidence", "ready", "pending", "approved", "returned", "rejected", "revoked", "expired", "invalidated", "unknown"]).catch("unknown"),
-  blocked_reason: z.string().default(""), model: model.nullable().default(null), accepted: evidence.nullable().default(null),
-  test_basis: z.object({ asset_id: id, dataset: testDataset, split: z.string(), protocol: z.string() }).nullable().default(null),
+  blocked_reason: z.string().default(""), model: model.nullable().default(null), accepted: TrainingAcceptanceEvidenceSchema.nullable().default(null),
+  test_basis: TrainingTestBasisSchema.nullable().default(null),
   evaluations: z.array(TrainingEvaluationEvidenceSchema).max(51).default([]),
   reviews: z.array(TrainingAcceptanceReviewSchema).max(25).default([]),
+  can_propose_iteration: z.boolean().default(false),
   can_record: z.boolean().default(false), can_request: z.boolean().default(false),
 }).refine(v => v.evaluations.every(report => report.runId === v.run_id) &&
   v.reviews.every(review => review.evidence.trainingRunId === v.run_id && review.evidence.run.processId === v.process_id) &&
@@ -90,7 +95,8 @@ export const TrainingRunAcceptanceSchema = z.object({
     return {
       workspaceId: v.workspace_id, processId: v.process_id, runId: v.run_id, state: v.state,
       blockedReason: v.blocked_reason, model: v.model, evaluations: v.evaluations,
-      testBasis: v.test_basis && { assetId: v.test_basis.asset_id, dataset: v.test_basis.dataset, split: v.test_basis.split, protocol: v.test_basis.protocol },
+      testBasis: v.test_basis,
+      canProposeIteration: current && v.can_propose_iteration && latest?.state === "returned" && latest.events.at(-1)?.origin === "human",
       accepted: current && v.state === "approved" && latest?.state === "approved" && latest.events.at(-1)?.origin === "human" &&
         v.accepted && v.accepted.evaluation.digest === latest.evidence.evaluation.digest &&
         v.accepted.modelVersionId === v.model?.modelVersionId && v.accepted.manifestDigest === v.model?.manifestDigest &&

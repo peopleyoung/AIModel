@@ -2080,6 +2080,22 @@ type TrainingEvaluationEvidence struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingIteration struct {
+	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
+	ProcessID               pgtype.UUID        `json:"process_id"`
+	ID                      pgtype.UUID        `json:"id"`
+	RequestedBy             pgtype.UUID        `json:"requested_by"`
+	OperationID             pgtype.UUID        `json:"operation_id"`
+	RequestDigest           string             `json:"request_digest"`
+	ProposalDigest          string             `json:"proposal_digest"`
+	Document                []byte             `json:"document"`
+	SuccessorID             pgtype.UUID        `json:"successor_id"`
+	ConfirmationOperationID pgtype.UUID        `json:"confirmation_operation_id"`
+	ConfirmedBy             pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt             pgtype.Timestamptz `json:"confirmed_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrainingPlanRevision struct {
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
 	ProcessID     pgtype.UUID        `json:"process_id"`

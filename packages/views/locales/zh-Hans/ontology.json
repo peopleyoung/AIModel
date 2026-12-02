@@ -627,5 +627,37 @@
       "return": "退回交接",
       "reject": "拒绝交接"
     }
+  },
+  "iteration": {
+    "propose": "提出下一轮改进",
+    "submit": "保存候选",
+    "history": "迭代历史",
+    "areas_label": "修订范围",
+    "rationale": "修改依据",
+    "replace_test": "更换固定测试集",
+    "test_not_comparable": "两版测试集的结果无法直接比较。",
+    "test_version": "新测试集资产版本 ID",
+    "test_manifest": "测试集清单摘要",
+    "test_split": "测试集划分",
+    "test": "测试",
+    "validation": "验证",
+    "test_source": "更换原因和来源",
+    "ontology_g0": "本体修订需要通过 G0 审核。",
+    "return_reason": "G4 退回原因",
+    "original_test": "原固定测试集",
+    "open_prior": "打开上一轮",
+    "open_successor": "打开下一轮",
+    "impact": "我确认这些变更。新一轮需要重新完成 G1、G2、输入授权和 G3。",
+    "confirm": "创建下一轮",
+    "error": "无法保存迭代。请刷新并核对退回记录和权限。",
+    "areas": {
+      "data": "数据",
+      "objective": "目标",
+      "code": "代码",
+      "parameters": "参数",
+      "resources": "资源",
+      "ontology": "本体",
+      "unknown": "未知"
+    }
   }
 }

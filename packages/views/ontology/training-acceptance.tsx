@@ -14,6 +14,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
 import { AppLink } from "../navigation";
+import { TrainingIterationProposal } from "./training-iteration";
 import { useOperationToken } from "./use-operation-token";
 
 const selectClass = "min-w-0 rounded-md border bg-background p-2";
@@ -118,6 +119,7 @@ function CandidateEvidence({ data, busy, runs }: { data: TrainingRunAcceptance; 
       {request.isError && <p role="alert">{t($ => $.acceptance.error)}</p>}
     </div>}
     {data.reviews.map(review => <ReviewCard key={review.id} data={data} review={review} busy={busy || request.isPending} onSaved={refresh} />)}
+    <TrainingIterationProposal data={data} disabled={busy || request.isPending} />
   </>;
 }
 

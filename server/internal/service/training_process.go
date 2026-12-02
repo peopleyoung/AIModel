@@ -207,7 +207,6 @@ func (s *TrainingProcessService) Save(ctx context.Context, ws, id, actor pgtype.
 	}
 	defer tx.Rollback(ctx)
 	digest := extractionDigest(input)
-	var v TrainingProcessRevision
 	if !id.Valid {
 		if input.ExpectedRevision != 0 {
 			return TrainingProcess{}, ErrOntologyExtractionInvalid
@@ -226,69 +225,70 @@ func (s *TrainingProcessService) Save(ctx context.Context, ws, id, actor pgtype.
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return TrainingProcess{}, e
 		}
-		v, err = s.pin(ctx, q, ws, actor, input)
+		created, err := s.create(ctx, q, ws, actor, input, token, digest)
 		if err != nil {
-			return TrainingProcess{}, err
+			return created, err
 		}
-		id = newReviewUUID()
-		squad, _ := util.ParseUUID(input.SquadID)
-		_, err = q.CreateTrainingProcess(ctx, db.CreateTrainingProcessParams{ID: id, WorkspaceID: ws, SquadID: squad, CreatedBy: actor, ClientToken: token, InputDigest: digest})
-		if err != nil {
-			return TrainingProcess{}, err
-		}
-	} else {
-		row, e := q.LatestTrainingProcessRevision(ctx, db.LatestTrainingProcessRevisionParams{WorkspaceID: ws, ProcessID: id})
-		if e != nil {
-			return TrainingProcess{}, e
-		}
-		v, e = trainingRevision(row)
-		if e != nil {
-			return TrainingProcess{}, e
-		}
-		allowed, e := s.canEdit(ctx, q, ws, actor, v)
-		if e != nil {
-			return TrainingProcess{}, e
-		}
-		if !allowed {
-			return TrainingProcess{}, ErrStageReviewForbidden
-		}
-		retry, e := q.FindTrainingProcessRevisionOperation(ctx, db.FindTrainingProcessRevisionOperationParams{WorkspaceID: ws, OperationID: token})
-		if e == nil {
-			if retry.ProcessID != id || retry.InputDigest != digest || retry.ChangedBy != actor {
-				return TrainingProcess{}, ErrOntologyExtractionConflict
-			}
-			view, e := s.view(ctx, q, ws, id, actor)
-			if e != nil {
-				return view, e
-			}
-			return view, tx.Commit(ctx)
-		}
-		if !errors.Is(e, pgx.ErrNoRows) {
-			return TrainingProcess{}, e
-		}
-		if input.ExpectedRevision != v.Revision || input.SquadID != v.SquadID || len(input.BindingIDs) != len(v.Roles) {
+		return created, tx.Commit(ctx)
+	}
+	row, e := q.LatestTrainingProcessRevision(ctx, db.LatestTrainingProcessRevisionParams{WorkspaceID: ws, ProcessID: id})
+	if e != nil {
+		return TrainingProcess{}, e
+	}
+	v, e := trainingRevision(row)
+	if e != nil {
+		return TrainingProcess{}, e
+	}
+	allowed, e := s.canEdit(ctx, q, ws, actor, v)
+	if e != nil {
+		return TrainingProcess{}, e
+	}
+	if !allowed {
+		return TrainingProcess{}, ErrStageReviewForbidden
+	}
+	retry, e := q.FindTrainingProcessRevisionOperation(ctx, db.FindTrainingProcessRevisionOperationParams{WorkspaceID: ws, OperationID: token})
+	if e == nil {
+		if retry.ProcessID != id || retry.InputDigest != digest || retry.ChangedBy != actor {
 			return TrainingProcess{}, ErrOntologyExtractionConflict
 		}
-		for _, role := range v.Roles {
-			if !slices.Contains(input.BindingIDs, role.BindingID) {
-				return TrainingProcess{}, ErrOntologyExtractionConflict
-			}
-		}
-		owner, e := util.ParseUUID(input.OwnerID)
+		view, e := s.view(ctx, q, ws, id, actor)
 		if e != nil {
-			return TrainingProcess{}, ErrOntologyExtractionInvalid
+			return view, e
 		}
-		if _, e = q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: owner}); e != nil {
-			return TrainingProcess{}, e
-		}
-		v.Name = input.Name
-		v.OwnerID = input.OwnerID
-		v.Objective = input.Objective
-		v.Reason = input.Reason
-		v.ChangedBy = actor.String()
-		v.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		v.ContentDigest = trainingObjectiveDigest(v)
+		return view, tx.Commit(ctx)
 	}
+	if !errors.Is(e, pgx.ErrNoRows) {
+		return TrainingProcess{}, e
+	}
+	if input.ExpectedRevision != v.Revision || input.SquadID != v.SquadID || len(input.BindingIDs) != len(v.Roles) {
+		return TrainingProcess{}, ErrOntologyExtractionConflict
+	}
+	for _, role := range v.Roles {
+		if !slices.Contains(input.BindingIDs, role.BindingID) {
+			return TrainingProcess{}, ErrOntologyExtractionConflict
+		}
+	}
+	owner, e := util.ParseUUID(input.OwnerID)
+	if e != nil {
+		return TrainingProcess{}, ErrOntologyExtractionInvalid
+	}
+	if _, e = q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: owner}); e != nil {
+		return TrainingProcess{}, e
+	}
+	v.Name = input.Name
+	v.OwnerID = input.OwnerID
+	incoming, e := incomingTrainingIteration(ctx, q, ws, id)
+	if e != nil {
+		return TrainingProcess{}, e
+	}
+	if incoming != nil && input.Objective.EvaluationProtocol != incoming.TestBasis.Protocol {
+		return TrainingProcess{}, ErrOntologyExtractionConflict
+	}
+	v.Objective = input.Objective
+	v.Reason = input.Reason
+	v.ChangedBy = actor.String()
+	v.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	v.ContentDigest = trainingObjectiveDigest(v)
 	v.Revision = input.ExpectedRevision + 1
 	document, _ := json.Marshal(v)
 	if _, err = q.CreateTrainingProcessRevision(ctx, db.CreateTrainingProcessRevisionParams{WorkspaceID: ws, ProcessID: id, Revision: v.Revision, OperationID: token, InputDigest: digest, Document: document, ChangedBy: actor}); err != nil {
@@ -300,6 +300,32 @@ func (s *TrainingProcessService) Save(ctx context.Context, ws, id, actor pgtype.
 	}
 	return result, tx.Commit(ctx)
 }
+
+// create shares the same pinning and revision write with confirmed successors.
+func (s *TrainingProcessService) create(ctx context.Context, q *db.Queries, ws, actor pgtype.UUID, input TrainingProcessInput, token pgtype.UUID, digest string) (TrainingProcess, error) {
+	v, err := s.pin(ctx, q, ws, actor, input)
+	if err != nil {
+		return TrainingProcess{}, err
+	}
+	id := newReviewUUID()
+	squad, err := util.ParseUUID(input.SquadID)
+	if err != nil {
+		return TrainingProcess{}, ErrOntologyExtractionInvalid
+	}
+	if _, err = q.CreateTrainingProcess(ctx, db.CreateTrainingProcessParams{
+		ID: id, WorkspaceID: ws, SquadID: squad, CreatedBy: actor, ClientToken: token, InputDigest: digest,
+	}); err != nil {
+		return TrainingProcess{}, err
+	}
+	v.Revision = 1
+	if _, err = q.CreateTrainingProcessRevision(ctx, db.CreateTrainingProcessRevisionParams{
+		WorkspaceID: ws, ProcessID: id, Revision: v.Revision, OperationID: token, InputDigest: digest, Document: trainingJSON(v), ChangedBy: actor,
+	}); err != nil {
+		return TrainingProcess{}, err
+	}
+	return s.view(ctx, q, ws, id, actor)
+}
+
 func (s *TrainingProcessService) liveRoles(ctx context.Context, q *db.Queries, ws, actor pgtype.UUID, v TrainingProcessRevision) (map[string]OntologyRoleBinding, error) {
 	result := map[string]OntologyRoleBinding{}
 	for _, role := range v.Roles {
