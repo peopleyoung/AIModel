@@ -45,7 +45,7 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 		RunID: run.ID.String(), AcceptanceReviewID: acceptedReview, ClientToken: uuid.NewString(), Reason: "Prepare a staged release",
 		Spec: service.TrainingReleaseSpec{
 			Target: "defect-service", ProgramDigest: strings.Repeat("a", 64), ConfigurationDigest: strings.Repeat("b", 64),
-			Batches: []int{10, 100}, ValidationPolicy: "healthy-for-5m", RollbackDeployment: "previous-verified-deployment",
+			Batches: []int{10, 40, 100}, ValidationPolicy: "healthy-for-5m", RollbackDeployment: "previous-verified-deployment",
 			Impact: "Serve the detector on 10% of requests initially", RollbackPlan: "Restore the previous verified deployment",
 		},
 	}

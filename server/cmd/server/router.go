@@ -1779,6 +1779,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Get("/{processId}/release/deployments", h.ListTrainingDeployments)
 						r.Post("/{processId}/release/deployments", h.SubmitTrainingDeployment)
 						r.Post("/{processId}/release/deployments/{deploymentId}/observation", h.ObserveTrainingDeployment)
+						r.Post("/{processId}/release/deployments/{deploymentId}/advance", h.AdvanceTrainingDeployment)
+						r.Post("/{processId}/release/deployments/{deploymentId}/pause", h.PauseTrainingRelease)
 						r.Get("/{processId}/release", h.GetTrainingRelease)
 						r.Post("/{processId}/release/revisions", h.SaveTrainingRelease)
 						r.Post("/{processId}/release/reviews", h.RequestTrainingReleaseReview)

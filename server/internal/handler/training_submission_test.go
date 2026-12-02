@@ -274,11 +274,11 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 					BehaviorID: claimed.Task.Ontology.Execution.Mappings[1].BehaviorID, Parameters: []byte(`{}`)}
 				receipt := testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", statusArgs)).Want(200).Map()
 				items, _ := receipt["deployments"].([]any)
-				if receipt["status"] != "succeeded" || len(items) != 1 {
-					t.Fatalf("expected a persisted deployment status: %v", receipt)
+				if receipt["status"] != "succeeded" || len(items) != 3 {
+					t.Fatalf("expected persisted deployment statuses: %v", receipt)
 				}
 				status := items[0].(map[string]any)
-				if status["state"] != "ready" || status["external_id"] != "fixture-external-deployment" || status["model_version_id"] != observed.OutputVersionID.String() {
+				if status["state"] != "ready" || status["external_id"] != fixtureExternalDeployment(1) || status["model_version_id"] != observed.OutputVersionID.String() {
 					t.Fatalf("unexpected deployment tool observation: %v", status)
 				}
 				statusArgs.OperationID = uuid.NewString()

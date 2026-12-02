@@ -2083,6 +2083,7 @@ type TrainingDeployment struct {
 	State             string             `json:"state"`
 	Document          []byte             `json:"document"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	BatchIndex        int32              `json:"batch_index"`
 }
 
 type TrainingEvaluationEvidence struct {
@@ -2179,6 +2180,19 @@ type TrainingProcessTask struct {
 	LinkedBy    pgtype.UUID        `json:"linked_by"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	InputDigest string             `json:"input_digest"`
+}
+
+type TrainingReleasePause struct {
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ID                pgtype.UUID        `json:"id"`
+	DeploymentID      pgtype.UUID        `json:"deployment_id"`
+	TargetEnvironment string             `json:"target_environment"`
+	TargetService     string             `json:"target_service"`
+	PausedBy          pgtype.UUID        `json:"paused_by"`
+	Source            string             `json:"source"`
+	Reason            string             `json:"reason"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ResumedAt         pgtype.Timestamptz `json:"resumed_at"`
 }
 
 type TrainingReleaseRevision struct {

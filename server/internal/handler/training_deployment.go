@@ -45,3 +45,37 @@ func (h *Handler) ObserveTrainingDeployment(w http.ResponseWriter, r *http.Reque
 	out, err := h.trainingDeployments().Observe(r.Context(), ws, process, id, actor)
 	trainingPlanResponse(w, http.StatusOK, out, err)
 }
+
+func (h *Handler) AdvanceTrainingDeployment(w http.ResponseWriter, r *http.Request) {
+	ws, process, actor, ok := h.trainingPlanAccess(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "deploymentId"), "deployment_id")
+	if !ok {
+		return
+	}
+	var in service.TrainingDeploymentInput
+	if !decodeCandidate(w, r, &in) {
+		return
+	}
+	out, err := h.trainingDeployments().Advance(r.Context(), ws, process, id, actor, in)
+	trainingPlanResponse(w, http.StatusAccepted, out, err)
+}
+
+func (h *Handler) PauseTrainingRelease(w http.ResponseWriter, r *http.Request) {
+	ws, process, actor, ok := h.trainingPlanAccess(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "deploymentId"), "deployment_id")
+	if !ok {
+		return
+	}
+	var in service.TrainingReleasePauseInput
+	if !decodeCandidate(w, r, &in) {
+		return
+	}
+	out, err := h.trainingDeployments().Pause(r.Context(), ws, process, id, actor, in)
+	trainingPlanResponse(w, http.StatusCreated, out, err)
+}

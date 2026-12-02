@@ -20,8 +20,17 @@ func (q *Queries) DeleteWorkspaceTrainingDeployments(ctx context.Context, worksp
 	return err
 }
 
+const deleteWorkspaceTrainingReleasePauses = `-- name: DeleteWorkspaceTrainingReleasePauses :exec
+DELETE FROM training_release_pause WHERE workspace_id=$1
+`
+
+func (q *Queries) DeleteWorkspaceTrainingReleasePauses(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceTrainingReleasePauses, workspaceID)
+	return err
+}
+
 const findTrainingDeploymentOperation = `-- name: FindTrainingDeploymentOperation :one
-SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at FROM training_deployment WHERE workspace_id=$1 AND operation_id=$2
+SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at, batch_index FROM training_deployment WHERE workspace_id=$1 AND operation_id=$2
 `
 
 type FindTrainingDeploymentOperationParams struct {
@@ -45,12 +54,73 @@ func (q *Queries) FindTrainingDeploymentOperation(ctx context.Context, arg FindT
 		&i.State,
 		&i.Document,
 		&i.CreatedAt,
+		&i.BatchIndex,
+	)
+	return i, err
+}
+
+const getActiveTrainingReleasePause = `-- name: GetActiveTrainingReleasePause :one
+SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at FROM training_release_pause WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3 AND resumed_at IS NULL
+`
+
+type GetActiveTrainingReleasePauseParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	TargetEnvironment string      `json:"target_environment"`
+	TargetService     string      `json:"target_service"`
+}
+
+func (q *Queries) GetActiveTrainingReleasePause(ctx context.Context, arg GetActiveTrainingReleasePauseParams) (TrainingReleasePause, error) {
+	row := q.db.QueryRow(ctx, getActiveTrainingReleasePause, arg.WorkspaceID, arg.TargetEnvironment, arg.TargetService)
+	var i TrainingReleasePause
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ID,
+		&i.DeploymentID,
+		&i.TargetEnvironment,
+		&i.TargetService,
+		&i.PausedBy,
+		&i.Source,
+		&i.Reason,
+		&i.CreatedAt,
+		&i.ResumedAt,
+	)
+	return i, err
+}
+
+const getLatestTrainingTargetDeployment = `-- name: GetLatestTrainingTargetDeployment :one
+SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at, batch_index FROM training_deployment WHERE workspace_id=$1 AND target_environment=$2 AND target_service=$3
+AND state <> 'blocked' ORDER BY created_at DESC,id DESC LIMIT 1
+`
+
+type GetLatestTrainingTargetDeploymentParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	TargetEnvironment string      `json:"target_environment"`
+	TargetService     string      `json:"target_service"`
+}
+
+func (q *Queries) GetLatestTrainingTargetDeployment(ctx context.Context, arg GetLatestTrainingTargetDeploymentParams) (TrainingDeployment, error) {
+	row := q.db.QueryRow(ctx, getLatestTrainingTargetDeployment, arg.WorkspaceID, arg.TargetEnvironment, arg.TargetService)
+	var i TrainingDeployment
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ProcessID,
+		&i.ID,
+		&i.OperationID,
+		&i.ReviewID,
+		&i.TargetEnvironment,
+		&i.TargetService,
+		&i.InitiatedBy,
+		&i.RequestDigest,
+		&i.State,
+		&i.Document,
+		&i.CreatedAt,
+		&i.BatchIndex,
 	)
 	return i, err
 }
 
 const getTrainingDeployment = `-- name: GetTrainingDeployment :one
-SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at FROM training_deployment WHERE workspace_id=$1 AND process_id=$2 AND id=$3
+SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at, batch_index FROM training_deployment WHERE workspace_id=$1 AND process_id=$2 AND id=$3
 `
 
 type GetTrainingDeploymentParams struct {
@@ -75,12 +145,40 @@ func (q *Queries) GetTrainingDeployment(ctx context.Context, arg GetTrainingDepl
 		&i.State,
 		&i.Document,
 		&i.CreatedAt,
+		&i.BatchIndex,
+	)
+	return i, err
+}
+
+const getTrainingReleasePause = `-- name: GetTrainingReleasePause :one
+SELECT workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at FROM training_release_pause WHERE workspace_id=$1 AND id=$2
+`
+
+type GetTrainingReleasePauseParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetTrainingReleasePause(ctx context.Context, arg GetTrainingReleasePauseParams) (TrainingReleasePause, error) {
+	row := q.db.QueryRow(ctx, getTrainingReleasePause, arg.WorkspaceID, arg.ID)
+	var i TrainingReleasePause
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ID,
+		&i.DeploymentID,
+		&i.TargetEnvironment,
+		&i.TargetService,
+		&i.PausedBy,
+		&i.Source,
+		&i.Reason,
+		&i.CreatedAt,
+		&i.ResumedAt,
 	)
 	return i, err
 }
 
 const listTrainingDeployments = `-- name: ListTrainingDeployments :many
-SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at FROM training_deployment WHERE workspace_id=$1 AND process_id=$2 ORDER BY created_at DESC,id DESC LIMIT 25
+SELECT workspace_id, process_id, id, operation_id, review_id, target_environment, target_service, initiated_by, request_digest, state, document, created_at, batch_index FROM training_deployment WHERE workspace_id=$1 AND process_id=$2 ORDER BY created_at DESC,id DESC LIMIT 25
 `
 
 type ListTrainingDeploymentsParams struct {
@@ -110,6 +208,7 @@ func (q *Queries) ListTrainingDeployments(ctx context.Context, arg ListTrainingD
 			&i.State,
 			&i.Document,
 			&i.CreatedAt,
+			&i.BatchIndex,
 		); err != nil {
 			return nil, err
 		}
@@ -123,8 +222,8 @@ func (q *Queries) ListTrainingDeployments(ctx context.Context, arg ListTrainingD
 
 const saveTrainingDeployment = `-- name: SaveTrainingDeployment :execrows
 INSERT INTO training_deployment (workspace_id,process_id,id,operation_id,review_id,target_environment,target_service,
-  initiated_by,request_digest,state,document)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'dispatching',$10)
+  initiated_by,request_digest,state,document,batch_index)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'dispatching',$10,$11)
 ON CONFLICT DO NOTHING
 `
 
@@ -139,6 +238,7 @@ type SaveTrainingDeploymentParams struct {
 	InitiatedBy       pgtype.UUID `json:"initiated_by"`
 	RequestDigest     string      `json:"request_digest"`
 	Document          []byte      `json:"document"`
+	BatchIndex        int32       `json:"batch_index"`
 }
 
 func (q *Queries) SaveTrainingDeployment(ctx context.Context, arg SaveTrainingDeploymentParams) (int64, error) {
@@ -153,11 +253,55 @@ func (q *Queries) SaveTrainingDeployment(ctx context.Context, arg SaveTrainingDe
 		arg.InitiatedBy,
 		arg.RequestDigest,
 		arg.Document,
+		arg.BatchIndex,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveTrainingReleasePause = `-- name: SaveTrainingReleasePause :one
+INSERT INTO training_release_pause (workspace_id,id,deployment_id,target_environment,target_service,paused_by,source,reason)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING workspace_id, id, deployment_id, target_environment, target_service, paused_by, source, reason, created_at, resumed_at
+`
+
+type SaveTrainingReleasePauseParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	ID                pgtype.UUID `json:"id"`
+	DeploymentID      pgtype.UUID `json:"deployment_id"`
+	TargetEnvironment string      `json:"target_environment"`
+	TargetService     string      `json:"target_service"`
+	PausedBy          pgtype.UUID `json:"paused_by"`
+	Source            string      `json:"source"`
+	Reason            string      `json:"reason"`
+}
+
+func (q *Queries) SaveTrainingReleasePause(ctx context.Context, arg SaveTrainingReleasePauseParams) (TrainingReleasePause, error) {
+	row := q.db.QueryRow(ctx, saveTrainingReleasePause,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.DeploymentID,
+		arg.TargetEnvironment,
+		arg.TargetService,
+		arg.PausedBy,
+		arg.Source,
+		arg.Reason,
+	)
+	var i TrainingReleasePause
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ID,
+		&i.DeploymentID,
+		&i.TargetEnvironment,
+		&i.TargetService,
+		&i.PausedBy,
+		&i.Source,
+		&i.Reason,
+		&i.CreatedAt,
+		&i.ResumedAt,
+	)
+	return i, err
 }
 
 const updateTrainingDeployment = `-- name: UpdateTrainingDeployment :exec

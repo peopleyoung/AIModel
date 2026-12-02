@@ -19,8 +19,8 @@ it("recovers the original operation without offering a second submission", async
   };
   const pending = {
     id: "original-deployment", state: "unknown", blockedReason: "connector_unreachable",
-    plan: { workspaceId: "ws", processId: "process", target: { environment: "production", service: "detector" } },
-    coverage: 10, externalId: "", observation: null,
+    plan: { workspaceId: "ws", processId: "process", target: { environment: "production", service: "detector" }, spec: { batches: [10, 100] } },
+    coverage: 10, batchIndex: 0, externalId: "", observation: null,
   };
   const recovered = {
     ...pending, state: "ready", blockedReason: "", externalId: "provider-id",

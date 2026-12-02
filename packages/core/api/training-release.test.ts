@@ -84,3 +84,18 @@ it("shows readiness only for evidence matching the recorded deployment", async (
   respond(deployment);
   await expect(client.observeTrainingDeployment(ws, process, review)).rejects.toThrow("Invalid training deployment observation");
 });
+
+it("keeps a paused target blocked when a response still advertises submission", async () => {
+  respond({
+    workspace_id: ws, process_id: process, items: [], can_submit: true, can_observe: true, blocked_reason: "target_paused",
+    can_pause: true, pauses: [{ id: review, deployment_id: release, target_environment: "production", target_service: "detector",
+      paused_by: ws, source: "manual", reason: "Investigate", created_at: date }],
+  });
+  await expect(client.listTrainingDeployments(ws, process)).resolves.toMatchObject({
+    canSubmit: false, advanceFrom: "", pauses: [{ source: "manual", targetService: "detector" }],
+  });
+  respond({ id: review, deployment_id: process, target_environment: "production", target_service: "detector",
+    paused_by: ws, source: "manual", reason: "Investigate", created_at: date });
+  await expect(client.pauseTrainingRelease(ws, process, release, { clientToken: review, reason: "Investigate", confirmed: true }))
+    .rejects.toThrow("Invalid training release pause");
+});

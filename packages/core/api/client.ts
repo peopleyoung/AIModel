@@ -1,5 +1,6 @@
 import {
-  TrainingDeploymentSchema, TrainingDeploymentsSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
+  TrainingDeploymentSchema, TrainingDeploymentsSchema, TrainingReleasePauseSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
+  type TrainingReleasePause, type TrainingReleasePauseInput,
 } from "./training-deployment-schemas";
 import {
   TrainingReleaseSchema, TrainingReleaseRevisionSchema, TrainingReleaseReviewSchema, trainingReleaseBody,
@@ -3275,17 +3276,38 @@ export class ApiClient {
     return result;
   }
 
-  async submitTrainingDeployment(wsId: string, processId: string, input: TrainingDeploymentInput) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments`, {
+  private async writeTrainingDeployment(wsId: string, processId: string, previousId: string, input: TrainingDeploymentInput) {
+    const suffix = previousId ? `/${encodeURIComponent(previousId)}/advance` : "";
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments${suffix}`, {
       method: "POST",
       body: JSON.stringify({ release_id: input.releaseId, content_digest: input.contentDigest, review_id: input.reviewId,
         client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
     });
     const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment" });
     if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.plan.id !== input.releaseId ||
-        result.plan.contentDigest !== input.contentDigest || result.reviewId !== input.reviewId || result.operationId !== input.clientToken) {
+        result.plan.contentDigest !== input.contentDigest || result.reviewId !== input.reviewId || result.operationId !== input.clientToken ||
+        result.previousDeploymentId !== previousId) {
       throw new Error("Invalid training deployment");
     }
+    return result;
+  }
+
+  submitTrainingDeployment(wsId: string, processId: string, input: TrainingDeploymentInput) {
+    return this.writeTrainingDeployment(wsId, processId, "", input);
+  }
+
+  advanceTrainingDeployment(wsId: string, processId: string, previousId: string, input: TrainingDeploymentInput) {
+    return this.writeTrainingDeployment(wsId, processId, previousId, input);
+  }
+
+  async pauseTrainingRelease(wsId: string, processId: string, deploymentId: string, input: TrainingReleasePauseInput) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/pause`, {
+      method: "POST",
+      body: JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
+    });
+    const result = parseWithFallback<TrainingReleasePause | null>(raw, TrainingReleasePauseSchema, null, { endpoint: "POST training release pause" });
+    if (!result || result.id !== input.clientToken || result.deploymentId !== deploymentId || result.source !== "manual" ||
+        result.reason !== input.reason || !result.pausedBy) throw new Error("Invalid training release pause");
     return result;
   }
 

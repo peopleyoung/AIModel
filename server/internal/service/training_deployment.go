@@ -23,9 +23,11 @@ type TrainingDeploymentConnector interface {
 }
 
 type TrainingDeploymentRequest struct {
-	DeploymentID string
-	Plan         TrainingReleaseRevision
-	Coverage     int
+	DeploymentID         string
+	PreviousDeploymentID string
+	Batch                int
+	Plan                 TrainingReleaseRevision
+	Coverage             int
 }
 
 type TrainingDeploymentObservation struct {
@@ -58,29 +60,34 @@ type TrainingDeploymentInput struct {
 }
 
 type TrainingDeployment struct {
-	ID                string                         `json:"id"`
-	OperationID       string                         `json:"operation_id"`
-	InitiatedBy       string                         `json:"initiated_by"`
-	ApprovedBy        string                         `json:"approved_by"`
-	ApprovalOperation string                         `json:"approval_operation"`
-	ReviewID          string                         `json:"review_id"`
-	Plan              TrainingReleaseRevision        `json:"plan"`
-	Coverage          int                            `json:"coverage"`
-	State             string                         `json:"state"`
-	BlockedReason     string                         `json:"blocked_reason"`
-	ExternalID        string                         `json:"external_id"`
-	Observation       *TrainingDeploymentObservation `json:"observation"`
-	Reason            string                         `json:"reason"`
-	CreatedAt         time.Time                      `json:"created_at"`
+	ID                   string                         `json:"id"`
+	Batch                int                            `json:"batch_index"`
+	PreviousDeploymentID string                         `json:"previous_deployment_id"`
+	OperationID          string                         `json:"operation_id"`
+	InitiatedBy          string                         `json:"initiated_by"`
+	ApprovedBy           string                         `json:"approved_by"`
+	ApprovalOperation    string                         `json:"approval_operation"`
+	ReviewID             string                         `json:"review_id"`
+	Plan                 TrainingReleaseRevision        `json:"plan"`
+	Coverage             int                            `json:"coverage"`
+	State                string                         `json:"state"`
+	BlockedReason        string                         `json:"blocked_reason"`
+	ExternalID           string                         `json:"external_id"`
+	Observation          *TrainingDeploymentObservation `json:"observation"`
+	Reason               string                         `json:"reason"`
+	CreatedAt            time.Time                      `json:"created_at"`
 }
 
 type TrainingDeployments struct {
-	WorkspaceID   string               `json:"workspace_id"`
-	ProcessID     string               `json:"process_id"`
-	Items         []TrainingDeployment `json:"items"`
-	CanSubmit     bool                 `json:"can_submit"`
-	CanObserve    bool                 `json:"can_observe"`
-	BlockedReason string               `json:"blocked_reason"`
+	WorkspaceID   string                 `json:"workspace_id"`
+	ProcessID     string                 `json:"process_id"`
+	Items         []TrainingDeployment   `json:"items"`
+	CanSubmit     bool                   `json:"can_submit"`
+	AdvanceFrom   string                 `json:"advance_from"`
+	CanPause      bool                   `json:"can_pause"`
+	Pauses        []TrainingReleasePause `json:"pauses"`
+	CanObserve    bool                   `json:"can_observe"`
+	BlockedReason string                 `json:"blocked_reason"`
 }
 
 type TrainingDeploymentService struct {
@@ -95,7 +102,8 @@ func trainingDeployment(row db.TrainingDeployment) (TrainingDeployment, error) {
 		v.InitiatedBy != row.InitiatedBy.String() || v.ReviewID != row.ReviewID.String() || v.State != row.State ||
 		v.Plan.Target == nil || v.Plan.Target.Environment != row.TargetEnvironment || v.Plan.Target.Service != row.TargetService ||
 		extractionDigest(v.Plan.TrainingReleaseBasis) != v.Plan.ContentDigest ||
-		!validTrainingReleaseSpec(v.Plan.Spec) || v.Coverage != v.Plan.Spec.Batches[0] {
+		!validTrainingReleaseSpec(v.Plan.Spec) || v.Batch != int(row.BatchIndex) || v.Batch < 0 || v.Batch >= len(v.Plan.Spec.Batches) ||
+		v.Coverage != v.Plan.Spec.Batches[v.Batch] || (v.Batch == 0) != (v.PreviousDeploymentID == "") {
 		return v, ErrOntologyExtractionConflict
 	}
 	return v, nil
@@ -118,14 +126,14 @@ func (s *TrainingDeploymentService) approval(ctx context.Context, q *db.Queries,
 }
 
 func (s *TrainingDeploymentService) Submit(ctx context.Context, ws, process, actor pgtype.UUID, in TrainingDeploymentInput) (TrainingDeployment, error) {
-	out, created, err := s.reserve(ctx, ws, process, actor, in)
+	out, created, err := s.reserve(ctx, ws, process, actor, pgtype.UUID{}, in)
 	if err != nil || !created {
 		return out, err
 	}
 	return s.dispatch(ctx, ws, process, actor, out)
 }
 
-func (s *TrainingDeploymentService) reserve(ctx context.Context, ws, process, actor pgtype.UUID, in TrainingDeploymentInput) (TrainingDeployment, bool, error) {
+func (s *TrainingDeploymentService) reserve(ctx context.Context, ws, process, actor, previous pgtype.UUID, in TrainingDeploymentInput) (TrainingDeployment, bool, error) {
 	var out TrainingDeployment
 	op, opErr := util.ParseUUID(in.ClientToken)
 	review, reviewErr := util.ParseUUID(in.ReviewID)
@@ -139,14 +147,16 @@ func (s *TrainingDeploymentService) reserve(ctx context.Context, ws, process, ac
 		return out, false, err
 	}
 	defer tx.Rollback(ctx)
-	member, err := q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: actor})
-	if err != nil {
+	if err = requireTrainingDeploymentOperator(ctx, q, ws, actor); err != nil {
 		return out, false, err
 	}
-	if member.Role != "owner" && member.Role != "admin" {
-		return out, false, ErrStageReviewForbidden
-	}
 	digest := extractionDigest(in)
+	if previous.Valid {
+		digest = extractionDigest(struct {
+			Input    TrainingDeploymentInput
+			Previous string
+		}{in, previous.String()})
+	}
 	prior, err := q.FindTrainingDeploymentOperation(ctx, db.FindTrainingDeploymentOperationParams{WorkspaceID: ws, OperationID: op})
 	if err == nil {
 		if prior.ProcessID != process || prior.InitiatedBy != actor || prior.RequestDigest != digest {
@@ -168,16 +178,35 @@ func (s *TrainingDeploymentService) reserve(ctx context.Context, ws, process, ac
 	if s.Connector == nil {
 		return out, false, ErrOntologyExtractionConflict
 	}
+	pause, err := activeReleasePause(ctx, q, ws, *plan.Target)
+	if err != nil {
+		return out, false, err
+	}
+	if pause != nil {
+		return out, false, ErrOntologyExtractionConflict
+	}
+	batch := 0
+	if previous.Valid {
+		if _, ok := s.Connector.(TrainingRolloutConnector); !ok {
+			return out, false, ErrOntologyExtractionConflict
+		}
+		predecessor, err := rolloutPredecessor(ctx, q, ws, process, review, previous, pgtype.UUID{}, *plan)
+		if err != nil {
+			return out, false, err
+		}
+		batch = predecessor.Batch + 1
+	}
 	id := newReviewUUID()
 	out = TrainingDeployment{
 		ID: id.String(), InitiatedBy: actor.String(), ApprovedBy: approval.ActorID, ApprovalOperation: approval.OperationID,
-		ReviewID: review.String(), OperationID: op.String(), Plan: *plan, Coverage: plan.Spec.Batches[0],
+		ReviewID: review.String(), OperationID: op.String(), Plan: *plan, Coverage: plan.Spec.Batches[batch],
+		Batch: batch, PreviousDeploymentID: previous.String(),
 		State: "dispatching", Reason: in.Reason, CreatedAt: time.Now().UTC(),
 	}
 	count, err := q.SaveTrainingDeployment(ctx, db.SaveTrainingDeploymentParams{
 		WorkspaceID: ws, ProcessID: process, ID: id, OperationID: op, ReviewID: review, InitiatedBy: actor,
 		TargetEnvironment: plan.Target.Environment, TargetService: plan.Target.Service,
-		RequestDigest: digest, Document: trainingJSON(out),
+		RequestDigest: digest, Document: trainingJSON(out), BatchIndex: int32(batch),
 	})
 	if err != nil {
 		return out, false, err
@@ -212,20 +241,41 @@ func (s *TrainingDeploymentService) dispatch(ctx context.Context, ws, process, a
 	if err != nil || (out.State != "dispatching" && (out.State != "unknown" || out.Observation != nil)) {
 		return out, err
 	}
-	member, err := q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: actor})
-	if err != nil {
-		return out, err
+	accessErr := requireTrainingDeploymentOperator(ctx, q, ws, actor)
+	if accessErr != nil && !errors.Is(accessErr, ErrStageReviewForbidden) {
+		return out, accessErr
 	}
 	_, approval, err := s.approval(ctx, q, ws, process, actor, review, reserved.Plan.ID, reserved.Plan.ContentDigest)
-	switch {
-	case err != nil && !errors.Is(err, ErrOntologyExtractionConflict) && !errors.Is(err, pgx.ErrNoRows):
+	if err != nil && !errors.Is(err, ErrOntologyExtractionConflict) && !errors.Is(err, pgx.ErrNoRows) {
 		return out, err
-	case err != nil || approval.OperationID != out.ApprovalOperation || (member.Role != "owner" && member.Role != "admin"):
+	}
+	pause, pauseErr := activeReleasePause(ctx, q, ws, *out.Plan.Target)
+	if pauseErr != nil {
+		return out, pauseErr
+	}
+	switch {
+	case err != nil || approval.OperationID != out.ApprovalOperation || accessErr != nil:
 		out.State, out.BlockedReason = "blocked", "approval_changed"
+	case pause != nil:
+		out.State, out.BlockedReason = "blocked", "target_paused"
 	default:
-		callCtx, cancel := context.WithTimeout(ctx, deploymentCallTimeout)
-		observation, callErr := s.Connector.Submit(callCtx, out.request())
-		cancel()
+		var previous *TrainingDeployment
+		if out.Batch > 0 {
+			priorID, parseErr := util.ParseUUID(out.PreviousDeploymentID)
+			if parseErr != nil {
+				return out, parseErr
+			}
+			prior, priorErr := rolloutPredecessor(ctx, q, ws, process, review, priorID, id, out.Plan)
+			if priorErr != nil {
+				return out, priorErr
+			}
+			previous = &prior
+		}
+		observation, callErr := s.submitBatch(ctx, out, previous)
+		if errors.Is(callErr, errBatchPredecessorUnverified) {
+			out.State, out.BlockedReason = "blocked", "previous_batch_unverified"
+			break
+		}
 		// An acknowledgement can establish acceptance. Readiness requires
 		// a separate query of the observed service.
 		if observation.State == "ready" {
@@ -240,7 +290,7 @@ func (s *TrainingDeploymentService) dispatch(ctx context.Context, ws, process, a
 }
 
 func (d TrainingDeployment) request() TrainingDeploymentRequest {
-	return TrainingDeploymentRequest{DeploymentID: d.ID, Plan: d.Plan, Coverage: d.Coverage}
+	return TrainingDeploymentRequest{DeploymentID: d.ID, PreviousDeploymentID: d.PreviousDeploymentID, Batch: d.Batch, Plan: d.Plan, Coverage: d.Coverage}
 }
 
 func (d *TrainingDeployment) record(o TrainingDeploymentObservation, err error) {
@@ -316,7 +366,7 @@ func (s *TrainingDeploymentService) Observe(ctx context.Context, ws, process, id
 }
 
 func (s *TrainingDeploymentService) List(ctx context.Context, ws, process, actor pgtype.UUID) (TrainingDeployments, error) {
-	out := TrainingDeployments{WorkspaceID: ws.String(), ProcessID: process.String(), Items: []TrainingDeployment{}}
+	out := TrainingDeployments{WorkspaceID: ws.String(), ProcessID: process.String(), Items: []TrainingDeployment{}, Pauses: []TrainingReleasePause{}}
 	tx, q, err := s.Releases.Datasets.Processes.publications().begin(ctx, ws, actor)
 	if err != nil {
 		return out, err
@@ -335,20 +385,75 @@ func (s *TrainingDeploymentService) List(ctx context.Context, ws, process, actor
 	if !out.CanObserve && out.BlockedReason == "" {
 		out.BlockedReason = "connector_unavailable"
 	}
-	member, err := q.LockStageReviewMember(ctx, db.LockStageReviewMemberParams{WorkspaceID: ws, UserID: actor})
-	if err != nil {
-		return out, err
+	accessErr := requireTrainingDeploymentOperator(ctx, q, ws, actor)
+	if accessErr != nil && !errors.Is(accessErr, ErrStageReviewForbidden) {
+		return out, accessErr
 	}
-	out.CanSubmit = out.CanObserve && release.State == "approved" && (member.Role == "owner" || member.Role == "admin")
+	out.CanPause = accessErr == nil
+	out.CanSubmit = out.CanObserve && release.State == "approved" && out.CanPause
+	var currentPaused bool
+	if release.Current != nil && release.Current.Target != nil {
+		pause, err := activeReleasePause(ctx, q, ws, *release.Current.Target)
+		if err != nil {
+			return out, err
+		}
+		if pause != nil {
+			out.Pauses = append(out.Pauses, *pause)
+			out.CanSubmit, currentPaused = false, true
+			out.BlockedReason = "target_paused"
+		} else if out.CanSubmit {
+			latest, err := q.GetLatestTrainingTargetDeployment(ctx, db.GetLatestTrainingTargetDeploymentParams{
+				WorkspaceID: ws, TargetEnvironment: release.Current.Target.Environment, TargetService: release.Current.Target.Service,
+			})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return out, err
+			}
+			switch latest.State {
+			case "dispatching", "accepted", "deploying", "unknown", "unhealthy":
+				out.CanSubmit, out.BlockedReason = false, "target_busy"
+			}
+		}
+	}
+	type targetKey struct{ environment, service string }
+	checked := map[targetKey]bool{}
+	if release.Current != nil && release.Current.Target != nil {
+		checked[targetKey{release.Current.Target.Environment, release.Current.Target.Service}] = true
+	}
 	for _, row := range rows {
 		item, err := trainingDeployment(row)
 		if err != nil {
 			return out, err
 		}
-		if len(release.Reviews) > 0 && release.Reviews[0].ID == item.ReviewID {
+		if len(release.Reviews) > 0 && release.Reviews[0].ID == item.ReviewID && item.State != "blocked" {
 			out.CanSubmit = false
 		}
+		key := targetKey{item.Plan.Target.Environment, item.Plan.Target.Service}
+		if !checked[key] {
+			pause, err := activeReleasePause(ctx, q, ws, *item.Plan.Target)
+			if err != nil {
+				return out, err
+			}
+			if pause != nil {
+				out.Pauses = append(out.Pauses, *pause)
+			}
+			checked[key] = true
+		}
 		out.Items = append(out.Items, item)
+	}
+	if _, supported := s.Connector.(TrainingRolloutConnector); supported && !currentPaused && out.CanPause && release.State == "approved" {
+		for _, item := range out.Items {
+			if item.ReviewID != release.Reviews[0].ID || item.State == "blocked" {
+				continue
+			}
+			review, _ := util.ParseUUID(item.ReviewID)
+			previous, _ := util.ParseUUID(item.ID)
+			if _, e := rolloutPredecessor(ctx, q, ws, process, review, previous, pgtype.UUID{}, *release.Current); e == nil {
+				out.AdvanceFrom = item.ID
+			} else if !errors.Is(e, ErrOntologyExtractionConflict) && !errors.Is(e, pgx.ErrNoRows) {
+				return out, e
+			}
+			break
+		}
 	}
 	return out, tx.Commit(ctx)
 }
