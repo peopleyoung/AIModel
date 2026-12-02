@@ -65,3 +65,9 @@ TypeError: crypto.randomUUID is not a function
 基于 `f2b572b4c` 构建了使用 `harness_23000` Cookie 命名空间的生产模式前端镜像和后端二进制。两者接到隔离 PostgreSQL，使用本地 Nuwa 替身，在 `127.0.0.1:13142` 和 `172.26.0.1:13142` 再次通过安全和非安全两项抽取回归。浏览器丢弃首次 POST 响应后，重试收到原会话，刷新后仅显示一条记录。本体材料、G1、G2 和 G4 至待 G5 状态的相关场景也通过。`23000` 的运行版本仍待更新。
 
 本机候选镜像为 `multica-harness-web:harness-ontology-f2b572b4c-candidate` 和 `multica-harness-backend:harness-ontology-f2b572b4c-nuwa-candidate`。后端镜像使用已核对源码锁定和文件摘要的 Nuwa 发行包，容器内 Python 版本与清单一致。`23000` 的 Embedding 网关配置仍不完整，生成候选需要先完成网关配置。
+
+### 2026-12-03 隔离升级演练
+
+使用 `99f1e5ecc` 后端镜像初始化独立的 PostgreSQL 17，并通过 API 登记专用账号、工作区和合成材料。随后保留数据库和资产卷，切换到候选后端，重启使用仓库配置的 Nginx。迁移记录从 695 条增加到 778 条，`/health` 确认服务切到 `f2b572b4c`。升级前的令牌仍能读取原材料的第 1 版，正文与 SHA-256 摘要一致。
+
+通过 Nginx 在 `127.0.0.1:23119` 和 `172.26.0.1:23119` 测试抽取提交和丢失响应后的幂等重试，并验证密码注册与登录。4 项 Chromium 检查通过。演练使用本地 Nuwa 替身，`23000` 实例仍待上线验收。
