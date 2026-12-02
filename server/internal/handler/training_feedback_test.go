@@ -32,6 +32,8 @@ func testTrainingFeedback(t *testing.T, scope, other ontologyMaterialTestScope, 
 		}
 		return out
 	}
+	write(scope.member, "", service.TrainingFeedbackInput{Action: "record", Kind: "opinion",
+		ClientToken: uuid.NewString(), Summary: "Example accidentally included PASSWORD=synthetic-only"}, 400)
 	sample := service.TrainingFeedbackInput{Action: "record", Kind: "sample", ClientToken: uuid.NewString(), Summary: "Inspect the false positive from production",
 		Material: createMaterial("workspace", "synthetic image production.bin")}
 	record := write(scope.member, "", sample, 201)

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
 type TrainingFeedbackMaterial struct {
@@ -292,7 +293,8 @@ func newTrainingFeedback(ctx context.Context, q *db.Queries, ws, deployment pgty
 func (s *TrainingDeploymentService) WriteFeedback(ctx context.Context, ws, process, deployment, id, actor pgtype.UUID, in TrainingFeedbackInput) (TrainingFeedback, error) {
 	var out TrainingFeedback
 	op, err := util.ParseUUID(in.ClientToken)
-	if err != nil || !boundedEvaluationText(in.Summary, 4000) || in.ExpectedRevision < 0 || !slices.Contains([]string{"record", "correct", "review"}, in.Action) ||
+	if err != nil || !boundedEvaluationText(in.Summary, 4000) || redact.Text(in.Summary) != in.Summary ||
+		in.ExpectedRevision < 0 || !slices.Contains([]string{"record", "correct", "review"}, in.Action) ||
 		(in.Action == "record") == id.Valid || (in.Action == "record" && (in.ExpectedRevision != 0 || in.ExpectedDigest != "" || in.Candidate != nil)) ||
 		(in.Action != "record" && (!assetSHA.MatchString(in.ExpectedDigest) || in.Material != nil || in.SignalID != "" || in.Kind != "")) ||
 		(in.Action == "review" && (!in.Confirmed || in.Candidate != nil)) {
@@ -549,6 +551,13 @@ func (s *TrainingDatasetService) ProposeFeedbackIteration(ctx context.Context, w
 	op, err := util.ParseUUID(in.ClientToken)
 	if err != nil || !assetSHA.MatchString(in.ExpectedDigest) ||
 		!validIterationDirection(in.Name, in.Rationale, in.Areas, in.Objective) {
+		return out, ErrOntologyExtractionInvalid
+	}
+	fields := []string{in.Name, in.Rationale}
+	if in.Objective != nil {
+		fields = append(fields, in.Objective.Goal, in.Objective.Scope, in.Objective.SuccessCriteria, in.Objective.EvaluationProtocol)
+	}
+	if slices.ContainsFunc(fields, func(text string) bool { return redact.Text(text) != text }) {
 		return out, ErrOntologyExtractionInvalid
 	}
 	tx, q, err := s.Processes.publications().begin(ctx, ws, actor)
