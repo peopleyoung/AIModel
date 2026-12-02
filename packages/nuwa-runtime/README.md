@@ -146,7 +146,13 @@ Human review schemas are limited to 64 KiB, all cards to 2 MiB, each answer to
 128 KiB, and total artifacts to 4 MiB. A card exceeding the managed limits blocks
 explicitly; split the input or review the resource limit before trying a new run.
 PDF/binary import and OCR are not supported by this text-snapshot API; installing
-an OCR library alone does not enable either capability.
+an OCR library alone does not enable either capability. On 2026-12-02 the user
+deferred both from the initial scope; follow-up work is tracked in
+[ticket 26](../../.scratch/business-ontology-training-squad/issues/26-deferred-pdf-ocr-intake.md)
+and does not block candidate review using registered text snapshots. For now,
+operators must convert such materials outside the platform, check the resulting
+text, and register its provenance. The platform fixes the submitted text; it does
+not verify the original document, page/layout mapping, or OCR quality.
 
 ### Durable embedding gateway
 
