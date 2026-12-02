@@ -536,5 +536,64 @@
       "reject": "拒绝方案",
       "revoke": "撤销方案批准"
     }
+  },
+  "acceptance": {
+    "title": "G4 模型验收",
+    "candidate": "候选模型",
+    "missing": "缺少评测证据",
+    "model_unavailable": "固定模型不可用",
+    "test_unavailable": "固定的留出测试集不可用。",
+    "inputs_changed": "输入授权或已审核数据集已变化。",
+    "fixed_test": "固定测试数据",
+    "delivered_model": "打开已验收的模型版本",
+    "g5_required": "生产部署需另行通过 G5 审核。",
+    "record": "登记独立评测",
+    "record_form": "记录你独立开展的评测及其条件和来源。",
+    "evidence": "评测报告",
+    "request": "申请 G4 审核",
+    "status_label": "评测状态",
+    "source_label": "来源",
+    "recorded_by": "记录人",
+    "device": "设备条件",
+    "reference": "证据引用",
+    "limitations": "限制",
+    "limits_missing": "来源未提供限制说明。",
+    "errors": "错误分析",
+    "compare": "选择对比运行",
+    "compatible": "同口径指标",
+    "incompatible": "两份评测的条件不同，或缺少可比指标。",
+    "metric": "指标",
+    "selected": "所选报告",
+    "comparison": "对比报告",
+    "reviewer": "等待有资格的 G4 审核人。",
+    "confirm": "我已核对固定模型、原始验收标准、评测来源及其限制。",
+    "materials": "交付文件",
+    "trace": "流程证据",
+    "metrics": "指标",
+    "metric_help": "每行输入一个有限数值，例如 recall=0.96。",
+    "example": "错误样例",
+    "path": "固定测试集中的文件路径",
+    "analysis": "分析",
+    "add_example": "添加错误样例",
+    "remove_example": "移除错误样例",
+    "save": "保存评测",
+    "error": "操作未完成。请核对所选证据和权限后重试。",
+    "approval_unavailable": "模型验收要求按原 G1 口径完成评测。",
+    "source": {
+      "executor_reported": "执行器报告",
+      "independent_verification": "独立评测声明",
+      "unknown": "未知"
+    },
+    "status": {
+      "completed": "已完成",
+      "failed": "失败",
+      "unknown": "未知"
+    },
+    "actions": {
+      "approve": "接受模型",
+      "return": "退回修订",
+      "reject": "拒绝模型",
+      "revoke": "撤销验收"
+    }
   }
 }

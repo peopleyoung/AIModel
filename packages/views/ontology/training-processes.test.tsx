@@ -5,8 +5,8 @@ import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance}}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "owner" } };
   return { useAuthStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
@@ -85,12 +85,33 @@ it("links the verified candidate to the process run and its submission evidence"
       g3ApproverId: "plan-reviewer", planReviewId: "plan-review", inputApproverId: "data-owner", inputApprovalId: "input-approval",
       resources: { cpus: 2, memoryMiB: 2048, gpus: 0 }, stopConditions: "Stop after two epochs." },
   }], nextCursor: "" });
+  const evaluation = {
+    id: "evaluation-1", runId: "run", modelVersionId: "candidate-v1", modelManifest: evidence.contentDigest,
+    dataset: { versionId: "test-v1", manifestDigest: evidence.contentDigest }, split: "test", protocol: "Fixed evaluation v1",
+    codeSHA256: evidence.contentDigest, environmentSHA256: evidence.contentDigest, device: "CPU", status: "completed",
+    source: "executor_reported", recordedAt: evidence.createdAt, recordedBy: "", metrics: { recall: 0.95 },
+    reference: "external-job-1", limitations: "", errors: [], comparisonDigest: "same-context", digest: "report-1",
+  };
+  mocks.acceptance.mockResolvedValue({
+    workspaceId: "ws", processId: "process", runId: "run", state: "ready", blockedReason: "", accepted: null,
+    evaluations: [evaluation, { ...evaluation, id: "compatible", digest: "report-2", metrics: { recall: 0.96 } },
+      { ...evaluation, id: "incompatible", device: "GPU", comparisonDigest: "different-context", digest: "report-3" }],
+    reviews: [], canRequest: false, canRecord: false,
+  });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
   expect(await screen.findByRole("link", { name: "Open candidate model" })).toHaveAttribute("href", "/ml/assets/candidate?version=candidate-v1");
   fireEvent.click(screen.getByText("Fixed input and execution digests"));
-  expect(screen.getByText("external-job-1")).toBeVisible();
+  expect(screen.getAllByText("external-job-1")[0]).toBeVisible();
   expect(screen.getByText("plan-reviewer · plan-review")).toBeVisible();
   expect(screen.getByText("data-owner · input-approval")).toBeVisible();
   expect(mocks.runs).toHaveBeenCalledWith("ws", "process", "");
+  expect(await screen.findByRole("heading", { name: "G4 model acceptance" })).toBeVisible();
+  fireEvent.change(await screen.findByLabelText("Compare with run"), { target: { value: "run" } });
+  expect(screen.getByRole("table", { name: "Metrics under matching conditions" })).toBeVisible();
+  const [, other] = screen.getAllByLabelText("Evaluation report");
+  fireEvent.change(other!, { target: { value: "incompatible" } });
+  expect(screen.getByText("These evaluations use different conditions or lack comparable metrics.")).toBeVisible();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
 });

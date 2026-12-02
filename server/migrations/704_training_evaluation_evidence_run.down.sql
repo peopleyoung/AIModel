@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_training_evaluation_evidence_run;

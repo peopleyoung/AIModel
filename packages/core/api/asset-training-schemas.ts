@@ -4,7 +4,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const timestamp = z.string().datetime({ offset: true });
 const optionalID = z.string().uuid().nullable().optional().transform(v => v ?? null);
 const id = z.string().uuid();
-const ProcessContextSchema = z.object({
+export const ProcessContextSchema = z.object({
   process_id: id, plan_digest: digest, plan_review_id: id, g3_approver_id: id,
   input_approval_id: id, input_approver_id: id, input_scope_digest: digest,
   initiating_agent_id: id, initiating_task_id: id, initiating_operation_id: id,

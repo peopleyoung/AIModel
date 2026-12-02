@@ -1,3 +1,4 @@
+import { TrainingAcceptanceReviewSchema, TrainingEvaluationEvidenceSchema, TrainingRunAcceptanceSchema, type TrainingAcceptanceReview, type TrainingEvaluationEvidence, type TrainingRunAcceptance, type TrainingEvaluationInput } from "./training-acceptance-schemas";
 import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
 import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
 import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
@@ -3115,6 +3116,53 @@ export class ApiClient {
     );
     if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
     return { items: result.items, nextCursor: result.nextCursor };
+  }
+
+  private trainingAcceptancePath(wsId: string, processId: string, runId: string) {
+    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/runs/${encodeURIComponent(runId)}/acceptance`;
+  }
+
+  async trainingRunAcceptance(wsId: string, processId: string, runId: string) {
+    const raw = await this.fetch<unknown>(this.trainingAcceptancePath(wsId, processId, runId));
+    const result = parseWithFallback<TrainingRunAcceptance | null>(raw, TrainingRunAcceptanceSchema, null, { endpoint: "GET training acceptance" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.runId !== runId) throw new Error("Invalid training acceptance");
+    return result;
+  }
+
+  async recordTrainingEvaluation(wsId: string, processId: string, runId: string, input: TrainingEvaluationInput) {
+    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/evaluations`, {
+      method: "POST",
+      body: JSON.stringify({
+        client_token: input.clientToken, status: input.status, protocol: input.protocol, code_sha256: input.codeSHA256,
+        environment_sha256: input.environmentSHA256, device: input.device, metrics: input.metrics,
+        reference: input.reference, limitations: input.limitations, errors: input.errors,
+      }),
+    });
+    const result = parseWithFallback<TrainingEvaluationEvidence | null>(raw, TrainingEvaluationEvidenceSchema, null, { endpoint: "POST training evaluation" });
+    if (!result || result.runId !== runId || result.id !== input.clientToken || result.source !== "independent_verification") throw new Error("Invalid training evaluation");
+    return result;
+  }
+
+  async requestTrainingAcceptance(wsId: string, processId: string, runId: string, input: { evaluationId: string; evidenceDigest: string; clientToken: string }) {
+    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/reviews`, {
+      method: "POST", body: JSON.stringify({ evaluation_id: input.evaluationId, evidence_digest: input.evidenceDigest, client_token: input.clientToken }),
+    });
+    const result = parseWithFallback<TrainingAcceptanceReview | null>(raw, TrainingAcceptanceReviewSchema, null, { endpoint: "POST G4 review" });
+    if (!result || result.evidence.trainingRunId !== runId || result.evidence.run.processId !== processId ||
+        result.evidence.evaluation.id !== input.evaluationId || result.evidence.evaluation.digest !== input.evidenceDigest) throw new Error("Invalid G4 review");
+    return result;
+  }
+
+  async decideTrainingAcceptance(wsId: string, processId: string, runId: string, reviewId: string, input: StageReviewDecision) {
+    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/reviews/${encodeURIComponent(reviewId)}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent,
+        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
+    });
+    const result = parseWithFallback<TrainingAcceptanceReview | null>(raw, TrainingAcceptanceReviewSchema, null, { endpoint: "POST G4 decision" });
+    if (!result || result.id !== reviewId || result.contentDigest !== input.contentDigest ||
+        result.evidence.run.processId !== processId || result.evidence.trainingRunId !== runId) throw new Error("Invalid G4 decision");
+    return result;
   }
 
   async trainingPlan(wsId: string, processId: string, input?: TrainingPlanInput) {

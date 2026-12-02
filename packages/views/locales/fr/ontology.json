@@ -536,5 +536,64 @@
       "reject": "Refuser le plan",
       "revoke": "Révoquer l’approbation du plan"
     }
+  },
+  "acceptance": {
+    "title": "Acceptation du modèle G4",
+    "candidate": "Modèle candidat",
+    "missing": "Preuves d’évaluation manquantes",
+    "model_unavailable": "Modèle figé indisponible",
+    "test_unavailable": "La partition de test figée est indisponible.",
+    "inputs_changed": "L’autorisation des entrées ou le jeu de données approuvé a changé.",
+    "fixed_test": "Données de test figées",
+    "delivered_model": "Ouvrir la version acceptée du modèle",
+    "g5_required": "Le déploiement en production nécessite une approbation G5 distincte.",
+    "record": "Consigner une évaluation indépendante",
+    "record_form": "Consignez les conditions et la source de l’évaluation que vous avez réalisée indépendamment.",
+    "evidence": "Rapport d’évaluation",
+    "request": "Demander la revue G4",
+    "status_label": "État de l’évaluation",
+    "source_label": "Source",
+    "recorded_by": "Consigné par",
+    "device": "Conditions matérielles",
+    "reference": "Référence de la preuve",
+    "limitations": "Limites",
+    "limits_missing": "Aucune limite n’a été indiquée.",
+    "errors": "Analyse des erreurs",
+    "compare": "Exécution à comparer",
+    "compatible": "Métriques dans les mêmes conditions",
+    "incompatible": "Les conditions diffèrent ou les métriques ne sont pas comparables.",
+    "metric": "Métrique",
+    "selected": "Rapport sélectionné",
+    "comparison": "Rapport de comparaison",
+    "reviewer": "En attente d’une personne habilitée à effectuer la revue G4.",
+    "confirm": "J’ai examiné le modèle figé, les critères initiaux, la source et les limites de l’évaluation.",
+    "materials": "Fichiers livrés",
+    "trace": "Preuves du processus",
+    "metrics": "Métriques",
+    "metric_help": "Saisissez une valeur finie par ligne, par exemple recall=0.96.",
+    "example": "Exemple d’erreur",
+    "path": "Chemin dans la partition de test figée",
+    "analysis": "Analyse",
+    "add_example": "Ajouter un exemple d’erreur",
+    "remove_example": "Supprimer l’exemple d’erreur",
+    "save": "Enregistrer l’évaluation",
+    "error": "L’opération a échoué. Vérifiez les preuves sélectionnées et vos autorisations, puis réessayez.",
+    "approval_unavailable": "L’acceptation exige une évaluation terminée selon le protocole G1 initial.",
+    "source": {
+      "executor_reported": "Rapport de l’exécuteur",
+      "independent_verification": "Attestation d’évaluation indépendante",
+      "unknown": "Inconnu"
+    },
+    "status": {
+      "completed": "Terminée",
+      "failed": "Échec",
+      "unknown": "Inconnu"
+    },
+    "actions": {
+      "approve": "Accepter le modèle",
+      "return": "Renvoyer pour révision",
+      "reject": "Rejeter le modèle",
+      "revoke": "Révoquer l’acceptation"
+    }
   }
 }

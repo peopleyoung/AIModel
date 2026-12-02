@@ -58,7 +58,7 @@ func managedTrainingDataset(t *testing.T, s ontologyMaterialTestScope, m service
 	t.Helper()
 	return managedTrainingDatasetForTask(t, s, m, sameBytes, "detection")
 }
-func managedTrainingDatasetForTask(t *testing.T, s ontologyMaterialTestScope, m service.DatasetReviewManifest, sameBytes bool, taskType string) service.AssetRecord {
+func managedTrainingDatasetForTask(t *testing.T, s ontologyMaterialTestScope, m service.DatasetReviewManifest, sameBytes bool, taskType string, declaredPaths ...string) service.AssetRecord {
 	t.Helper()
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -68,9 +68,17 @@ func managedTrainingDatasetForTask(t *testing.T, s ontologyMaterialTestScope, m 
 	if sameBytes {
 		payloads["test.bin"] = payloads["train.bin"]
 	}
+	if len(declaredPaths) == 0 {
+		declaredPaths = []string{"train.bin", "test.bin"}
+	}
 	files := []service.AssetFileInput{}
-	for _, path := range []string{"train.bin", "test.bin", "review.json"} {
-		spec := assetTestSpec(payloads[path])
+	for _, path := range append(declaredPaths, "review.json") {
+		payload, ok := payloads[path]
+		if !ok {
+			payload = "synthetic image " + path
+			payloads[path] = payload
+		}
+		spec := assetTestSpec(payload)
 		role := "data"
 		if path == "review.json" {
 			role = "review_manifest"

@@ -16,18 +16,25 @@ import (
 )
 
 func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
-	for _, scenario := range []string{"recover", "revoked", "revoked_active", "bad_manifest", "cancel_race", "fenced"} {
+	for _, scenario := range []string{"recover", "executor_evaluation", "revoked", "revoked_active", "bad_manifest", "cancel_race", "fenced"} {
 		t.Run(scenario, func(t *testing.T) {
 			scope, process := trainingDatasetReadyProcess(t, ontologyexec.TrainingSubmission)
 			id := process["id"].(string)
 			params := []string{"processId", id}
 			record := managedTrainingDataset(t, scope, reviewedDatasetManifest(), false)
 			dataset := trainingDatasetInput(record)
+			if scenario == "executor_evaluation" {
+				heldOut := reviewedDatasetManifest()
+				heldOut.Samples = []service.DatasetSample{{Path: "evaluation.bin", Split: "test", State: "negative", Annotations: []service.DatasetAnnotation{}}}
+				evaluation := managedTrainingDatasetForTask(t, scope, heldOut, false, "detection", "evaluation.bin")
+				ref := trainingDatasetInput(evaluation).Dataset
+				dataset.Evaluation = &ref
+			}
 			assignPublicationReviewer(t, scope, "G2", 0, scope.owner)
 			frozen := testutil.Call(t, testHandler.SaveTrainingDataset, scope.request("POST", "/", scope.owner, dataset, params...)).Want(201).Map()
 			decideDataset(t, scope, process, requestDatasetReview(t, scope, process, frozen), scope.owner, "approve", 1, 200)
 
-			runner := &fakeTrainingExecutor{lostEnsure: scenario == "recover", complete: scenario == "recover"}
+			runner := &fakeTrainingExecutor{lostEnsure: scenario == "recover", complete: scenario == "recover" || scenario == "executor_evaluation", evaluation: scenario == "executor_evaluation"}
 			descriptor := runner.Descriptor()
 			svc := &service.AssetTrainingService{Queries: testHandler.Queries, TxStarter: testHandler.TxStarter,
 				Transfers: testHandler.AssetTransfers, Executors: map[string]trainingexec.Executor{descriptor.ID: runner},
@@ -36,7 +43,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 			old := testHandler.AssetTraining
 			testHandler.AssetTraining = svc
 			t.Cleanup(func() { testHandler.AssetTraining = old })
-			for _, table := range []string{"training_plan_revision", "ontology_behavior_operation", "asset_training_run", "asset_training_approval"} {
+			for _, table := range []string{"asset_evaluation", "training_evaluation_evidence", "training_plan_revision", "ontology_behavior_operation", "asset_training_run", "asset_training_approval"} {
 				dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE workspace_id=$1", scope.ws)
 			}
 			assignPublicationReviewer(t, scope, "G3", 0, scope.owner)
@@ -44,6 +51,12 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				Spec: service.TrainingSpec{RunnerID: descriptor.ID, Dataset: dataset.Dataset, CodeSHA256: descriptor.CodeSHA256,
 					EnvironmentSHA256: descriptor.EnvironmentSHA256, Config: []byte(`{"seed":7,"epochs":2}`), OutputName: "Defect detector", TimeoutSeconds: 600},
 				Resources: trainingexec.Resources{CPUs: 2, MemoryMiB: 2048}, StopConditions: "Stop after two epochs."}
+			if runner.evaluation {
+				plan.Spec.Evaluation = dataset.Evaluation
+				plan.Spec.EvaluationSplit = "test"
+				plan.Spec.EvaluationProtocol = process["objective"].(map[string]any)["evaluation_protocol"].(string)
+				plan.Spec.EvaluationCodeSHA256 = descriptor.CodeSHA256
+			}
 			var saved service.TrainingPlan
 			testutil.Call(t, testHandler.SaveTrainingPlan, scope.request("POST", "/", scope.owner, plan, params...)).Want(201).JSON(&saved)
 			digest := saved.Current.ContentDigest
@@ -191,6 +204,21 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				if observed.ExternalJobID != "test-job-"+run.ID.String() {
 					t.Fatalf("stale worker changed the observed job identity: %+v", observed)
 				}
+			case "executor_evaluation":
+				step("running")
+				step("collecting")
+				observed := step("succeeded")
+				acceptance := testutil.Call(t, testHandler.GetTrainingRunAcceptance,
+					scope.request("GET", "/", scope.owner, nil, "processId", id, "runId", run.ID.String())).Want(200).Map()
+				reports := acceptance["evaluations"].([]any)
+				if acceptance["state"] != "ready" || acceptance["accepted"] != nil || len(reports) != 1 {
+					t.Fatalf("executor report was not preserved separately from acceptance: %v", acceptance)
+				}
+				report := reports[0].(map[string]any)
+				if report["source"] != "executor_reported" || report["run_id"] != observed.ID.String() ||
+					report["model_version_id"] != observed.OutputVersionID.String() || report["reference"] != observed.ExternalJobID {
+					t.Fatalf("incorrect executor provenance: %v", report)
+				}
 			case "recover":
 				step("preparing") // ensure is accepted by the adapter, then the response is lost.
 				restarted := *svc
@@ -228,6 +256,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				if err != nil || v.PublicationStatus != "draft" || v.VerificationStatus != "verified" || v.ReviewStatus != "unknown" {
 					t.Fatalf("candidate was not registered as a verified draft awaiting review: %+v, %v", v, err)
 				}
+				testTrainingRunAcceptance(t, scope, other, id, observed)
 				testutil.Call(t, testHandler.GetOntologyBehaviorOperation, taskRequest(scope, "GET", nil, "operationId", operation.OperationID)).Want(200).JSON(&replay)
 				if replay.Training == nil || replay.Training.OutputVersionID != observed.OutputVersionID {
 					t.Fatal("operation lookup did not return the current candidate")

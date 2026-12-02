@@ -12,6 +12,7 @@ import { useLocale, useT } from "../i18n";
 import { TrainingRunCard } from "../assets/asset-training";
 
 import { useOperationToken } from "./use-operation-token";
+import { TrainingAcceptancePanel } from "./training-acceptance";
 import { TrainingAuthorizationPanel } from "./training-authorization";
 import { TrainingPlanPanel } from "./training-plan";
 import { TrainingDatasetPanel } from "./training-dataset";
@@ -130,6 +131,8 @@ function ProcessTrainingRuns({ wsId, processId, userId, admin }: { wsId: string;
     {runs.isError && <p role="alert">{t($ => $.error)} <Button type="button" size="sm" variant="outline" onClick={() => { void runs.refetch(); }}>{t($ => $.retry)}</Button></p>}
     {runs.isSuccess && runs.data.items.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.training.no_process_runs)}</p>}
     {runs.data?.items.map(run => <TrainingRunCard key={run.id} run={run} canCancel={!runs.isError && (admin || run.actorId === userId)} />)}
+    {runs.isSuccess && <TrainingAcceptancePanel wsId={wsId} processId={processId}
+      runs={runs.data.items.filter(run => run.state === "succeeded" && !!run.outputVersionId)} />}
     {(cursors.length > 1 || next) && <div className="flex gap-2">
       <Button type="button" size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{tOntology($ => $.previous_page)}</Button>
       <Button type="button" size="sm" variant="outline" disabled={!next} onClick={() => { if (next) setCursors(value => [...value, next]); }}>{tOntology($ => $.next_page)}</Button>

@@ -135,3 +135,11 @@ export function processTrainingRunsOptions(wsId: string, id: string, cursor = ""
     refetchInterval: 5000,
   });
 }
+
+export function trainingRunAcceptanceOptions(wsId: string, processId: string, runId: string) {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "acceptance", processId, runId],
+    queryFn: () => api.trainingRunAcceptance(wsId, processId, runId),
+    enabled: !!wsId && !!processId && !!runId,
+  });
+}

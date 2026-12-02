@@ -536,5 +536,64 @@
       "reject": "Reject plan",
       "revoke": "Revoke plan approval"
     }
+  },
+  "acceptance": {
+    "title": "G4 model acceptance",
+    "candidate": "Candidate model",
+    "missing": "Evaluation evidence missing",
+    "model_unavailable": "Fixed model unavailable",
+    "test_unavailable": "The fixed held-out split is unavailable.",
+    "inputs_changed": "The input authorization or the approved dataset changed.",
+    "fixed_test": "Fixed test data",
+    "delivered_model": "Open accepted model version",
+    "g5_required": "Production deployment requires a separate G5 approval.",
+    "record": "Record independent evaluation",
+    "record_form": "Record the conditions and source of an evaluation you performed independently.",
+    "evidence": "Evaluation report",
+    "request": "Request G4 review",
+    "status_label": "Evaluation status",
+    "source_label": "Source",
+    "recorded_by": "Recorded by",
+    "device": "Device conditions",
+    "reference": "Evidence reference",
+    "limitations": "Limitations",
+    "limits_missing": "No limitations were supplied.",
+    "errors": "Error analysis",
+    "compare": "Compare with run",
+    "compatible": "Metrics under matching conditions",
+    "incompatible": "These evaluations use different conditions or lack comparable metrics.",
+    "metric": "Metric",
+    "selected": "Selected report",
+    "comparison": "Comparison report",
+    "reviewer": "Awaiting an eligible G4 reviewer.",
+    "confirm": "I reviewed the fixed model, the original criteria, the evaluation source, and its limitations.",
+    "materials": "Delivery files",
+    "trace": "Process evidence",
+    "metrics": "Metrics",
+    "metric_help": "Enter one finite value per line, for example recall=0.96.",
+    "example": "Error example",
+    "path": "Path in the fixed test split",
+    "analysis": "Analysis",
+    "add_example": "Add error example",
+    "remove_example": "Remove error example",
+    "save": "Save evaluation",
+    "error": "Could not complete the operation. Verify the selected evidence and your permissions, then retry.",
+    "approval_unavailable": "Acceptance requires a completed evaluation using the original G1 protocol.",
+    "source": {
+      "executor_reported": "Executor report",
+      "independent_verification": "Independent evaluation attestation",
+      "unknown": "Unknown"
+    },
+    "status": {
+      "completed": "Completed",
+      "failed": "Failed",
+      "unknown": "Unknown"
+    },
+    "actions": {
+      "approve": "Accept model",
+      "return": "Return for revision",
+      "reject": "Reject model",
+      "revoke": "Revoke acceptance"
+    }
   }
 }

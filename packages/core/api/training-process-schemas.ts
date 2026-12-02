@@ -2,11 +2,11 @@ import { z } from "zod";
 const id = z.string().uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const state = z.enum(["pending", "approved", "returned", "rejected", "revoked", "expired", "invalidated", "unknown"]).catch("unknown");
-const objective = z.object({ goal: z.string(), scope: z.string(), success_criteria: z.string(), evaluation_protocol: z.string() }).transform(v => ({ goal: v.goal, scope: v.scope, successCriteria: v.success_criteria, evaluationProtocol: v.evaluation_protocol }));
+export const TrainingObjectiveSchema = z.object({ goal: z.string(), scope: z.string(), success_criteria: z.string(), evaluation_protocol: z.string() }).transform(v => ({ goal: v.goal, scope: v.scope, successCriteria: v.success_criteria, evaluationProtocol: v.evaluation_protocol }));
 const role = z.object({ binding_id: id, revision: z.number().int().positive(), agent_id: id, role: z.string(), consumer_digest: digest }).transform(v => ({ bindingId: v.binding_id, revision: v.revision, agentId: v.agent_id, role: v.role, consumerDigest: v.consumer_digest }));
 const revisionFields = {
  revision: z.number().int().positive(), name: z.string(), owner_id: id, squad_id: id, extraction_id: id, version: z.number().int().positive(), ontology_digest: digest,
- consumer_contract: z.string(), contract_digest: digest, roles: z.array(role).min(1), objective, content_digest: digest, reason: z.string(), changed_by: id, created_at: z.string().datetime({ offset: true }),
+ consumer_contract: z.string(), contract_digest: digest, roles: z.array(role).min(1), objective: TrainingObjectiveSchema, content_digest: digest, reason: z.string(), changed_by: id, created_at: z.string().datetime({ offset: true }),
 };
 const revisionWire = z.object(revisionFields);
 function revisionView(v: z.infer<typeof revisionWire>) {

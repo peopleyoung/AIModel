@@ -536,5 +536,64 @@
       "reject": "計画を却下",
       "revoke": "計画の承認を取り消す"
     }
+  },
+  "acceptance": {
+    "title": "G4 モデル受け入れ",
+    "candidate": "候補モデル",
+    "missing": "評価の証拠がありません",
+    "model_unavailable": "固定されたモデルを利用できません",
+    "test_unavailable": "固定されたホールドアウト分割を利用できません。",
+    "inputs_changed": "入力の承認または承認済みデータセットが変更されました。",
+    "fixed_test": "固定テストデータ",
+    "delivered_model": "受け入れ済みモデルのバージョンを開く",
+    "g5_required": "本番デプロイには別途 G5 の承認が必要です。",
+    "record": "独立評価を記録",
+    "record_form": "独立して実施した評価の条件と出典を記録します。",
+    "evidence": "評価レポート",
+    "request": "G4 レビューを依頼",
+    "status_label": "評価ステータス",
+    "source_label": "出典",
+    "recorded_by": "記録者",
+    "device": "デバイス条件",
+    "reference": "証拠参照",
+    "limitations": "制約",
+    "limits_missing": "制約の記載はありません。",
+    "errors": "エラー分析",
+    "compare": "比較する実行",
+    "compatible": "同じ条件での指標",
+    "incompatible": "評価条件が異なるか、比較可能な指標がありません。",
+    "metric": "指標",
+    "selected": "選択したレポート",
+    "comparison": "比較レポート",
+    "reviewer": "資格のある G4 レビュアーを待っています。",
+    "confirm": "固定モデル、当初の基準、評価の出典と制約を確認しました。",
+    "materials": "納品ファイル",
+    "trace": "プロセスの証拠",
+    "metrics": "指標",
+    "metric_help": "1 行につき 1 つの有限値を入力してください。例 recall=0.96。",
+    "example": "エラー例",
+    "path": "固定テスト分割内のパス",
+    "analysis": "分析",
+    "add_example": "エラー例を追加",
+    "remove_example": "エラー例を削除",
+    "save": "評価を保存",
+    "error": "操作を完了できませんでした。証拠と権限を確認して再試行してください。",
+    "approval_unavailable": "モデルを受け入れるには、当初の G1 プロトコルに従った評価を完了してください。",
+    "source": {
+      "executor_reported": "実行環境からの報告",
+      "independent_verification": "独立評価の申告",
+      "unknown": "不明"
+    },
+    "status": {
+      "completed": "完了",
+      "failed": "失敗",
+      "unknown": "不明"
+    },
+    "actions": {
+      "approve": "モデルを受け入れる",
+      "return": "修正のため差し戻す",
+      "reject": "モデルを却下",
+      "revoke": "受け入れを取り消す"
+    }
   }
 }

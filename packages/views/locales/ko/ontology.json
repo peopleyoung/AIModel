@@ -536,5 +536,64 @@
       "reject": "계획 거부",
       "revoke": "계획 승인 철회"
     }
+  },
+  "acceptance": {
+    "title": "G4 모델 인수",
+    "candidate": "후보 모델",
+    "missing": "평가 증거 없음",
+    "model_unavailable": "고정 모델을 사용할 수 없음",
+    "test_unavailable": "고정된 홀드아웃 분할을 사용할 수 없습니다.",
+    "inputs_changed": "입력 권한 또는 승인된 데이터 세트가 변경되었습니다.",
+    "fixed_test": "고정 테스트 데이터",
+    "delivered_model": "인수된 모델 버전 열기",
+    "g5_required": "프로덕션 배포에는 별도의 G5 승인이 필요합니다.",
+    "record": "독립 평가 기록",
+    "record_form": "독립적으로 수행한 평가의 조건과 출처를 기록합니다.",
+    "evidence": "평가 보고서",
+    "request": "G4 검토 요청",
+    "status_label": "평가 상태",
+    "source_label": "출처",
+    "recorded_by": "기록자",
+    "device": "장치 조건",
+    "reference": "증거 참조",
+    "limitations": "제한 사항",
+    "limits_missing": "제한 사항이 제공되지 않았습니다.",
+    "errors": "오류 분석",
+    "compare": "비교할 실행",
+    "compatible": "조건이 일치하는 지표",
+    "incompatible": "평가 조건이 서로 다르거나 비교 가능한 지표가 없습니다.",
+    "metric": "지표",
+    "selected": "선택한 보고서",
+    "comparison": "비교 보고서",
+    "reviewer": "자격을 갖춘 G4 검토자를 기다리는 중입니다.",
+    "confirm": "고정 모델, 원래 기준, 평가 출처 및 제한 사항을 검토했습니다.",
+    "materials": "인도 파일",
+    "trace": "프로세스 증거",
+    "metrics": "지표",
+    "metric_help": "한 줄에 하나의 유한한 값을 입력하세요. 예시는 recall=0.96입니다.",
+    "example": "오류 예시",
+    "path": "고정 테스트 분할의 경로",
+    "analysis": "분석",
+    "add_example": "오류 예시 추가",
+    "remove_example": "오류 예시 삭제",
+    "save": "평가 저장",
+    "error": "작업을 완료할 수 없습니다. 선택한 증거와 권한을 확인한 후 다시 시도하세요.",
+    "approval_unavailable": "모델을 인수하려면 원래 G1 프로토콜에 따른 평가가 완료되어야 합니다.",
+    "source": {
+      "executor_reported": "실행기 보고서",
+      "independent_verification": "독립 평가 확인서",
+      "unknown": "알 수 없음"
+    },
+    "status": {
+      "completed": "완료",
+      "failed": "실패",
+      "unknown": "알 수 없음"
+    },
+    "actions": {
+      "approve": "모델 인수",
+      "return": "수정을 위해 반려",
+      "reject": "모델 거부",
+      "revoke": "인수 취소"
+    }
   }
 }
