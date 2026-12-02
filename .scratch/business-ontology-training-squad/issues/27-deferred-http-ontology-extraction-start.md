@@ -2,11 +2,11 @@
 
 **What to build:** 修复本体抽取在非安全 HTTP 入口下生成提交标识失败的问题，并让错误提示能够反映实际失败阶段。
 
-**Blocked by:** 等本轮已排期功能开发完成后，进入集中缺陷修复阶段。此问题不作为剩余功能任务的前置条件，也不依赖任务 26 的 PDF/OCR 是否恢复。
+**Blocked by:** 更新 `23000` 实例的授权，以及用于上线后验收的专用账号和材料。
 
 **Status:** needs-info
 
-**Scheduling:** 用户于 2026-12-02 明确要求先记录，后续开发完成后集中修复；当前不启动实现、不修改业务代码或部署配置。
+**Scheduling:** 用户于 2026-12-02 明确要求先记录，后续开发完成后集中修复。修复提交 `a51870c94` 已进入分支，待部署验收。
 
 **Related work:** [任务 03：持久抽取](03-durable-ontology-extraction.md)、[任务 05：G0 发布](05-g0-immutable-ontology-publication.md)。这是已有交付路径的部署后缺陷，不新增业务范围。
 
@@ -59,3 +59,9 @@ TypeError: crypto.randomUUID is not a function
 `e2e/ontology-extraction.spec.ts` 的两个 Chromium 场景通过。测试使用专用身份、PostgreSQL 和本地 Nuwa 替身，在 `http://172.26.0.1:13800` 确认 `isSecureContext=false`，在 `http://127.0.0.1:13800` 确认 `isSecureContext=true`。首次真实 POST 落库后丢弃浏览器响应，再次点击重用相同 UUID；两次返回相同会话 ID 和输入摘要，刷新后列表仅有一条记录。安全上下文用模拟 HTTP 403 验证权限提示。
 
 `23000` 的就绪检查通过。前后端仍运行镜像 `harness-ontology-20261202-99f1e5ecc`，修复提交 `a51870c94` 等待部署。部署后需在该入口用专用测试身份和材料点击“开始抽取”，核对实际 POST、返回的会话身份和刷新后的记录。
+
+### 2026-12-03 候选构建回归
+
+基于 `f2b572b4c` 构建了使用 `harness_23000` Cookie 命名空间的生产模式前端镜像和后端二进制。两者接到隔离 PostgreSQL，使用本地 Nuwa 替身，在 `127.0.0.1:13142` 和 `172.26.0.1:13142` 再次通过安全和非安全两项抽取回归。浏览器丢弃首次 POST 响应后，重试收到原会话，刷新后仅显示一条记录。本体材料、G1、G2 和 G4 至待 G5 状态的相关场景也通过。`23000` 的运行版本仍待更新。
+
+本机候选镜像为 `multica-harness-web:harness-ontology-f2b572b4c-candidate` 和 `multica-harness-backend:harness-ontology-f2b572b4c-nuwa-candidate`。后端镜像使用已核对源码锁定和文件摘要的 Nuwa 发行包，容器内 Python 版本与清单一致。`23000` 的 Embedding 网关配置仍不完整，生成候选需要先完成网关配置。
