@@ -12,7 +12,7 @@ const revisionFields = {
 };
 const revisionWire = z.object(revisionFields);
 function revisionView(v: z.infer<typeof revisionWire>) {
- return { migration: v.migration, revision: v.revision, name: v.name, ownerId: v.owner_id, squadId: v.squad_id, extractionId: v.extraction_id, version: v.version, ontologyDigest: v.ontology_digest, consumerContract: v.consumer_contract, contractDigest: v.contract_digest, roles: v.roles, objective: v.objective, contentDigest: v.content_digest, reason: v.reason, changedBy: v.changed_by, createdAt: v.created_at, compatible: v.consumer_contract === "multica-ontology-role/v1" };
+ return { ...(v.migration ? { migration: v.migration } : {}), revision: v.revision, name: v.name, ownerId: v.owner_id, squadId: v.squad_id, extractionId: v.extraction_id, version: v.version, ontologyDigest: v.ontology_digest, consumerContract: v.consumer_contract, contractDigest: v.contract_digest, roles: v.roles, objective: v.objective, contentDigest: v.content_digest, reason: v.reason, changedBy: v.changed_by, createdAt: v.created_at, compatible: v.consumer_contract === "multica-ontology-role/v1" };
 }
 export const TrainingProcessRevisionSchema = revisionWire.transform(revisionView);
 const event = z.object({ sequence: z.number().int().positive(), operation_id: id, actor_id: id, origin: z.enum(["human", "system", "unknown"]).catch("unknown"), state, reason: z.string(), created_at: z.string().datetime({ offset: true }) }).transform(v => ({ sequence: v.sequence, operationId: v.operation_id, actorId: v.actor_id, origin: v.origin, state: v.state, reason: v.reason, createdAt: v.created_at }));
