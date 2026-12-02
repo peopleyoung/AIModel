@@ -58,4 +58,4 @@ TypeError: crypto.randomUUID is not a function
 
 `e2e/ontology-extraction.spec.ts` 的两个 Chromium 场景通过。测试使用专用身份、PostgreSQL 和本地 Nuwa 替身，在 `http://172.26.0.1:13800` 确认 `isSecureContext=false`，在 `http://127.0.0.1:13800` 确认 `isSecureContext=true`。首次真实 POST 落库后丢弃浏览器响应，再次点击重用相同 UUID；两次返回相同会话 ID 和输入摘要，刷新后列表仅有一条记录。安全上下文用模拟 HTTP 403 验证权限提示。
 
-`23000` 入口等待部署此修复并单独验收。
+`23000` 的就绪检查通过。前后端仍运行镜像 `harness-ontology-20261202-99f1e5ecc`，修复提交 `a51870c94` 等待部署。部署后需在该入口用专用测试身份和材料点击“开始抽取”，核对实际 POST、返回的会话身份和刷新后的记录。
