@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import { ontologyRoleBindingsOptions, trainingProcessKeys, trainingProcessesOptions, trainingProcessOptions, trainingProcessHistoryOptions, trainingProcessReviewsOptions, type TrainingProcess, type TrainingProcessInput, type TrainingProcessReview, type TrainingProcessRevision, type StageReviewDecision } from "@multica/core/ontology";
+import { ontologyRoleBindingsOptions, processTrainingRunsOptions, trainingProcessKeys, trainingProcessesOptions, trainingProcessOptions, trainingProcessHistoryOptions, trainingProcessReviewsOptions, type TrainingProcess, type TrainingProcessInput, type TrainingProcessReview, type TrainingProcessRevision, type StageReviewDecision } from "@multica/core/ontology";
 import { memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useLocale, useT } from "../i18n";
+import { TrainingRunCard } from "../assets/asset-training";
 
 import { useOperationToken } from "./use-operation-token";
 import { TrainingAuthorizationPanel } from "./training-authorization";
@@ -109,8 +110,28 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} process={item} />}
     {item.compatible && item.stage !== "unknown" && <TrainingAuthorizationPanel wsId={wsId} processId={id} />}
     {item.compatible && item.stage === "data_preparation" && <TrainingPlanPanel wsId={wsId} processId={id} />}
+    {item.compatible && item.stage !== "unknown" && <ProcessTrainingRuns wsId={wsId} processId={id} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
+}
+
+function ProcessTrainingRuns({ wsId, processId }: { wsId: string; processId: string }) {
+  const { t } = useT("assets");
+  const { t: tOntology } = useT("ontology");
+  const [cursors, setCursors] = useState([""]);
+  const runs = useQuery(processTrainingRunsOptions(wsId, processId, cursors.at(-1)));
+  const next = runs.data?.nextCursor;
+  return <section className="grid min-w-0 gap-2">
+    <h4 className="font-medium">{t($ => $.training.process_runs)}</h4>
+    {runs.isPending && <p role="status">{t($ => $.loading)}</p>}
+    {runs.isError && <p role="alert">{t($ => $.error)} <Button type="button" size="sm" variant="outline" onClick={() => { void runs.refetch(); }}>{t($ => $.retry)}</Button></p>}
+    {runs.isSuccess && runs.data.items.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.training.no_process_runs)}</p>}
+    {runs.data?.items.map(run => <TrainingRunCard key={run.id} run={run} />)}
+    {(cursors.length > 1 || next) && <div className="flex gap-2">
+      <Button type="button" size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{tOntology($ => $.previous_page)}</Button>
+      <Button type="button" size="sm" variant="outline" disabled={!next} onClick={() => { if (next) setCursors(value => [...value, next]); }}>{tOntology($ => $.next_page)}</Button>
+    </div>}
+  </section>;
 }
 
 function trainingBlockedLabel(reason: string, t: ReturnType<typeof useT<"ontology">>["t"]) {

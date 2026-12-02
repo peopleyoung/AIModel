@@ -15,11 +15,15 @@ func ontologyBehaviorError(w http.ResponseWriter, err error) {
 		writeError(w, 403, "current task claim required")
 		return
 	}
+	if errors.Is(err, service.ErrAssetConflict) || errors.Is(err, service.ErrAssetInvalid) || errors.Is(err, service.ErrAssetQuota) || errors.Is(err, service.ErrAssetStorageDisabled) {
+		assetTransferError(w, err)
+		return
+	}
 	publicationError(w, err)
 }
 
 func (h *Handler) ontologyBehaviors() *service.OntologyBehaviorService {
-	return &service.OntologyBehaviorService{Queries: h.Queries, TxStarter: h.TxStarter, Preannotation: h.Preannotation}
+	return &service.OntologyBehaviorService{Queries: h.Queries, TxStarter: h.TxStarter, Preannotation: h.Preannotation, Training: h.assetTraining()}
 }
 func (h *Handler) ExecuteOntologyBehavior(w http.ResponseWriter, r *http.Request) {
 	ws, _, _, ok := h.ontologySourceMaterialAccess(w, r, false)

@@ -3,11 +3,13 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/ontologyexec"
 )
 
 func (h *Handler) ontologyBindings() *service.OntologyBindingService {
@@ -110,7 +112,20 @@ func (h *Handler) GetTaskOntologyRoleConsumer(w http.ResponseWriter, r *http.Req
 		writeError(w, 409, "role binding or published version unavailable")
 		return
 	}
-	writeJSON(w, 200, run)
+	var submission *service.TrainingSubmissionBasis
+	if run.TrainingProcess != nil && run.Execution != nil && slices.ContainsFunc(run.Execution.Behaviors, func(behavior ontologyexec.Behavior) bool {
+		return behavior.Executable && behavior.ConnectorVersion == ontologyexec.TrainingSubmission
+	}) {
+		submission, err = h.ontologyBehaviors().TrainingSubmissionBasis(r.Context(), ws, auth.HashToken(token))
+		if err != nil {
+			ontologyBehaviorError(w, err)
+			return
+		}
+	}
+	writeJSON(w, 200, struct {
+		*service.OntologyRunBinding
+		Submission *service.TrainingSubmissionBasis `json:"training_submission,omitempty"`
+	}{run, submission})
 }
 
 func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, runtime db.AgentRuntime, resp *AgentTaskResponse, useRefs bool) error {

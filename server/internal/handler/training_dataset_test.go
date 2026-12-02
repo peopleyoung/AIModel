@@ -29,9 +29,9 @@ func TestTrainingDatasetRequiresCurrentG1AndHumanAccess(t *testing.T) {
 	testutil.Call(t, testHandler.GetTrainingDataset, other.request("GET", "/", other.owner, nil, "processId", id)).Want(404)
 }
 
-func trainingDatasetReadyProcess(t *testing.T) (ontologyMaterialTestScope, map[string]any) {
+func trainingDatasetReadyProcess(t *testing.T, connectors ...string) (ontologyMaterialTestScope, map[string]any) {
 	t.Helper()
-	s, in := trainingProcessScope(t)
+	s, in := trainingProcessScope(t, connectors...)
 	assignPublicationReviewer(t, s, "G1", 0, s.owner)
 	p := testutil.Call(t, testHandler.CreateTrainingProcess, s.request("POST", "/", s.owner, in)).Want(201).Map()
 	approveTrainingProcess(t, s, p)

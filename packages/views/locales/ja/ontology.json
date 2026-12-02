@@ -497,6 +497,7 @@
     }
   },
   "plan": {
+    "submit_connector": "承認済みの学習を送信",
     "title": "G3 学習計画",
     "ready": "レビュー可能",
     "waiting": "待機中",

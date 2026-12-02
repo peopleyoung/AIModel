@@ -9,7 +9,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-func trainingProcessScope(t *testing.T) (ontologyMaterialTestScope, map[string]any) {
+func trainingProcessScope(t *testing.T, connectors ...string) (ontologyMaterialTestScope, map[string]any) {
 	t.Helper()
 	s, c := publicationScope(t)
 	assignPublicationReviewer(t, s, "G0", 0, s.owner)
@@ -23,6 +23,18 @@ func trainingProcessScope(t *testing.T) (ontologyMaterialTestScope, map[string]a
 	var pub service.OntologyPublication
 	testutil.Call(t, testHandler.GetOntologyPublication, s.request("GET", "/", s.owner, nil, "extractionId", c.ExtractionID, "version", "1")).Want(200).JSON(&pub)
 	role := map[string]any{"squad_id": squad, "agent_id": agent, "extraction_id": c.ExtractionID, "version": 1, "content_digest": pub.ContentDigest, "role": "Training", "element_ids": []string{c.Elements[0].ID}, "modules": []any{}, "expected_revision": 0, "client_token": uuid.NewString(), "state": "active"}
+	if len(connectors) != 0 {
+		for _, element := range c.Elements {
+			if element.Name == "assign_owner" && element.Section == "behaviors" {
+				role["element_ids"] = []string{element.ID}
+				role["behavior_mappings"] = []service.OntologyBehaviorMapping{{BehaviorID: element.ID, ConnectorVersion: connectors[0]}}
+				break
+			}
+		}
+		if role["behavior_mappings"] == nil {
+			t.Fatal("missing command behavior in test publication")
+		}
+	}
 	binding := testutil.Call(t, testHandler.SaveOntologyRoleBinding, s.request("PUT", "/", s.owner, role)).Want(201).Map()
 	return s, map[string]any{"name": "Inspect repair models", "squad_id": squad, "owner_id": s.owner, "binding_ids": []string{binding["id"].(string)}, "objective": map[string]any{"goal": "Detect damaged parts", "scope": "Repair images", "success_criteria": "Recall >= 95%", "evaluation_protocol": "Fixed held-out split; evaluator v1; CPU"}, "expected_revision": 0, "client_token": uuid.NewString(), "reason": "Initial business objective"}
 }

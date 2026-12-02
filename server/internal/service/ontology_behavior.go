@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,7 +50,7 @@ func validateOntologyMappings(mappings []OntologyBehaviorMapping, c OntologyRole
 		}
 		found := false
 		for _, e := range c.Elements {
-			if e.ID == m.BehaviorID && e.Section == "behaviors" && (m.ConnectorVersion == ontologyexec.AssetSearch && readonlyOntologyBehavior(e) || m.ConnectorVersion == ontologyexec.PreannotationDelivery && !readonlyOntologyBehavior(e)) {
+			if e.ID == m.BehaviorID && e.Section == "behaviors" && (m.ConnectorVersion == ontologyexec.AssetSearch && readonlyOntologyBehavior(e) || (m.ConnectorVersion == ontologyexec.PreannotationDelivery || m.ConnectorVersion == ontologyexec.TrainingSubmission) && !readonlyOntologyBehavior(e)) {
 				found = true
 			}
 		}
@@ -76,6 +77,14 @@ func ontologyExecutionPolicy(b OntologyRoleBinding) *OntologyExecutionPolicy {
 		}
 		for _, m := range p.Mappings {
 			if m.BehaviorID == e.ID {
+				if !slices.ContainsFunc(p.Connectors, func(connector ontologyexec.Connector) bool { return connector.Version == m.ConnectorVersion }) {
+					switch m.ConnectorVersion {
+					case ontologyexec.PreannotationDelivery:
+						p.Connectors = append(p.Connectors, ontologyexec.PreannotationDeliveryContract())
+					case ontologyexec.TrainingSubmission:
+						p.Connectors = append(p.Connectors, ontologyexec.TrainingSubmissionContract())
+					}
+				}
 				item.ConnectorVersion = m.ConnectorVersion
 				item.Executable = true
 				item.BlockedReason = ""
@@ -125,6 +134,7 @@ type OntologyBehaviorOperation struct {
 	Status            string               `json:"status"`
 	BlockedReason     string               `json:"blocked_reason"`
 	Result            *AssetListResponse   `json:"result,omitempty"`
+	Training          *TrainingRun         `json:"training,omitempty"`
 	Preannotation     *PreannotationIntent `json:"preannotation,omitempty"`
 	CompletedAt       string               `json:"completed_at"`
 }
@@ -132,6 +142,7 @@ type OntologyBehaviorService struct {
 	Queries       *db.Queries
 	TxStarter     TxStarter
 	Preannotation *PreannotationService
+	Training      *AssetTrainingService
 }
 
 // Restricted includes historical pins so removing a squad/binding cannot turn
@@ -222,6 +233,17 @@ func (s *OntologyBehaviorService) Get(ctx context.Context, ws pgtype.UUID, hash,
 	if json.Unmarshal(row.Document, &out) != nil {
 		return out, ErrOntologyExtractionConflict
 	}
+	if out.Training != nil {
+		run, err := q.GetAssetTrainingRun(ctx, db.GetAssetTrainingRunParams{WorkspaceID: ws, ID: out.Training.ID})
+		if err != nil {
+			return out, err
+		}
+		if !run.ProcessID.Valid {
+			return out, ErrAssetConflict
+		}
+		current := TrainingRunDTO(run)
+		out.Training = &current
+	}
 	return out, tx.Commit(ctx)
 }
 
@@ -308,6 +330,18 @@ func (s *OntologyBehaviorService) Execute(ctx context.Context, ws pgtype.UUID, h
 			continue
 		}
 		out.BlockedReason = b.BlockedReason
+		if b.Executable && b.ConnectorVersion == ontologyexec.TrainingSubmission && input.ConnectorVersion == b.ConnectorVersion {
+			training, err := s.submitProcessTraining(ctx, q, ws, task, run, id, input)
+			if err != nil {
+				return out, err
+			}
+			out.Status, out.BlockedReason = "succeeded", ""
+			out.Training = &training
+			if training.ProcessContext != nil {
+				out.ApprovingHumanID = training.ProcessContext.G3ApproverID
+			}
+			break
+		}
 		if b.Executable && b.ConnectorVersion == ontologyexec.PreannotationDelivery && input.ConnectorVersion == b.ConnectorVersion {
 			proposal, e := s.proposePreannotationDelivery(ctx, q, ws, task, run, input)
 			if e != nil {

@@ -77,6 +77,9 @@ func (h *Handler) ConfigurePreannotation(raw string) error {
 	}, ValidateSource: h.validatePreannotationSource, TrainingTargetAllowed: func(workspace, connection, task string) bool {
 		return slices.Contains(targets[workspace+":"+connection], task)
 	}}
+	if h.AssetTraining != nil {
+		h.AssetTraining.ProcessPreannotation = h.Preannotation
+	}
 	return nil
 }
 

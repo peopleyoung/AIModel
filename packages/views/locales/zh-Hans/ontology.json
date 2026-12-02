@@ -497,6 +497,7 @@
     }
   },
   "plan": {
+    "submit_connector": "提交获批训练",
     "title": "G3 训练方案",
     "ready": "可提交审核",
     "waiting": "等待中",

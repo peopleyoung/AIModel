@@ -126,3 +126,12 @@ export function trainingAuthorizationOptions(wsId: string, id: string) {
 export function trainingPlanOptions(wsId: string, id: string) {
   return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "plan", id], queryFn: () => api.trainingPlan(wsId, id), enabled: !!wsId && !!id });
 }
+
+export function processTrainingRunsOptions(wsId: string, id: string, cursor = "") {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "runs", id, cursor],
+    queryFn: () => api.listProcessTrainingRuns(wsId, id, cursor),
+    enabled: !!wsId && !!id,
+    refetchInterval: 5000,
+  });
+}

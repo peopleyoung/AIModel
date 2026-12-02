@@ -165,20 +165,35 @@ function VersionPicker({ kind, title, value, onChange }: { kind: "dataset" | "mo
     {choices.hasNextPage && <Button type="button" variant="outline" disabled={choices.isFetchingNextPage} onClick={() => choices.fetchNextPage()}>{t($ => $.more)}</Button>}
   </div>;
 }
-function TrainingRunCard({ run, canCancel }: { run: AssetTrainingRun; canCancel: boolean }) {
+export function TrainingRunCard({ run, canCancel = false }: { run: AssetTrainingRun; canCancel?: boolean }) {
   const { t } = useT("assets");
+  const { t: tOntology } = useT("ontology");
   const paths = useWorkspacePaths();
+  const context = run.processContext;
   const labels: Record<string, string> = { queued: t($ => $.training.queued), preparing: t($ => $.training.preparing), running: t($ => $.training.running), collecting: t($ => $.training.collecting), cancelling: t($ => $.training.cancelling), succeeded: t($ => $.training.succeeded), failed: t($ => $.training.failed), cancelled: t($ => $.training.cancelled), unknown: t($ => $.unknown) };
   const roles: Record<string, string> = { dataset: t($ => $.dataset), base_model: t($ => $.base_model), evaluation: t($ => $.training.evaluation) };
   return <article className="space-y-3 rounded-lg border p-3 text-body">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{run.runnerId} · {labels[run.state]}</h3><time className="text-caption text-muted-foreground" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time></div>
     <ul className="space-y-1">{run.inputs.map(input => <li key={input.role}><AppLink className="break-all underline" href={paths.assetDetail(input.assetId, input.versionId)}>{roles[input.role] ?? t($ => $.unknown)} · {input.versionId}</AppLink></li>)}</ul>
-    {run.outputAssetId && run.outputVersionId && <AppLink className="inline-block underline" href={paths.assetDetail(run.outputAssetId, run.outputVersionId)}>{t($ => $.training.candidate)}</AppLink>}
+    {run.outputAssetId && run.outputVersionId && (!context || run.state === "succeeded") && <AppLink className="inline-block underline" href={paths.assetDetail(run.outputAssetId, run.outputVersionId)}>{t($ => $.training.candidate)}</AppLink>}
     <details><summary className="cursor-pointer text-caption">{t($ => $.training.provenance)}</summary><dl className="mt-2 space-y-2 break-all font-mono text-caption">{[
       [t($ => $.training.run_id), run.id], [t($ => $.training.spec_digest), run.specDigest], [t($ => $.training.config_digest), run.configSHA256],
       [t($ => $.training.code), run.codeSHA256], [t($ => $.training.environment), run.environmentSHA256],
       ...run.inputs.map(input => [roles[input.role] ?? t($ => $.unknown), input.manifestDigest]),
-    ].map(([title, value]) => <div key={title}><dt>{title}</dt><dd>{value}</dd></div>)}</dl></details>
+      ...(context ? [
+        [t($ => $.training.submission_intent), context.initiatingOperationId],
+        [t($ => $.training.external_job), run.externalJobId],
+        [t($ => $.training.initiating_agent), context.initiatingAgentId],
+        [t($ => $.training.initiating_task), context.initiatingTaskId],
+        [t($ => $.training.plan_approval), `${context.g3ApproverId} · ${context.planReviewId}`],
+        [t($ => $.training.input_approval), `${context.inputApproverId} · ${context.inputApprovalId}`],
+        [t($ => $.training.plan_digest), context.planDigest],
+        [t($ => $.training.scope_digest), context.inputScopeDigest],
+        [t($ => $.training.execution_binding), `${context.bindingId} · ${context.bindingRevision} · ${context.ontologyDigest} · ${context.behaviorId} · ${context.connectorVersion}`],
+        [tOntology($ => $.plan.budget), `${tOntology($ => $.plan.cpus)} ${context.resources.cpus} · ${tOntology($ => $.plan.memory)} ${context.resources.memoryMiB} · ${tOntology($ => $.plan.gpus)} ${context.resources.gpus}`],
+        [tOntology($ => $.plan.stop), context.stopConditions],
+      ] : []),
+    ].map(([title, value], index) => value && <div key={`${title}-${index}`}><dt>{title}</dt><dd>{value}</dd></div>)}</dl></details>
     {run.errorCode && <p className="text-caption text-muted-foreground">{t($ => $.training.run_error)}</p>}
     {canCancel && activeStates.has(run.state) && run.state !== "cancelling" && <TrainingCancelDialog runId={run.id} />}
   </article>;

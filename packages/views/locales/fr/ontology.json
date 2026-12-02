@@ -497,6 +497,7 @@
     }
   },
   "plan": {
+    "submit_connector": "Soumettre l’entraînement approuvé",
     "title": "Plan d’entraînement G3",
     "ready": "Prêt pour la revue",
     "waiting": "En attente",

@@ -13,7 +13,7 @@ export type { StageReviewPolicy, StageReviewDecision, OntologyPublicationReview,
 
 export type { OntologyRoleBinding, OntologyRoleBindingInput, OntologyRoleBindings, OntologyRoleConsumer, OntologyRolePreview } from "../api/ontology-binding-schemas";
 
-export { ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector } from "../api/ontology-execution-schemas";
+export { ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyTrainingSubmissionConnector } from "../api/ontology-execution-schemas";
 export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/ontology-execution-schemas";
 
 export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";

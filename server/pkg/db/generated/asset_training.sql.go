@@ -13,7 +13,7 @@ import (
 
 const cancelAssetTrainingRun = `-- name: CancelAssetTrainingRun :one
 UPDATE asset_training_run SET state='cancelling',cancel_reason=$3,poll_at=now(),updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting','cancelling') RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at
+WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting','cancelling') RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
 `
 
 type CancelAssetTrainingRunParams struct {
@@ -48,6 +48,10 @@ func (q *Queries) CancelAssetTrainingRun(ctx context.Context, arg CancelAssetTra
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
@@ -57,7 +61,7 @@ UPDATE asset_training_run SET lease_token=$1,lease_until=now()+interval '2 minut
 WHERE asset_training_run.id=(SELECT c.id FROM asset_training_run c
 WHERE c.runner_id=$2 AND c.state IN ('queued','preparing','running','collecting','cancelling')
 AND c.poll_at<=now() AND (c.lease_until IS NULL OR c.lease_until<now())
-ORDER BY c.poll_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at
+ORDER BY c.poll_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
 `
 
 type ClaimAssetTrainingRunParams struct {
@@ -91,6 +95,10 @@ func (q *Queries) ClaimAssetTrainingRun(ctx context.Context, arg ClaimAssetTrain
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
@@ -183,7 +191,7 @@ func (q *Queries) CreateAssetTrainingApproval(ctx context.Context, arg CreateAss
 
 const createAssetTrainingRun = `-- name: CreateAssetTrainingRun :one
 INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,output_asset_id,output_version_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
 `
 
 type CreateAssetTrainingRunParams struct {
@@ -236,6 +244,80 @@ func (q *Queries) CreateAssetTrainingRun(ctx context.Context, arg CreateAssetTra
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
+	)
+	return i, err
+}
+
+const createProcessTrainingRun = `-- name: CreateProcessTrainingRun :one
+INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,
+ output_asset_id,output_version_id,process_id,plan_digest,process_context)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
+`
+
+type CreateProcessTrainingRunParams struct {
+	ID              pgtype.UUID `json:"id"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	ActorID         pgtype.UUID `json:"actor_id"`
+	ClientToken     pgtype.UUID `json:"client_token"`
+	RunnerID        string      `json:"runner_id"`
+	Spec            []byte      `json:"spec"`
+	SpecDigest      string      `json:"spec_digest"`
+	Inputs          []byte      `json:"inputs"`
+	OutputAssetID   pgtype.UUID `json:"output_asset_id"`
+	OutputVersionID pgtype.UUID `json:"output_version_id"`
+	ProcessID       pgtype.UUID `json:"process_id"`
+	PlanDigest      pgtype.Text `json:"plan_digest"`
+	ProcessContext  []byte      `json:"process_context"`
+}
+
+func (q *Queries) CreateProcessTrainingRun(ctx context.Context, arg CreateProcessTrainingRunParams) (AssetTrainingRun, error) {
+	row := q.db.QueryRow(ctx, createProcessTrainingRun,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ActorID,
+		arg.ClientToken,
+		arg.RunnerID,
+		arg.Spec,
+		arg.SpecDigest,
+		arg.Inputs,
+		arg.OutputAssetID,
+		arg.OutputVersionID,
+		arg.ProcessID,
+		arg.PlanDigest,
+		arg.ProcessContext,
+	)
+	var i AssetTrainingRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ActorID,
+		&i.ClientToken,
+		&i.RunnerID,
+		&i.Spec,
+		&i.SpecDigest,
+		&i.Inputs,
+		&i.State,
+		&i.JobID,
+		&i.OutputAssetID,
+		&i.OutputVersionID,
+		&i.OutputDeclaration,
+		&i.Result,
+		&i.CancelReason,
+		&i.ErrorCode,
+		&i.LeaseToken,
+		&i.LeaseUntil,
+		&i.PollAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
@@ -326,7 +408,7 @@ func (q *Queries) GetAssetTrainingApproval(ctx context.Context, arg GetAssetTrai
 }
 
 const getAssetTrainingRun = `-- name: GetAssetTrainingRun :one
-SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at FROM asset_training_run WHERE workspace_id=$1 AND id=$2
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run WHERE workspace_id=$1 AND id=$2
 `
 
 type GetAssetTrainingRunParams struct {
@@ -360,12 +442,16 @@ func (q *Queries) GetAssetTrainingRun(ctx context.Context, arg GetAssetTrainingR
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
 
 const getAssetTrainingRunByToken = `-- name: GetAssetTrainingRunByToken :one
-SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at FROM asset_training_run WHERE workspace_id=$1 AND actor_id=$2 AND client_token=$3
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run WHERE workspace_id=$1 AND actor_id=$2 AND client_token=$3
 `
 
 type GetAssetTrainingRunByTokenParams struct {
@@ -400,6 +486,54 @@ func (q *Queries) GetAssetTrainingRunByToken(ctx context.Context, arg GetAssetTr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
+	)
+	return i, err
+}
+
+const getProcessTrainingRunByPlan = `-- name: GetProcessTrainingRunByPlan :one
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2 AND plan_digest=$3
+`
+
+type GetProcessTrainingRunByPlanParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProcessID   pgtype.UUID `json:"process_id"`
+	PlanDigest  pgtype.Text `json:"plan_digest"`
+}
+
+func (q *Queries) GetProcessTrainingRunByPlan(ctx context.Context, arg GetProcessTrainingRunByPlanParams) (AssetTrainingRun, error) {
+	row := q.db.QueryRow(ctx, getProcessTrainingRunByPlan, arg.WorkspaceID, arg.ProcessID, arg.PlanDigest)
+	var i AssetTrainingRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ActorID,
+		&i.ClientToken,
+		&i.RunnerID,
+		&i.Spec,
+		&i.SpecDigest,
+		&i.Inputs,
+		&i.State,
+		&i.JobID,
+		&i.OutputAssetID,
+		&i.OutputVersionID,
+		&i.OutputDeclaration,
+		&i.Result,
+		&i.CancelReason,
+		&i.ErrorCode,
+		&i.LeaseToken,
+		&i.LeaseUntil,
+		&i.PollAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
@@ -534,7 +668,7 @@ func (q *Queries) ListAssetEvaluations(ctx context.Context, arg ListAssetEvaluat
 }
 
 const listAssetTrainingRuns = `-- name: ListAssetTrainingRuns :many
-SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at FROM asset_training_run r WHERE workspace_id=$1
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run r WHERE workspace_id=$1
 AND ($2::uuid IS NULL OR id<$2::uuid)
 AND ($3::uuid IS NULL OR output_version_id=$3::uuid
  OR EXISTS(SELECT 1 FROM jsonb_array_elements(r.inputs) i WHERE (i->>'version_id')::uuid=$3::uuid))
@@ -585,6 +719,75 @@ func (q *Queries) ListAssetTrainingRuns(ctx context.Context, arg ListAssetTraini
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.FinishedAt,
+			&i.ProcessID,
+			&i.PlanDigest,
+			&i.ProcessContext,
+			&i.DispatchAttempted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessTrainingRuns = `-- name: ListProcessTrainingRuns :many
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2
+AND ($3::uuid IS NULL OR id<$3::uuid)
+ORDER BY id DESC LIMIT $4
+`
+
+type ListProcessTrainingRunsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProcessID   pgtype.UUID `json:"process_id"`
+	BeforeID    pgtype.UUID `json:"before_id"`
+	PageLimit   int32       `json:"page_limit"`
+}
+
+func (q *Queries) ListProcessTrainingRuns(ctx context.Context, arg ListProcessTrainingRunsParams) ([]AssetTrainingRun, error) {
+	rows, err := q.db.Query(ctx, listProcessTrainingRuns,
+		arg.WorkspaceID,
+		arg.ProcessID,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssetTrainingRun{}
+	for rows.Next() {
+		var i AssetTrainingRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ActorID,
+			&i.ClientToken,
+			&i.RunnerID,
+			&i.Spec,
+			&i.SpecDigest,
+			&i.Inputs,
+			&i.State,
+			&i.JobID,
+			&i.OutputAssetID,
+			&i.OutputVersionID,
+			&i.OutputDeclaration,
+			&i.Result,
+			&i.CancelReason,
+			&i.ErrorCode,
+			&i.LeaseToken,
+			&i.LeaseUntil,
+			&i.PollAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FinishedAt,
+			&i.ProcessID,
+			&i.PlanDigest,
+			&i.ProcessContext,
+			&i.DispatchAttempted,
 		); err != nil {
 			return nil, err
 		}
@@ -643,7 +846,7 @@ func (q *Queries) ListScopedTrainingApprovals(ctx context.Context, arg ListScope
 }
 
 const lockAssetTrainingRun = `-- name: LockAssetTrainingRun :one
-SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at FROM asset_training_run WHERE workspace_id=$1 AND id=$2 FOR UPDATE
+SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted FROM asset_training_run WHERE workspace_id=$1 AND id=$2 FOR UPDATE
 `
 
 type LockAssetTrainingRunParams struct {
@@ -677,8 +880,30 @@ func (q *Queries) LockAssetTrainingRun(ctx context.Context, arg LockAssetTrainin
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
+}
+
+const markProcessTrainingDispatch = `-- name: MarkProcessTrainingDispatch :one
+UPDATE asset_training_run SET dispatch_attempted=true,updated_at=now()
+WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='preparing' AND process_id IS NOT NULL RETURNING id
+`
+
+type MarkProcessTrainingDispatchParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	LeaseToken  pgtype.UUID `json:"lease_token"`
+}
+
+func (q *Queries) MarkProcessTrainingDispatch(ctx context.Context, arg MarkProcessTrainingDispatchParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, markProcessTrainingDispatch, arg.WorkspaceID, arg.ID, arg.LeaseToken)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const pruneDeletedWorkspaceTrainingRun = `-- name: PruneDeletedWorkspaceTrainingRun :exec
@@ -779,7 +1004,7 @@ UPDATE asset_training_run SET state=$1,job_id=$2,
  finished_at=CASE WHEN $1::text IN ('succeeded','failed','cancelled') THEN now() ELSE NULL END,
  lease_token=NULL,lease_until=NULL,updated_at=now()
 WHERE workspace_id=$6 AND id=$7 AND lease_token=$8
-AND lease_until>now() AND state=$9 RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at
+AND lease_until>now() AND state=$9 RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
 `
 
 type SaveAssetTrainingProgressParams struct {
@@ -830,13 +1055,17 @@ func (q *Queries) SaveAssetTrainingProgress(ctx context.Context, arg SaveAssetTr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }
 
 const setAssetTrainingDeclaration = `-- name: SetAssetTrainingDeclaration :one
 UPDATE asset_training_run SET output_declaration=$4,updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='collecting' AND output_declaration IS NULL RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at
+WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='collecting' AND output_declaration IS NULL RETURNING id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at, process_id, plan_digest, process_context, dispatch_attempted
 `
 
 type SetAssetTrainingDeclarationParams struct {
@@ -877,6 +1106,10 @@ func (q *Queries) SetAssetTrainingDeclaration(ctx context.Context, arg SetAssetT
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ProcessID,
+		&i.PlanDigest,
+		&i.ProcessContext,
+		&i.DispatchAttempted,
 	)
 	return i, err
 }

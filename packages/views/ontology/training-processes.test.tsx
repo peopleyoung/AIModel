@@ -4,15 +4,21 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan}}));
+import { NavigationProvider, type NavigationAdapter } from "../navigation";
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs}}));
+vi.mock("@multica/core/paths", async original => {
+  const paths = await original<typeof import("@multica/core/paths")>();
+  return { ...paths, useWorkspacePaths: () => paths.paths.workspace("ml") };
+});
 beforeEach(()=>{
+ mocks.runs.mockResolvedValue({ items: [], nextCursor: "" });
  mocks.plan.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,revisions:[],reviews:[],runners:[],state:"waiting",blockedReason:"runner_unavailable",authorizationState:"inputs_required",dataset:null,canEdit:false,canRequest:false});
  mocks.authorization.mockResolvedValue({workspaceId:"ws",processId:"process",scope:null,scopeDigest:"",state:"inputs_required",g2State:"waiting",canAuthorize:false,canRevoke:false,approval:null,history:[]});
  mocks.dataset.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,inputs:[],checks:[],reviews:[],state:"waiting",canEdit:false,canRequest:false,blockedReason:"g1_required"});mocks.datasetHistory.mockResolvedValue({items:[],nextBefore:0});mocks.reviews.mockResolvedValue({items:[],nextBefore:""});mocks.decide.mockRejectedValue(new Error("lost response"));mocks.list.mockResolvedValue({items:[],nextBefore:""});mocks.bindings.mockResolvedValue({items:[{id:"binding",squadId:"squad",usable:true,state:"active",agentId:"agent",consumer:{role:"Trainer",version:1}}]});mocks.members.mockResolvedValue([{user_id:"owner",name:"Business owner",email:"owner@example.test"}]);mocks.squads.mockResolvedValue([{id:"squad",name:"Training squad"}]);mocks.save.mockRejectedValue(new Error("lost response"));mocks.history.mockResolvedValue({items:[],nextBefore:0});
 });
 afterEach(()=>{cleanup();vi.resetAllMocks()});
-function mount(locale: "en" | "zh-Hans" = "en"){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});renderWithI18n(<QueryClientProvider client={client}><TrainingProcesses wsId="ws" /></QueryClientProvider>, { locale });return client;}
+function mount(locale: "en" | "zh-Hans" = "en"){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});const nav:NavigationAdapter={push:vi.fn(),replace:vi.fn(),back:vi.fn(),pathname:"/ml/ontology",searchParams:new URLSearchParams(),hash:"",getShareableUrl:path=>path};renderWithI18n(<QueryClientProvider client={client}><NavigationProvider value={nav}><TrainingProcesses wsId="ws" /></NavigationProvider></QueryClientProvider>, { locale });return client;}
 it("creates with an exact objective and preserves draft and operation identity after failure",async()=>{
  mount();const create=await screen.findByRole("button",{name:"Create training process"});await waitFor(()=>expect(create).toBeEnabled());fireEvent.click(create);
  await screen.findByRole("option",{name:"Training squad"});fireEvent.change(screen.getByLabelText("Squad"),{target:{value:"squad"}});
@@ -61,4 +67,26 @@ it("uses the G2 panel for next steps after G1 instead of keeping a stale submiss
  mount();fireEvent.click(await screen.findByRole("button",{name:/Repair training/}));
  await screen.findByRole("heading",{name:"G2 dataset review and freeze · Frozen by G2"});
  expect(screen.queryByText("Next: prepare data and submit it for G2 review. G1 does not authorize training.")).not.toBeInTheDocument();
+});
+
+it("links the verified candidate to the process run and its submission evidence", async () => {
+  prepareReview({ ...process, stage: "data_preparation", blockedReason: "" });
+  mocks.runs.mockResolvedValue({ items: [{
+    id: "run", actorId: "owner", runnerId: "test-executor", state: "succeeded",
+    specDigest: evidence.contentDigest, configSHA256: evidence.contentDigest,
+    codeSHA256: evidence.contentDigest, environmentSHA256: evidence.contentDigest,
+    inputs: [], outputAssetId: "candidate", outputVersionId: "candidate-v1", errorCode: "", cancelReason: "",
+    createdAt: evidence.createdAt, finishedAt: evidence.createdAt, externalJobId: "external-job-1",
+    processContext: { processId: "process", initiatingOperationId: "training-intent", planDigest: evidence.contentDigest,
+      g3ApproverId: "plan-reviewer", planReviewId: "plan-review", inputApproverId: "data-owner", inputApprovalId: "input-approval",
+      resources: { cpus: 2, memoryMiB: 2048, gpus: 0 }, stopConditions: "Stop after two epochs." },
+  }], nextCursor: "" });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
+  expect(await screen.findByRole("link", { name: "Open candidate model" })).toHaveAttribute("href", "/ml/assets/candidate?version=candidate-v1");
+  fireEvent.click(screen.getByText("Fixed input and execution digests"));
+  expect(screen.getByText("external-job-1")).toBeVisible();
+  expect(screen.getByText("plan-reviewer · plan-review")).toBeVisible();
+  expect(screen.getByText("data-owner · input-approval")).toBeVisible();
+  expect(mocks.runs).toHaveBeenCalledWith("ws", "process", "");
 });

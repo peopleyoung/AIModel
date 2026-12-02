@@ -497,6 +497,7 @@
     }
   },
   "plan": {
+    "submit_connector": "승인된 학습 제출",
     "title": "G3 학습 계획",
     "ready": "검토 가능",
     "waiting": "대기 중",

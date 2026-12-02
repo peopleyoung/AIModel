@@ -48,6 +48,9 @@ func (e *fakeTrainingExecutor) Call(_ context.Context, r trainingexec.Request) (
 			return out, context.DeadlineExceeded
 		}
 	case "status":
+		if !e.jobs[r.RunID] {
+			return trainingexec.Response{Version: 1, State: "not_found"}, nil
+		}
 		if e.complete {
 			out.State = "succeeded"
 			name := e.outputPath

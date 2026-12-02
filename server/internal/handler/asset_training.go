@@ -77,6 +77,26 @@ func (h *Handler) ListAssetTraining(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+func (h *Handler) ListProcessTrainingRuns(w http.ResponseWriter, r *http.Request) {
+	ws, process, _, ok := h.trainingPlanAccess(w, r)
+	if !ok {
+		return
+	}
+	limit, ok := assetPageLimit(w, r)
+	if !ok {
+		return
+	}
+	page, err := h.assetTraining().ListProcessRuns(r.Context(), ws, process, r.URL.Query().Get("cursor"), limit)
+	if errors.Is(err, service.ErrAssetInvalid) {
+		assetAPIError(w, err)
+		return
+	}
+	trainingPlanResponse(w, 200, struct {
+		WorkspaceID pgtype.UUID `json:"workspace_id"`
+		ProcessID   pgtype.UUID `json:"process_id"`
+		service.AssetPage[service.TrainingRun]
+	}{ws, process, page}, err)
+}
 func (h *Handler) GetAssetTraining(w http.ResponseWriter, r *http.Request) {
 	ws, _, ok := h.assetAccess(w, r, false, false)
 	if !ok {

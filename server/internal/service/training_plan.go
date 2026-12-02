@@ -139,9 +139,14 @@ func validatePlanRunner(input *TrainingPlanInput, runners []TrainingPlanRunner) 
 	return "runner_unavailable"
 }
 
-func planRevision(row db.TrainingPlanRevision) (TrainingPlanRevision, error) {
+func decodeTrainingPlanRevision(raw []byte) (TrainingPlanRevision, error) {
 	var v TrainingPlanRevision
-	if json.Unmarshal(row.Document, &v) != nil || v.Revision != row.Revision || v.ContentDigest != planDigest(v) {
+	if json.Unmarshal(raw, &v) != nil {
+		return v, ErrOntologyExtractionConflict
+	}
+	spec := &v.Input.Spec
+	pinned := trainingexec.Descriptor{ID: spec.RunnerID, CodeSHA256: spec.CodeSHA256, EnvironmentSHA256: spec.EnvironmentSHA256}
+	if normalizeTrainingSpec(spec, pinned) != nil || v.ContentDigest != planDigest(v) {
 		return v, ErrOntologyExtractionConflict
 	}
 	return v, nil
@@ -149,9 +154,11 @@ func planRevision(row db.TrainingPlanRevision) (TrainingPlanRevision, error) {
 
 func (s *TrainingDatasetService) planReview(ctx context.Context, q *db.Queries, row db.StageReview, actor pgtype.UUID, current bool) (TrainingPlanReview, error) {
 	out := TrainingPlanReview{ID: row.ID.String(), ContentDigest: row.ContentDigest, Events: []StageReviewEvent{}}
-	if json.Unmarshal(row.Document, &out.Evidence) != nil || planDigest(out.Evidence) != row.ContentDigest || out.Evidence.ContentDigest != row.ContentDigest {
+	evidence, err := decodeTrainingPlanRevision(row.Document)
+	if err != nil || evidence.ContentDigest != row.ContentDigest {
 		return out, ErrOntologyExtractionConflict
 	}
+	out.Evidence = evidence
 	events, policy, err := s.Processes.reviews().refresh(ctx, q, row, current, actor)
 	if err != nil {
 		return out, err
@@ -190,9 +197,12 @@ func (s *TrainingDatasetService) planView(ctx context.Context, q *db.Queries, ws
 		return out, err
 	}
 	for _, row := range rows {
-		v, err := planRevision(row)
+		v, err := decodeTrainingPlanRevision(row.Document)
 		if err != nil {
 			return out, err
+		}
+		if v.Revision != row.Revision {
+			return out, ErrOntologyExtractionConflict
 		}
 		out.Revisions = append(out.Revisions, v)
 	}

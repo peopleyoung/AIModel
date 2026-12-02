@@ -497,6 +497,7 @@
     }
   },
   "plan": {
+    "submit_connector": "Submit approved training",
     "title": "G3 training plan",
     "ready": "Ready for review",
     "waiting": "Waiting",

@@ -348,6 +348,10 @@ type AssetTrainingRun struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
+	ProcessID         pgtype.UUID        `json:"process_id"`
+	PlanDigest        pgtype.Text        `json:"plan_digest"`
+	ProcessContext    []byte             `json:"process_context"`
+	DispatchAttempted bool               `json:"dispatch_attempted"`
 }
 
 type AssetUploadPart struct {

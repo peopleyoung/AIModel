@@ -78,6 +78,10 @@ AND lease_until>now() AND state=sqlc.arg(expected_state) RETURNING *;
 UPDATE asset_training_run SET output_declaration=$4,updated_at=now()
 WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='collecting' AND output_declaration IS NULL RETURNING *;
 
+-- name: MarkProcessTrainingDispatch :one
+UPDATE asset_training_run SET dispatch_attempted=true,updated_at=now()
+WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='preparing' AND process_id IS NOT NULL RETURNING id;
+
 -- name: CancelAssetTrainingRun :one
 UPDATE asset_training_run SET state='cancelling',cancel_reason=$3,poll_at=now(),updated_at=now()
 WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting','cancelling') RETURNING *;
@@ -91,3 +95,16 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (workspace_id,tra
 
 -- name: PruneDeletedWorkspaceTrainingRun :exec
 DELETE FROM asset_training_run r WHERE r.id=$1 AND r.state IN ('succeeded','failed','cancelled') AND NOT EXISTS(SELECT 1 FROM workspace w WHERE w.id=r.workspace_id);
+
+-- name: CreateProcessTrainingRun :one
+INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,
+ output_asset_id,output_version_id,process_id,plan_digest,process_context)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *;
+
+-- name: GetProcessTrainingRunByPlan :one
+SELECT * FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2 AND plan_digest=$3;
+
+-- name: ListProcessTrainingRuns :many
+SELECT * FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2
+AND (sqlc.narg(before_id)::uuid IS NULL OR id<sqlc.narg(before_id)::uuid)
+ORDER BY id DESC LIMIT sqlc.arg(page_limit);

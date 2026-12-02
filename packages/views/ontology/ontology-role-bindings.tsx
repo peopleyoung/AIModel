@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import {
-  ontologyKeys, ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyRoleBindingsOptions, ontologyPublicationLibraryOptions, ontologyPublicationOptions,
+  ontologyKeys, ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyTrainingSubmissionConnector, ontologyRoleBindingsOptions, ontologyPublicationLibraryOptions, ontologyPublicationOptions,
   type OntologyRoleBinding, type OntologyRoleBindingInput, type OntologyRoleConsumer, type OntologyBehaviorMapping,
 } from "@multica/core/ontology";
 import { Button } from "@multica/ui/components/ui/button";
@@ -119,7 +119,7 @@ function RoleBindingForm({ wsId, initial, bindings, onClose }: { wsId: string; i
           <select aria-label={t($ => $.behavior.mapping, { name: e.label || e.name })} className="min-w-0 rounded-md border bg-background p-2" value={behaviorMappings.find(m => m.behaviorId === e.id)?.connectorVersion ?? ""} onChange={event => { setBehaviorMappings(v => [...v.filter(m => m.behaviorId !== e.id), ...(event.target.value ? [{ behaviorId: e.id, connectorVersion: event.target.value }] : [])]); changed(); }}>
             <option value="">{t($ => $.behavior.unmapped)}</option>{query
               ? <option value={ontologyAssetSearchConnector}>{t($ => $.behavior.asset_search)}</option>
-              : <option value={ontologyPreannotationDeliveryConnector}>{t($ => $.preannotation.propose)}</option>}
+              : <><option value={ontologyPreannotationDeliveryConnector}>{t($ => $.preannotation.propose)}</option><option value={ontologyTrainingSubmissionConnector}>{t($ => $.plan.submit_connector)}</option></>}
           </select>
         </label>;
         })}

@@ -10,7 +10,6 @@ import (
 	"io"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -53,31 +52,34 @@ type TrainingInput struct {
 	Files          []TrainingInputFile `json:"files,omitempty"`
 }
 type TrainingRun struct {
-	ID                pgtype.UUID        `json:"id"`
-	ActorID           pgtype.UUID        `json:"actor_id"`
-	RunnerID          string             `json:"runner_id"`
-	State             string             `json:"state"`
-	SpecDigest        string             `json:"spec_digest"`
-	ConfigSHA256      string             `json:"config_sha256"`
-	CodeSHA256        string             `json:"code_sha256"`
-	EnvironmentSHA256 string             `json:"environment_sha256"`
-	Inputs            []TrainingInput    `json:"inputs"`
-	OutputAssetID     pgtype.UUID        `json:"output_asset_id"`
-	OutputVersionID   pgtype.UUID        `json:"output_version_id"`
-	ErrorCode         string             `json:"error_code"`
-	CancelReason      string             `json:"cancel_reason"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
+	ProcessContext    *ProcessTrainingRunContext `json:"process_context,omitempty"`
+	ExternalJobID     string                     `json:"external_job_id,omitempty"`
+	ID                pgtype.UUID                `json:"id"`
+	ActorID           pgtype.UUID                `json:"actor_id"`
+	RunnerID          string                     `json:"runner_id"`
+	State             string                     `json:"state"`
+	SpecDigest        string                     `json:"spec_digest"`
+	ConfigSHA256      string                     `json:"config_sha256"`
+	CodeSHA256        string                     `json:"code_sha256"`
+	EnvironmentSHA256 string                     `json:"environment_sha256"`
+	Inputs            []TrainingInput            `json:"inputs"`
+	OutputAssetID     pgtype.UUID                `json:"output_asset_id"`
+	OutputVersionID   pgtype.UUID                `json:"output_version_id"`
+	ErrorCode         string                     `json:"error_code"`
+	CancelReason      string                     `json:"cancel_reason"`
+	CreatedAt         pgtype.Timestamptz         `json:"created_at"`
+	FinishedAt        pgtype.Timestamptz         `json:"finished_at"`
 }
 type AssetTrainingService struct {
-	Queries            *db.Queries
-	TxStarter          TxStarter
-	Transfers          *AssetTransferService
-	Executors          map[string]trainingexec.Executor
-	PlanningLimits     map[string]trainingexec.Resources
-	PlanningConfigKeys map[string][]string
-	Root               string
-	OnChanged          func(workspaceID, assetID string)
+	Queries              *db.Queries
+	TxStarter            TxStarter
+	Transfers            *AssetTransferService
+	Executors            map[string]trainingexec.Executor
+	PlanningLimits       map[string]trainingexec.Resources
+	PlanningConfigKeys   map[string][]string
+	ProcessPreannotation *PreannotationService
+	Root                 string
+	OnChanged            func(workspaceID, assetID string)
 }
 
 func trainingHash(raw []byte) string { h := sha256.Sum256(raw); return hex.EncodeToString(h[:]) }
@@ -92,7 +94,18 @@ func TrainingRunDTO(row db.AssetTrainingRun) TrainingRun {
 		inputs[i].Files = nil
 	}
 	out := TrainingRun{ID: row.ID, ActorID: row.ActorID, RunnerID: row.RunnerID, State: row.State, SpecDigest: row.SpecDigest, ConfigSHA256: trainingHash(spec.Config), CodeSHA256: spec.CodeSHA256, EnvironmentSHA256: spec.EnvironmentSHA256, Inputs: inputs, ErrorCode: row.ErrorCode, CancelReason: row.CancelReason, CreatedAt: row.CreatedAt, FinishedAt: row.FinishedAt}
-	if len(row.OutputDeclaration) > 0 {
+	if row.ProcessID.Valid {
+		pinned := trainingexec.Descriptor{ID: row.RunnerID, CodeSHA256: spec.CodeSHA256, EnvironmentSHA256: spec.EnvironmentSHA256}
+		if normalizeTrainingSpec(&spec, pinned) == nil {
+			out.ConfigSHA256 = trainingHash(spec.Config)
+		}
+		var process ProcessTrainingRunContext
+		if json.Unmarshal(row.ProcessContext, &process) == nil && process.ProcessID == row.ProcessID.String() {
+			out.ProcessContext = &process
+			out.ExternalJobID = row.JobID
+		}
+	}
+	if len(row.OutputDeclaration) > 0 && (!row.ProcessID.Valid || row.State == "succeeded") {
 		out.OutputAssetID = row.OutputAssetID
 		out.OutputVersionID = row.OutputVersionID
 	}
@@ -357,6 +370,15 @@ func (s *AssetTrainingService) currentTrainingInputs(ctx context.Context, q *db.
 	if json.Unmarshal(run.Inputs, &inputs) != nil || len(inputs) == 0 || len(inputs) > 3 {
 		return nil, ErrAssetInvalid
 	}
+	if run.ProcessID.Valid {
+		var fixed ProcessTrainingRunContext
+		if json.Unmarshal(run.ProcessContext, &fixed) != nil {
+			return nil, ErrAssetConflict
+		}
+		if err := s.verifyProcessTrainingRun(ctx, q, run, fixed); err != nil {
+			return nil, err
+		}
+	}
 	for _, in := range inputs {
 		current, err := s.captureInput(ctx, q, run.WorkspaceID, TrainingReference{in.VersionID, in.ManifestDigest}, in.Role, in.ApprovalID != "")
 		if err != nil {
@@ -386,13 +408,18 @@ func (s *AssetTrainingService) List(ctx context.Context, ws, version pgtype.UUID
 	if err != nil {
 		return out, err
 	}
+	return trainingRunPage(rows, scope, limit), nil
+}
+
+func trainingRunPage(rows []db.AssetTrainingRun, scope string, limit int32) AssetPage[TrainingRun] {
+	out := AssetPage[TrainingRun]{Items: []TrainingRun{}}
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
 		last := rows[len(rows)-1]
-		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, ID: last.ID.String(), Time: time.Now()})
+		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, ID: last.ID.String(), Time: last.CreatedAt.Time})
 	}
 	for _, row := range rows {
 		out.Items = append(out.Items, TrainingRunDTO(row))
 	}
-	return out, nil
+	return out
 }

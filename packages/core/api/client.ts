@@ -4,7 +4,7 @@ import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSch
 import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
-import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
+import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, ProcessTrainingRunsSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
 import { OntologyExtractionListSchema, OntologyExtractionSchema, type OntologyExtraction, type OntologyExtractionSourceInput, type OntologyExtractionAnswer } from "./ontology-extraction-schemas";
@@ -3105,6 +3105,16 @@ export class ApiClient {
     const result = parseWithFallback<PreannotationReview | null>(raw, PreannotationReviewSchema, null, { endpoint: "POST G2 preannotation sync" });
     if (!result || result.workflowId !== workflowId) throw new Error("Invalid preannotation revision");
     return result;
+  }
+
+  async listProcessTrainingRuns(wsId: string, processId: string, cursor = ""): Promise<AssetPage<AssetTrainingRun>> {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/runs`;
+    const raw = await this.fetch<unknown>(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
+    const result = parseWithFallback<({ workspaceId: string; processId: string } & AssetPage<AssetTrainingRun>) | null>(
+      raw, ProcessTrainingRunsSchema, null, { endpoint: "GET process training runs" },
+    );
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
+    return { items: result.items, nextCursor: result.nextCursor };
   }
 
   async trainingPlan(wsId: string, processId: string, input?: TrainingPlanInput) {

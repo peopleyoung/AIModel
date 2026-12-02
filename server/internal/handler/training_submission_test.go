@@ -1,0 +1,181 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/trainingexec"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/ontologyexec"
+)
+
+func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
+	for _, scenario := range []string{"recover", "revoked", "bad_manifest"} {
+		t.Run(scenario, func(t *testing.T) {
+			scope, process := trainingDatasetReadyProcess(t, ontologyexec.TrainingSubmission)
+			id := process["id"].(string)
+			params := []string{"processId", id}
+			record := managedTrainingDataset(t, scope, reviewedDatasetManifest(), false)
+			dataset := trainingDatasetInput(record)
+			assignPublicationReviewer(t, scope, "G2", 0, scope.owner)
+			frozen := testutil.Call(t, testHandler.SaveTrainingDataset, scope.request("POST", "/", scope.owner, dataset, params...)).Want(201).Map()
+			decideDataset(t, scope, process, requestDatasetReview(t, scope, process, frozen), scope.owner, "approve", 1, 200)
+
+			runner := &fakeTrainingExecutor{lostEnsure: true, complete: true}
+			descriptor := runner.Descriptor()
+			svc := &service.AssetTrainingService{Queries: testHandler.Queries, TxStarter: testHandler.TxStarter,
+				Transfers: testHandler.AssetTransfers, Executors: map[string]trainingexec.Executor{descriptor.ID: runner},
+				Root: t.TempDir(), PlanningConfigKeys: map[string][]string{descriptor.ID: {"epochs", "seed"}},
+				PlanningLimits: map[string]trainingexec.Resources{descriptor.ID: {CPUs: 4, MemoryMiB: 4096}}}
+			old := testHandler.AssetTraining
+			testHandler.AssetTraining = svc
+			t.Cleanup(func() { testHandler.AssetTraining = old })
+			for _, table := range []string{"training_plan_revision", "ontology_behavior_operation", "asset_training_run", "asset_training_approval"} {
+				dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE workspace_id=$1", scope.ws)
+			}
+			assignPublicationReviewer(t, scope, "G3", 0, scope.owner)
+			plan := service.TrainingPlanInput{ExpectedRevision: 0, ClientToken: uuid.NewString(), Reason: "Set a finite training plan",
+				Spec: service.TrainingSpec{RunnerID: descriptor.ID, Dataset: dataset.Dataset, CodeSHA256: descriptor.CodeSHA256,
+					EnvironmentSHA256: descriptor.EnvironmentSHA256, Config: []byte(`{"seed":7,"epochs":2}`), OutputName: "Defect detector", TimeoutSeconds: 600},
+				Resources: trainingexec.Resources{CPUs: 2, MemoryMiB: 2048}, StopConditions: "Stop after two epochs."}
+			var saved service.TrainingPlan
+			testutil.Call(t, testHandler.SaveTrainingPlan, scope.request("POST", "/", scope.owner, plan, params...)).Want(201).JSON(&saved)
+			digest := saved.Current.ContentDigest
+			review := testutil.Call(t, testHandler.RequestTrainingPlanReview, scope.request("POST", "/", scope.owner,
+				map[string]any{"expected_revision": 1, "content_digest": digest, "client_token": uuid.NewString()}, params...)).Want(201).Map()
+			reviewID := review["id"].(string)
+			testutil.Call(t, testHandler.DecideTrainingPlanReview, scope.request("POST", "/", scope.owner,
+				map[string]any{"action": "approve", "content_digest": digest, "expected_event": 1, "client_token": uuid.NewString(),
+					"reason": "Reviewed fixed inputs and finite resources", "confirmed": true}, "processId", id, "reviewId", reviewID)).Want(200)
+
+			agent := process["roles"].([]any)[0].(map[string]any)["agent_id"].(string)
+			var runtime string
+			dbfx.QueryRow(t, "SELECT runtime_id FROM agent WHERE id=$1", agent).Scan(&runtime)
+			issue := dbfx.Issue(t, "Submit approved training", map[string]any{"workspace_id": scope.ws})
+			task := dbfx.Task(t, agent, map[string]any{"runtime_id": runtime, "issue_id": issue, "squad_id": process["squad_id"],
+				"accountable_user_id": scope.owner, "originator_user_id": scope.owner})
+			testutil.Call(t, testHandler.LinkTrainingProcessTask, scope.request("POST", "/", scope.owner,
+				map[string]any{"task_id": task, "expected_revision": 1, "client_token": uuid.NewString()}, params...)).Want(201)
+			claim := newDaemonTokenRequest("POST", "/", nil, scope.ws, runtimeDaemonID(t, runtime))
+			claim.Header.Set("X-Client-Capabilities", "deepseek-harness-v1,ontology-behaviors-v1")
+			var claimed struct{ Task *AgentTaskResponse }
+			testutil.Call(t, testHandler.ClaimTaskByRuntime, testutil.WithURLParams(claim, "runtimeId", runtime)).Want(200).JSON(&claimed)
+			if claimed.Task == nil || claimed.Task.Ontology == nil || len(claimed.Task.Ontology.Execution.Mappings) != 1 {
+				t.Fatal("claim did not pin the training submission connector")
+			}
+			taskRequest := func(s ontologyMaterialTestScope, method string, body any, ids ...string) *http.Request {
+				r := s.request(method, "/", s.owner, body, ids...)
+				testutil.WithHeaders(r, "Authorization", "Bearer "+claimed.Task.AuthToken, "X-Actor-Source", "task_token", "X-Agent-ID", agent, "X-Task-ID", task)
+				return r
+			}
+			auth := testutil.Call(t, testHandler.GetTrainingInputAuthorization, scope.request("GET", "/", scope.owner, nil, params...)).Want(200).Map()
+			args := service.OntologyBehaviorRequest{OperationID: uuid.NewString(), ConnectorVersion: ontologyexec.TrainingSubmission,
+				BehaviorID: claimed.Task.Ontology.Execution.Mappings[0].BehaviorID,
+				WriteIntent: &service.OntologyWriteIntent{Action: "submit_approved_training", SubjectID: id, ExpectedState: "approved",
+					ExpectedRevision: 1, TargetState: "queued", ReviewID: reviewID}}
+			scopeDigest := auth["scope_digest"].(string)
+			args.Parameters = []byte(`{"plan_digest":"` + digest + `","scope_digest":"` + scopeDigest + `"}`)
+			testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", args)).Want(409)
+			before := testutil.Call(t, testHandler.GetTaskOntologyRoleConsumer, taskRequest(scope, "GET", nil)).Want(200).Map()
+			if before["training_submission"] != nil {
+				t.Fatal("role view proposed training without input authorization")
+			}
+
+			authorize := map[string]any{"scope_digest": scopeDigest, "client_token": uuid.NewString(), "action": "authorize",
+				"reason": "Reviewed each fixed input file for this process", "confirmed": true}
+			testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
+			ready := testutil.Call(t, testHandler.GetTaskOntologyRoleConsumer, taskRequest(scope, "GET", nil)).Want(200).Map()
+			basis, ok := ready["training_submission"].(map[string]any)
+			if !ok || basis["write_intent"].(map[string]any)["review_id"] != reviewID || basis["parameters"].(map[string]any)["scope_digest"] != scopeDigest {
+				t.Fatalf("role view did not return the exact authorized intent: %v", ready["training_submission"])
+			}
+			other := newOntologyMaterialTestScope(t)
+			testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(other, "POST", args)).Want(403)
+			testutil.Call(t, testHandler.ListProcessTrainingRuns, other.request("GET", "/", other.owner, nil, params...)).Want(404)
+			var operation service.OntologyBehaviorOperation
+			testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", args)).Want(200).JSON(&operation)
+			run := operation.Training
+			if operation.Status != "succeeded" || run == nil || run.State != "queued" || run.ProcessContext == nil ||
+				run.ProcessContext.InitiatingAgentID != agent || run.ProcessContext.InitiatingTaskID != task ||
+				run.ProcessContext.G3ApproverID != scope.owner || run.ProcessContext.InputApproverID != scope.owner {
+				t.Fatalf("invalid training intent result: %+v", operation)
+			}
+			var replay service.OntologyBehaviorOperation
+			testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", args)).Want(200).JSON(&replay)
+			if replay.Training == nil || replay.Training.ID != run.ID {
+				t.Fatal("exact replay lost the run identity")
+			}
+			args.OperationID = uuid.NewString()
+			var duplicate service.OntologyBehaviorOperation
+			testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", args)).Want(200).JSON(&duplicate)
+			if duplicate.Training == nil || duplicate.Training.ID != run.ID {
+				t.Fatal("duplicate intent created a new run")
+			}
+			var runs struct{ Items []service.TrainingRun }
+			testutil.Call(t, testHandler.ListProcessTrainingRuns, scope.request("GET", "/", scope.member, nil, params...)).Want(200).JSON(&runs)
+			if len(runs.Items) != 1 || runs.Items[0].ID != run.ID {
+				t.Fatalf("process run list did not contain the unique submitted run: %+v", runs.Items)
+			}
+			step := func(want string) service.TrainingRun {
+				t.Helper()
+				dbfx.Exec(t, "UPDATE asset_training_run SET poll_at=now() WHERE id=$1", run.ID.String())
+				if _, err := svc.TickRunner(context.Background(), descriptor.ID); err != nil {
+					t.Fatal(err)
+				}
+				var observed service.TrainingRun
+				testutil.Call(t, testHandler.GetAssetTraining, scope.request("GET", "/", scope.owner, nil, "runId", run.ID.String())).Want(200).JSON(&observed)
+				if observed.State != want {
+					t.Fatalf("run state %q, want %q (error %q)", observed.State, want, observed.ErrorCode)
+				}
+				return observed
+			}
+			step("preparing")
+			switch scenario {
+			case "revoked":
+				authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
+				testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
+				step("cancelling")
+			case "bad_manifest":
+				dbfx.Exec(t, "UPDATE asset_version SET manifest_digest=$2 WHERE id=$1", record.Version.ID.String(), descriptor.CodeSHA256)
+				step("cancelling")
+			default:
+				step("preparing") // ensure is accepted by the adapter, then the response is lost.
+				restarted := *svc
+				svc = &restarted
+				step("collecting")
+				observed := step("succeeded")
+				if len(runner.requests) != 2 || runner.requests[0].Operation != "ensure" || runner.requests[1].Operation != "status" ||
+					runner.requests[1].RunID != run.ID.String() || observed.ExternalJobID != "test-job-"+run.ID.String() {
+					t.Fatalf("executor calls did not recover the original identity: %+v", runner.requests)
+				}
+				ensure := runner.requests[0]
+				if ensure.Resources == nil || *ensure.Resources != plan.Resources || ensure.StopConditions != plan.StopConditions ||
+					len(ensure.Inputs) != 1 || ensure.Inputs[0].ManifestDigest != dataset.Dataset.ManifestDigest {
+					t.Fatalf("executor did not receive fixed inputs and budget: %+v", ensure)
+				}
+				materialized, err := os.ReadFile(filepath.Join(ensure.Inputs[0].Directory, "train.bin"))
+				if err != nil || string(materialized) != "synthetic training image" {
+					t.Fatalf("unexpected materialized input: %q, %v", materialized, err)
+				}
+				v, err := svc.Queries.GetAssetVersion(context.Background(), db.GetAssetVersionParams{
+					WorkspaceID: parseUUID(scope.ws), AssetID: observed.OutputAssetID, ID: observed.OutputVersionID})
+				if err != nil || v.PublicationStatus != "draft" || v.VerificationStatus != "verified" || v.ReviewStatus != "unknown" {
+					t.Fatalf("candidate was not registered as a verified draft awaiting review: %+v, %v", v, err)
+				}
+				testutil.Call(t, testHandler.GetOntologyBehaviorOperation, taskRequest(scope, "GET", nil, "operationId", operation.OperationID)).Want(200).JSON(&replay)
+				if replay.Training == nil || replay.Training.OutputVersionID != observed.OutputVersionID {
+					t.Fatal("operation lookup did not return the current candidate")
+				}
+			}
+			if scenario != "recover" && len(runner.requests) != 0 {
+				t.Fatal("executor was called with invalid authority or input")
+			}
+		})
+	}
+}

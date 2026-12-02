@@ -61,3 +61,17 @@ func PreannotationDeliveryContract() Connector {
 		ReadOnly:         false, AtomicWrite: false,
 	}
 }
+
+const TrainingSubmission = "multica.training.submit/v1"
+
+func TrainingSubmissionContract() Connector {
+	return Connector{
+		Version: TrainingSubmission, Interface: "Submit a fixed, human-approved training plan",
+		InputConversion:  "Read the current training_submission from multica_get_role_view and send its exact write_intent and parameters",
+		OutputConversion: "Existing managed training run identity and fixed approval provenance",
+		Prerequisites:    []string{"active_claim", "current_role_binding", "current_G1_G2_G3", "exact_input_authorization", "managed_runner"},
+		Idempotency:      "one persistent run per process and plan digest",
+		ResultLookup:     "GET /api/workspaces/{workspace}/ontology/behavior-operations/{operation_id}",
+		ReadOnly:         false, AtomicWrite: true,
+	}
+}

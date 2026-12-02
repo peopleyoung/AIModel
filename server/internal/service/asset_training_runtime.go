@@ -119,6 +119,15 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	}
 	work := filepath.Join(s.Root, run.ID.String())
 	request := trainingexec.Request{Version: 1, RunID: run.ID.String(), SpecDigest: run.SpecDigest, JobID: run.JobID, WorkDirectory: work, OutputDirectory: filepath.Join(work, "outputs"), Spec: run.Spec}
+	request.PlanDigest = run.PlanDigest.String
+	if run.ProcessID.Valid && run.State != "cancelling" {
+		var fixed ProcessTrainingRunContext
+		if json.Unmarshal(run.ProcessContext, &fixed) != nil {
+			return s.requestTrainingCancellation(ctx, run, "invalid_snapshot")
+		}
+		request.Resources = &fixed.Resources
+		request.StopConditions = fixed.StopConditions
+	}
 	if run.State == "cancelling" {
 		request.Operation = "cancel"
 		response, err := executor.Call(ctx, request)
@@ -150,7 +159,7 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) || errors.Is(err, ErrOntologyExtractionConflict) {
 			return s.requestTrainingCancellation(ctx, run, "authorization_lost")
 		}
 		return err
@@ -165,6 +174,19 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	case "queued":
 		return s.saveTraining(ctx, s.Queries, run, "preparing", "")
 	case "preparing":
+		if run.ProcessID.Valid && run.DispatchAttempted {
+			if err = trainingOutputDirectory(work); err != nil {
+				return s.saveTraining(ctx, s.Queries, run, "preparing", "output_unavailable")
+			}
+			request.Operation = "status"
+			response, lookupErr := executor.Call(ctx, request)
+			if lookupErr != nil {
+				return s.saveTraining(ctx, s.Queries, run, "preparing", "executor_result_unknown")
+			}
+			if !trainingexec.StatusAbsent(request, response) {
+				return s.applyTrainingResponse(ctx, run, response)
+			}
+		}
 		if err = s.materializeTraining(ctx, run, inputs); err != nil {
 			if errors.Is(err, assetstore.ErrIntegrity) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetInvalid) {
 				return s.requestTrainingCancellation(ctx, run, "input_integrity")
@@ -183,12 +205,16 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 				return ErrAssetConflict
 			}
 			_, err = s.currentTrainingInputs(ctx, q, run)
+			if err == nil && run.ProcessID.Valid {
+				_, err = q.MarkProcessTrainingDispatch(ctx, db.MarkProcessTrainingDispatchParams{WorkspaceID: run.WorkspaceID, ID: run.ID, LeaseToken: run.LeaseToken})
+				lostLease = errors.Is(err, pgx.ErrNoRows)
+			}
 			return err
 		}); err != nil {
 			if lostLease {
 				return nil
 			}
-			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) {
+			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) || errors.Is(err, ErrOntologyExtractionConflict) {
 				return s.requestTrainingCancellation(ctx, run, "authorization_lost")
 			}
 			return err
@@ -204,13 +230,7 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 		if errors.Is(err, fs.ErrNotExist) {
 			// Execution cache is disposable. A persistent adapter must be able to
 			// stage the same terminal outputs after node cache loss.
-			root, e := trainingRoot(work)
-			if e != nil {
-				return s.saveTraining(ctx, s.Queries, run, "collecting", "output_unavailable")
-			}
-			e = root.MkdirAll("outputs", 0700)
-			root.Close()
-			if e != nil {
+			if err = trainingOutputDirectory(work); err != nil {
 				return s.saveTraining(ctx, s.Queries, run, "collecting", "output_unavailable")
 			}
 			request.Operation = "status"
@@ -233,8 +253,15 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	}
 	response, err := executor.Call(ctx, request)
 	if err != nil {
+		if run.ProcessID.Valid && request.Operation == "ensure" {
+			return s.saveTraining(ctx, s.Queries, run, run.State, "executor_result_unknown")
+		}
 		return s.saveTraining(ctx, s.Queries, run, run.State, "executor_unavailable")
 	}
+	return s.applyTrainingResponse(ctx, run, response)
+}
+
+func (s *AssetTrainingService) applyTrainingResponse(ctx context.Context, run db.AssetTrainingRun, response trainingexec.Response) error {
 	if trainingexec.ValidateResponse(response) != nil || (run.JobID != "" && response.JobID != run.JobID) {
 		return s.requestTrainingCancellation(ctx, run, "executor_protocol")
 	}
@@ -267,6 +294,15 @@ func trainingRoot(dir string) (*os.Root, error) {
 		return nil, ErrAssetInvalid
 	}
 	return os.OpenRoot(dir)
+}
+
+func trainingOutputDirectory(work string) error {
+	root, err := trainingRoot(work)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.MkdirAll("outputs", 0700)
 }
 func trainingSource(root *os.Root, name string) (*os.File, error) {
 	if name == "." || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\:\x00") || name == ".." || name == "" {
