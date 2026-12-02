@@ -160,3 +160,11 @@ export function trainingIterationHistoryOptions(wsId: string, processId: string,
     enabled: !!wsId && !!processId,
   });
 }
+
+export function trainingReleaseOptions(wsId: string, processId: string) {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "release", processId],
+    queryFn: () => api.trainingRelease(wsId, processId),
+    enabled: !!wsId && !!processId,
+  });
+}

@@ -679,5 +679,51 @@
     "apply": "Apply migration",
     "error": "Could not compare or migrate this version. Refresh the process and review its current bindings.",
     "revoke_impact": "Revocation blocks further work under this version. A training job stays active in the history until the executor confirms its status."
+  },
+  "release": {
+    "title": "G5 production release",
+    "create": "Create deployment plan",
+    "edit": "Revise deployment plan",
+    "save": "Save deployment plan",
+    "request": "Request G5 review",
+    "review": "G5 decision",
+    "approve": "Approve deployment plan",
+    "decision_reason": "G5 decision reason",
+    "confirm": "I confirm the target, model, rollout impact and recovery plan shown above.",
+    "expires": "Review expires",
+    "references": "Use configured target and policy identifiers. Enter increasing whole percentages ending at 100.",
+    "error": "Could not update the deployment plan. Refresh the current evidence and try again.",
+    "blockers": {
+      "plan_required": "Create a deployment plan to request G5.",
+      "process_changed": "The process or its ontology bindings changed.",
+      "g4_required": "A current G4 acceptance is required for this model.",
+      "g5_required": "Production deployment requires G5 approval.",
+      "reviewer_required": "Assign an eligible G5 reviewer.",
+      "target_unavailable": "The target or fixed artifacts are unavailable in the deployment connector.",
+      "credentials_required": "Configure deployment credentials for this target.",
+      "monitoring_required": "Configure service monitoring for this target.",
+      "rollback_required": "Configure verified rollback for this target.",
+      "target_changed": "The target configuration changed. Save a new revision.",
+      "unknown": "Refresh to check the current deployment requirements."
+    },
+    "labels": {
+      "g4": "G4 acceptance",
+      "rollbackModelManifest": "Rollback model manifest",
+      "rollbackProgramDigest": "Rollback program SHA-256",
+      "rollbackConfigurationDigest": "Rollback configuration SHA-256",
+      "target": "Target",
+      "programDigest": "Serving program SHA-256",
+      "configurationDigest": "Configuration SHA-256",
+      "batches": "Rollout percentages",
+      "validationPolicy": "Validation policy",
+      "rollbackDeployment": "Rollback deployment ID",
+      "impact": "Expected impact",
+      "rollbackPlan": "Rollback plan",
+      "reason": "Revision reason",
+      "model": "Model version and manifest",
+      "plan": "Deployment plan",
+      "ontology": "Fixed ontology",
+      "connector": "Deployment connector and policy"
+    }
   }
 }

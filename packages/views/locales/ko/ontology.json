@@ -679,5 +679,51 @@
     "apply": "마이그레이션 적용",
     "error": "버전을 비교하거나 마이그레이션할 수 없습니다. 프로세스를 새로고침하고 바인딩을 확인하세요.",
     "revoke_impact": "철회하면 이 버전으로 추가 작업을 할 수 없습니다. 실행기가 상태를 확인할 때까지 기록에는 학습이 실행 중으로 표시됩니다."
+  },
+  "release": {
+    "title": "G5 프로덕션 배포 검토",
+    "create": "배포 계획 만들기",
+    "edit": "배포 계획 수정",
+    "save": "계획 저장",
+    "request": "G5 검토 요청",
+    "review": "G5 결정",
+    "approve": "배포 계획 승인",
+    "decision_reason": "G5 결정 사유",
+    "confirm": "표시된 대상, 모델, 출시 영향 및 복구 계획을 확인했습니다.",
+    "expires": "검토 만료",
+    "references": "설정된 대상 및 정책 ID를 사용하세요. 배포 비율은 증가하는 정수로 입력하고 마지막 값은 100으로 지정하세요.",
+    "error": "배포 계획을 업데이트할 수 없습니다. 현재 근거를 새로고침하고 다시 시도하세요.",
+    "blockers": {
+      "plan_required": "G5 검토를 요청하려면 배포 계획을 만드세요.",
+      "process_changed": "프로세스 또는 온톨로지 연결이 변경되었습니다.",
+      "g4_required": "이 모델에는 유효한 G4 검수가 필요합니다.",
+      "g5_required": "프로덕션 배포에는 G5 승인이 필요합니다.",
+      "reviewer_required": "자격이 있는 G5 검토자를 지정하세요.",
+      "target_unavailable": "배포 커넥터에서 대상 또는 고정된 아티팩트를 사용할 수 없습니다.",
+      "credentials_required": "이 대상의 배포 자격 증명을 설정하세요.",
+      "monitoring_required": "이 대상의 서비스 모니터링을 설정하세요.",
+      "rollback_required": "이 대상에 검증 가능한 롤백을 설정하세요.",
+      "target_changed": "대상 구성이 변경되었습니다. 새 버전을 저장하세요.",
+      "unknown": "새로고침하여 현재 배포 조건을 확인하세요."
+    },
+    "labels": {
+      "g4": "G4 검수",
+      "rollbackModelManifest": "롤백 모델 매니페스트",
+      "rollbackProgramDigest": "롤백 프로그램 SHA-256",
+      "rollbackConfigurationDigest": "롤백 구성 SHA-256",
+      "target": "대상",
+      "programDigest": "서비스 프로그램 SHA-256",
+      "configurationDigest": "구성 SHA-256",
+      "batches": "단계별 배포 비율",
+      "validationPolicy": "검증 정책",
+      "rollbackDeployment": "롤백 배포 ID",
+      "impact": "예상 영향",
+      "rollbackPlan": "롤백 계획",
+      "reason": "수정 사유",
+      "model": "모델 버전 및 매니페스트",
+      "plan": "배포 계획",
+      "ontology": "고정 온톨로지",
+      "connector": "배포 커넥터 및 정책"
+    }
   }
 }

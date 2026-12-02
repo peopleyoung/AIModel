@@ -26,3 +26,4 @@ export type { TrainingRunAcceptance, TrainingAcceptanceReview, TrainingEvaluatio
 export type { TrainingHandoff, TrainingHandoffInput, TrainingHandoffDecision } from "../api/training-handoff-schemas";
 export * from "../api/training-iteration-schemas";
 export * from "../api/training-migration-schemas";
+export type { TrainingRelease, TrainingReleaseInput, TrainingReleaseRevision, TrainingReleaseReview, TrainingReleaseSpec } from "../api/training-release-schemas";

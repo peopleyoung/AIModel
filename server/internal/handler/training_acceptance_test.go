@@ -86,6 +86,7 @@ func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestSc
 	if output.Version.PublicationStatus != "draft" {
 		t.Fatalf("acceptance published the version: %+v", output.Version)
 	}
+	testTrainingRelease(t, scope, other, process, run, review["id"].(string))
 	assignPublicationReviewer(t, scope, "G4", 1, scope.member)
 	if revoked := get(); revoked["state"] != "invalidated" || revoked["accepted"] != nil {
 		t.Fatalf("revoked reviewer retained acceptance: %v", revoked)

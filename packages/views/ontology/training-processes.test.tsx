@@ -5,8 +5,8 @@ import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn(),iterations:vi.fn(),confirmIteration:vi.fn(),publications:vi.fn(),previewMigration:vi.fn(),confirmMigration:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer,listTrainingIterations:mocks.iterations,confirmTrainingIteration:mocks.confirmIteration,listOntologyPublications:mocks.publications,previewTrainingMigration:mocks.previewMigration,confirmTrainingMigration:mocks.confirmMigration}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn(),iterations:vi.fn(),confirmIteration:vi.fn(),publications:vi.fn(),previewMigration:vi.fn(),confirmMigration:vi.fn(),release:vi.fn(),decideRelease:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer,listTrainingIterations:mocks.iterations,confirmTrainingIteration:mocks.confirmIteration,listOntologyPublications:mocks.publications,previewTrainingMigration:mocks.previewMigration,confirmTrainingMigration:mocks.confirmMigration,trainingRelease:mocks.release,decideTrainingRelease:mocks.decideRelease}}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "owner" } };
   return { useAuthStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
@@ -204,4 +204,48 @@ it("compares the target version before confirming the exact migration", async ()
   }));
   fireEvent.change(reason, { target: { value: "Updated reason" } });
   expect(checkbox).not.toBeChecked();
+});
+
+it("requires independent production review and confirms the fixed rollout", async () => {
+  prepareReview({ ...process, stage: "data_preparation", blockedReason: "" });
+  const run = { id: "run", state: "succeeded", outputAssetId: "asset", outputVersionId: "model", inputs: [], actorId: "owner",
+    runnerId: "executor", createdAt: evidence.createdAt };
+  mocks.runs.mockResolvedValue({ items: [run], nextCursor: "" });
+  const accepted = {
+    assetId: "asset", modelVersionId: "model", trainingRunId: run.id, objective: evidence.objective, files: [],
+    run: { planReviewId: "g3" }, evaluation: {
+      source: "independent_verification", status: "completed", dataset: { versionId: "test" }, errors: [], metrics: { recall: 0.96 },
+    },
+  };
+  mocks.acceptance.mockResolvedValue({
+    workspaceId: "ws", processId: "process", runId: run.id, accepted, state: "approved", evaluations: [],
+    reviews: [{ id: "g4", state: "approved", evidence: accepted, events: [] }], canRequest: false, canRecord: false,
+  });
+  const plan = {
+    id: "release", workspaceId: "ws", processId: "process", revision: 1, contentDigest: evidence.contentDigest,
+    modelAssetId: "asset", modelVersionId: "model", modelManifest: "manifest", acceptanceReviewId: "g4", acceptanceDigest: "report",
+    ontologyDigest: evidence.ontologyDigest, ontologyVersion: 1, reason: "First release",
+    target: { environment: "production", service: "defects", connectorVersion: "test/v1", policyDigest: "policy", validationCriteria: "5 minutes healthy" },
+    spec: { target: "defects", programDigest: "sha", configurationDigest: "config", batches: [10, 100], validationPolicy: "health",
+      rollbackDeployment: "previous", impact: "Begin at 10%", rollbackPlan: "Restore previous deployment" },
+  };
+  mocks.release.mockResolvedValue({ state: "pending", blockedReason: "g5_required", current: plan, previous: null,
+    reviews: [{ id: "g5", state: "pending", canDecide: true, evidence: plan, expiresAt: evidence.createdAt,
+      events: [{ sequence: 1, actorId: "owner", operationId: "requested-g5", createdAt: evidence.createdAt, state: "pending", reason: "Review requested" }] }],
+    canEdit: true, canRequest: false,
+  });
+  mocks.decideRelease.mockRejectedValue(new Error("lost response"));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
+  const approve = await screen.findByRole("button", { name: "Approve deployment plan" });
+  expect(screen.getByText(/Production deployment requires G5 approval/)).toBeVisible();
+  expect(screen.getByText("10% → 100%")).toBeVisible();
+  expect(screen.getByText("Restore previous deployment")).toBeVisible();
+  expect(approve).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("G5 decision reason", { exact: true }), { target: { value: "Checked target and rollback" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /I confirm the target/ }));
+  fireEvent.click(approve);
+  await waitFor(() => expect(mocks.decideRelease).toHaveBeenCalledWith("ws", "process", "g5", expect.objectContaining({
+    action: "approve", contentDigest: plan.contentDigest, expectedEvent: 1, reason: "Checked target and rollback", confirmed: true,
+  })));
 });

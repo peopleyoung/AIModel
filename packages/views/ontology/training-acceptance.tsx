@@ -14,6 +14,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
 import { AppLink } from "../navigation";
+import { TrainingReleasePanel } from "./training-release";
 import { TrainingIterationProposal } from "./training-iteration";
 import { useOperationToken } from "./use-operation-token";
 
@@ -90,7 +91,6 @@ function CandidateEvidence({ data, busy, runs }: { data: TrainingRunAcceptance; 
       <AppLink href={paths.assetDetail(data.accepted.assetId, data.accepted.modelVersionId)} className="underline">
         {t($ => $.acceptance.delivered_model)}
       </AppLink>
-      <p className="text-caption">{t($ => $.acceptance.g5_required)}</p>
     </div>}
     {data.testBasis && <div className="grid gap-1 text-caption">
       <AppLink href={paths.assetDetail(data.testBasis.assetId, data.testBasis.dataset.versionId)} className="w-fit underline">
@@ -120,6 +120,8 @@ function CandidateEvidence({ data, busy, runs }: { data: TrainingRunAcceptance; 
     </div>}
     {data.reviews.map(review => <ReviewCard key={review.id} data={data} review={review} busy={busy || request.isPending} onSaved={refresh} />)}
     <TrainingIterationProposal data={data} disabled={busy || request.isPending} />
+    <TrainingReleasePanel wsId={data.workspaceId} processId={data.processId} disabled={busy}
+      accepted={data.accepted && data.reviews[0]?.state === "approved" ? data.reviews[0] : undefined} />
   </>;
 }
 

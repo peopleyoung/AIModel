@@ -679,5 +679,51 @@
     "apply": "Appliquer la migration",
     "error": "Impossible de comparer ou de migrer cette version. Actualisez le processus et vérifiez ses liaisons.",
     "revoke_impact": "La révocation bloque les opérations liées à cette version. L’entraînement reste actif dans l’historique jusqu’à confirmation de son état par l’exécuteur."
+  },
+  "release": {
+    "title": "G5 · Mise en production",
+    "create": "Créer le plan de déploiement",
+    "edit": "Réviser le plan de déploiement",
+    "save": "Enregistrer le plan",
+    "request": "Demander la revue G5",
+    "review": "Décision G5",
+    "approve": "Approuver le plan de déploiement",
+    "decision_reason": "Motif de la décision G5",
+    "confirm": "Je confirme la cible, le modèle, les effets du déploiement et le plan de reprise affichés.",
+    "expires": "Expiration de la revue",
+    "references": "Utilisez les identifiants de cible et de politique configurés. Saisissez des pourcentages entiers croissants jusqu’à 100.",
+    "error": "Impossible de mettre à jour le plan de déploiement. Actualisez les éléments et réessayez.",
+    "blockers": {
+      "plan_required": "Créez un plan de déploiement pour demander la revue G5.",
+      "process_changed": "Le processus ou ses liaisons d’ontologie ont changé.",
+      "g4_required": "Ce modèle doit disposer d’une validation G4 en cours de validité.",
+      "g5_required": "La mise en production requiert l’approbation G5.",
+      "reviewer_required": "Désignez une personne habilitée à effectuer la revue G5.",
+      "target_unavailable": "Le connecteur de déploiement ne fournit pas la cible ou les artefacts fixés.",
+      "credentials_required": "Configurez les identifiants de déploiement de cette cible.",
+      "monitoring_required": "Configurez la surveillance du service pour cette cible.",
+      "rollback_required": "Configurez un retour arrière vérifiable pour cette cible.",
+      "target_changed": "La configuration cible a changé. Enregistrez une nouvelle version.",
+      "unknown": "Actualisez la page pour vérifier les conditions de déploiement."
+    },
+    "labels": {
+      "g4": "Validation G4",
+      "rollbackModelManifest": "Manifeste du modèle de repli",
+      "rollbackProgramDigest": "SHA-256 du programme de repli",
+      "rollbackConfigurationDigest": "SHA-256 de la configuration de repli",
+      "target": "Cible",
+      "programDigest": "SHA-256 du programme de service",
+      "configurationDigest": "SHA-256 de la configuration",
+      "batches": "Pourcentages de déploiement",
+      "validationPolicy": "Politique de validation",
+      "rollbackDeployment": "ID du déploiement de repli",
+      "impact": "Impact prévu",
+      "rollbackPlan": "Plan de retour arrière",
+      "reason": "Motif de la révision",
+      "model": "Version et manifeste du modèle",
+      "plan": "Plan de déploiement",
+      "ontology": "Ontologie fixée",
+      "connector": "Connecteur et politique de déploiement"
+    }
   }
 }

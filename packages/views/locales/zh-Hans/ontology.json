@@ -679,5 +679,51 @@
     "apply": "确认迁移",
     "error": "无法比较或迁移此版本。请刷新流程并查看当前绑定。",
     "revoke_impact": "撤销将阻止使用此版本继续执行。执行器确认状态前，历史中仍会显示运行中的训练。"
+  },
+  "release": {
+    "title": "G5 生产上线审核",
+    "create": "新建部署方案",
+    "edit": "修订部署方案",
+    "save": "保存方案",
+    "request": "申请 G5 审核",
+    "review": "G5 决定",
+    "approve": "批准部署方案",
+    "decision_reason": "G5 决定原因",
+    "confirm": "我确认以上目标、模型、灰度影响和恢复方案。",
+    "expires": "审核到期时间",
+    "references": "使用已配置的目标和策略标识。灰度百分比填递增整数，最后一批填 100。",
+    "error": "无法更新部署方案。刷新当前证据后重试。",
+    "blockers": {
+      "plan_required": "上线前请创建部署方案并申请 G5 审核。",
+      "process_changed": "流程或本体绑定已变更。",
+      "g4_required": "该模型需要有效的 G4 验收。",
+      "g5_required": "生产上线需通过 G5 审核。",
+      "reviewer_required": "请指定有资格的 G5 审核人。",
+      "target_unavailable": "部署连接器无法提供此目标或固定制品。",
+      "credentials_required": "请配置此目标的部署凭据。",
+      "monitoring_required": "请配置此目标的服务监控。",
+      "rollback_required": "请配置此目标的可验证回滚能力。",
+      "target_changed": "目标配置已变更，请保存新版本。",
+      "unknown": "请刷新以核对当前部署前提。"
+    },
+    "labels": {
+      "g4": "G4 验收",
+      "rollbackModelManifest": "回滚模型清单",
+      "rollbackProgramDigest": "回滚程序 SHA-256",
+      "rollbackConfigurationDigest": "回滚配置 SHA-256",
+      "target": "部署目标",
+      "programDigest": "服务程序 SHA-256",
+      "configurationDigest": "配置 SHA-256",
+      "batches": "灰度百分比",
+      "validationPolicy": "验证策略",
+      "rollbackDeployment": "回滚部署 ID",
+      "impact": "预期影响",
+      "rollbackPlan": "回滚方案",
+      "reason": "修订原因",
+      "model": "模型版本和清单",
+      "plan": "部署方案",
+      "ontology": "固定本体",
+      "connector": "部署连接器与策略"
+    }
   }
 }

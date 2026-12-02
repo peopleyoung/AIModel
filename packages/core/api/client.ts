@@ -1,3 +1,7 @@
+import {
+  TrainingReleaseSchema, TrainingReleaseRevisionSchema, TrainingReleaseReviewSchema, trainingReleaseBody,
+  type TrainingRelease, type TrainingReleaseInput, type TrainingReleaseRevision, type TrainingReleaseReview,
+} from "./training-release-schemas";
 import { TrainingMigrationPreviewSchema, trainingMigrationBody, type TrainingMigrationPreview, type TrainingMigrationRequest, type TrainingMigrationConfirmation } from "./training-migration-schemas";
 import { TrainingIterationSchema, TrainingIterationHistorySchema, type TrainingIteration, type TrainingIterationHistory, type TrainingIterationInput } from "./training-iteration-schemas";
 import { TrainingHandoffSchema, TrainingHandoffsSchema, type TrainingHandoff, type TrainingHandoffs, type TrainingHandoffInput, type TrainingHandoffDecision } from "./training-handoff-schemas";
@@ -3212,6 +3216,52 @@ export class ApiClient {
     });
     const result = parseWithFallback<TrainingHandoff | null>(raw, TrainingHandoffSchema, null, { endpoint: "POST training handoff decision" });
     if (!result || result.processId !== processId || result.id !== id) throw new Error("Invalid training handoff decision");
+    return result;
+  }
+
+  private trainingReleasePath(wsId: string, processId: string) {
+    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/release`;
+  }
+
+  async trainingRelease(wsId: string, processId: string) {
+    const raw = await this.fetch<unknown>(this.trainingReleasePath(wsId, processId));
+    const result = parseWithFallback<TrainingRelease | null>(raw, TrainingReleaseSchema, null, { endpoint: "GET training release" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training release");
+    return result;
+  }
+
+  async saveTrainingRelease(wsId: string, processId: string, input: TrainingReleaseInput) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/revisions`, {
+      method: "POST", body: JSON.stringify(trainingReleaseBody(input)),
+    });
+    const result = parseWithFallback<TrainingReleaseRevision | null>(raw, TrainingReleaseRevisionSchema, null, { endpoint: "POST training release" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.revision !== input.expectedRevision + 1 ||
+        result.runId !== input.runId || result.acceptanceReviewId !== input.acceptanceReviewId ||
+        JSON.stringify(trainingReleaseBody(input).spec) !== JSON.stringify(trainingReleaseBody({ ...input, spec: result.spec }).spec)) throw new Error("Invalid training release revision");
+    return result;
+  }
+
+  async requestTrainingRelease(wsId: string, processId: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }),
+    });
+    const result = parseWithFallback<TrainingReleaseReview | null>(raw, TrainingReleaseReviewSchema, null, { endpoint: "POST G5 review" });
+    if (!result || result.evidence.workspaceId !== wsId || result.evidence.processId !== processId ||
+        result.evidence.revision !== input.expectedRevision || result.evidence.contentDigest !== input.contentDigest) throw new Error("Invalid G5 review");
+    return result;
+  }
+
+  async decideTrainingRelease(wsId: string, processId: string, reviewId: string, input: StageReviewDecision) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/reviews/${encodeURIComponent(reviewId)}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent,
+        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
+    });
+    const result = parseWithFallback<TrainingReleaseReview | null>(raw, TrainingReleaseReviewSchema, null, { endpoint: "POST G5 decision" });
+    if (!result || result.id !== reviewId || result.evidence.workspaceId !== wsId || result.evidence.processId !== processId ||
+        result.evidence.contentDigest !== input.contentDigest ||
+        result.events[input.expectedEvent]?.operationId !== input.clientToken) throw new Error("Invalid G5 decision");
     return result;
   }
 

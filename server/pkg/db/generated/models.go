@@ -2166,6 +2166,18 @@ type TrainingProcessTask struct {
 	InputDigest string             `json:"input_digest"`
 }
 
+type TrainingReleaseRevision struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProcessID   pgtype.UUID        `json:"process_id"`
+	Revision    int32              `json:"revision"`
+	ID          pgtype.UUID        `json:"id"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	InputDigest string             `json:"input_digest"`
+	ChangedBy   pgtype.UUID        `json:"changed_by"`
+	Document    []byte             `json:"document"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `json:"id"`
 	Name                    string             `json:"name"`

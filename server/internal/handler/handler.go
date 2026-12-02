@@ -209,6 +209,7 @@ type Handler struct {
 	AssetTransfers         *service.AssetTransferService
 	AssetTraining          *service.AssetTrainingService
 	Preannotation          *service.PreannotationService
+	TrainingReleaseTargets service.TrainingReleaseTargets
 	Queries                *db.Queries
 	ReadSelector           *dbreader.Selector
 	DB                     dbExecutor

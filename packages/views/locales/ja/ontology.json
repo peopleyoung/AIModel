@@ -679,5 +679,51 @@
     "apply": "移行を適用",
     "error": "バージョンを比較または移行できませんでした。プロセスを更新し、現在のバインディングを確認してください。",
     "revoke_impact": "取り消すと、このバージョンを使う処理が停止します。実行基盤が状態を確認するまで、履歴には学習中と表示されます。"
+  },
+  "release": {
+    "title": "G5 本番リリース審査",
+    "create": "デプロイ計画を作成",
+    "edit": "デプロイ計画を改訂",
+    "save": "計画を保存",
+    "request": "G5 審査を依頼",
+    "review": "G5 の判断",
+    "approve": "デプロイ計画を承認",
+    "decision_reason": "G5 の判断理由",
+    "confirm": "表示された対象、モデル、展開の影響、復旧計画を確認しました。",
+    "expires": "審査の有効期限",
+    "references": "設定済みの対象とポリシーの ID を使用してください。展開率は昇順の整数で入力し、最後を 100 にしてください。",
+    "error": "デプロイ計画を更新できませんでした。証拠を更新して再試行してください。",
+    "blockers": {
+      "plan_required": "G5 審査を依頼するにはデプロイ計画を作成してください。",
+      "process_changed": "プロセスまたはオントロジーの割り当てが変更されました。",
+      "g4_required": "このモデルには有効な G4 承認が必要です。",
+      "g5_required": "本番デプロイには G5 承認が必要です。",
+      "reviewer_required": "G5 の有資格の審査担当者を設定してください。",
+      "target_unavailable": "デプロイコネクタで対象または固定成果物を利用できません。",
+      "credentials_required": "この対象のデプロイ認証情報を設定してください。",
+      "monitoring_required": "この対象のサービス監視を設定してください。",
+      "rollback_required": "この対象に検証可能なロールバックを設定してください。",
+      "target_changed": "対象設定が変更されました。新しい版を保存してください。",
+      "unknown": "更新して現在のデプロイ要件を確認してください。"
+    },
+    "labels": {
+      "g4": "G4 承認",
+      "rollbackModelManifest": "ロールバック先のモデルマニフェスト",
+      "rollbackProgramDigest": "ロールバック先のプログラムの SHA-256",
+      "rollbackConfigurationDigest": "ロールバック先の設定の SHA-256",
+      "target": "対象",
+      "programDigest": "サービスプログラムの SHA-256",
+      "configurationDigest": "設定の SHA-256",
+      "batches": "段階的な展開率",
+      "validationPolicy": "検証ポリシー",
+      "rollbackDeployment": "ロールバック先のデプロイ ID",
+      "impact": "想定される影響",
+      "rollbackPlan": "ロールバック計画",
+      "reason": "改訂理由",
+      "model": "モデルのバージョンとマニフェスト",
+      "plan": "デプロイ計画",
+      "ontology": "固定オントロジー",
+      "connector": "デプロイコネクタとポリシー"
+    }
   }
 }
