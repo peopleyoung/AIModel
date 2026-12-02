@@ -100,9 +100,10 @@ type TrainingProcessLinkInput struct {
 	ClientToken      string `json:"client_token"`
 }
 type TrainingProcessContext struct {
-	Objective     TrainingObjective `json:"objective"`
-	ID            string            `json:"id"`
-	ContentDigest string            `json:"content_digest"`
+	Handoff       *TrainingHandoffEvidence `json:"handoff,omitempty"`
+	Objective     TrainingObjective        `json:"objective"`
+	ID            string                   `json:"id"`
+	ContentDigest string                   `json:"content_digest"`
 }
 type TrainingProcessService struct {
 	Queries   *db.Queries
@@ -679,24 +680,26 @@ func (s *TrainingProcessService) LinkTask(ctx context.Context, ws, id, actor pgt
 	return process, tx.Commit(ctx)
 }
 
-// resolveTask is used both at actual claim/start and at each authorized tool
-// call. The trusted task link chooses the process; callers cannot supply it.
-func (s *TrainingProcessService) resolveTask(ctx context.Context, q *db.Queries, ws, actor pgtype.UUID, task db.AgentTaskQueue) (*OntologyRoleBinding, *TrainingProcessContext, error) {
+// trainingTaskProcess derives the process only from existing task or issue links.
+func trainingTaskProcess(ctx context.Context, q *db.Queries, ws pgtype.UUID, task db.AgentTaskQueue) (pgtype.UUID, error) {
 	link, err := q.GetTrainingProcessTask(ctx, db.GetTrainingProcessTaskParams{WorkspaceID: ws, TaskID: task.ID})
-	processID := link.ProcessID
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return link.ProcessID, err
+	}
+	if !task.IssueID.Valid {
+		return pgtype.UUID{}, nil
+	}
+	issueLink, err := q.GetTrainingProcessIssue(ctx, db.GetTrainingProcessIssueParams{WorkspaceID: ws, IssueID: task.IssueID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		if !task.IssueID.Valid {
-			return nil, nil, nil
-		}
-		issueLink, e := q.GetTrainingProcessIssue(ctx, db.GetTrainingProcessIssueParams{WorkspaceID: ws, IssueID: task.IssueID})
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil, nil, nil
-		}
-		if e != nil {
-			return nil, nil, e
-		}
-		processID = issueLink.ProcessID
-	} else if err != nil {
+		return pgtype.UUID{}, nil
+	}
+	return issueLink.ProcessID, err
+}
+
+// resolveTask is used at claim, start and authorized tool calls.
+func (s *TrainingProcessService) resolveTask(ctx context.Context, q *db.Queries, ws, actor pgtype.UUID, task db.AgentTaskQueue) (*OntologyRoleBinding, *TrainingProcessContext, error) {
+	processID, err := trainingTaskProcess(ctx, q, ws, task)
+	if err != nil || !processID.Valid {
 		return nil, nil, err
 	}
 
@@ -715,7 +718,11 @@ func (s *TrainingProcessService) resolveTask(ctx context.Context, q *db.Queries,
 	if !ok {
 		return nil, nil, ErrTrainingProcessWaiting
 	}
-	return &b, &TrainingProcessContext{ID: process.ID, ContentDigest: process.ContentDigest, Objective: process.Objective}, nil
+	handoff, err := activeTrainingHandoff(ctx, q, ws, task, process, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &b, &TrainingProcessContext{ID: process.ID, ContentDigest: process.ContentDigest, Objective: process.Objective, Handoff: handoff}, nil
 }
 
 func (s *TrainingProcessService) ReviewHistory(ctx context.Context, ws, id, actor pgtype.UUID, before time.Time, beforeID pgtype.UUID) ([]TrainingProcessReview, error) {

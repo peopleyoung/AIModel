@@ -595,5 +595,37 @@
       "reject": "모델 거부",
       "revoke": "인수 취소"
     }
+  },
+  "handoff": {
+    "title": "단계 인계",
+    "refresh": "현재 진행 상황 확인",
+    "offer": "인계 요청",
+    "empty": "인계 기록이 없습니다.",
+    "error": "인계를 업데이트하지 못했습니다. 작업, 현재 단계 및 수신자의 권한을 확인한 후 다시 시도하세요.",
+    "no_task": "먼저 수신자의 대기 중인 작업을 연결하세요.",
+    "task": "수신 작업",
+    "source_task": "이전 작업",
+    "next_work": "다음 작업",
+    "save": "인계 저장",
+    "from": "요청자",
+    "stage": "인계 시점의 단계",
+    "g1": "G1 승인",
+    "record": "처리 기록",
+    "states": {
+      "offered": "수락 대기 중",
+      "claimed": "수락됨",
+      "returned": "반려됨",
+      "rejected": "거부됨",
+      "unknown": "알 수 없음"
+    },
+    "blocked": {
+      "task_unavailable": "수신 작업을 사용할 수 없습니다.",
+      "basis_changed": "고정된 단계 또는 검토 증거가 변경되었습니다.",
+      "recipient_unavailable": "수신자는 더 이상 이 작업을 수행할 자격이 없습니다."
+    },
+    "actions": {
+      "return": "인계 반려",
+      "reject": "인계 거부"
+    }
   }
 }

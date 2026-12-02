@@ -1233,6 +1233,7 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		{name: "delete training evaluation evidence", run: func() error { return qtx.DeleteWorkspaceTrainingEvaluationEvidence(ctx, requester.WorkspaceID) }},
 		{name: "delete training plan revisions", run: func() error { return qtx.DeleteWorkspaceTrainingPlanRevisions(ctx, requester.WorkspaceID) }},
 		{name: "delete training dataset revisions", run: func() error { return qtx.DeleteWorkspaceTrainingDatasetRevisions(ctx, requester.WorkspaceID) }},
+		{name: "delete training process handoffs", run: func() error { return qtx.DeleteWorkspaceTrainingHandoffs(ctx, requester.WorkspaceID) }},
 		{name: "delete training process issues", run: func() error { return qtx.DeleteWorkspaceTrainingProcessIssues(ctx, requester.WorkspaceID) }},
 		{name: "delete training process tasks", run: func() error { return qtx.DeleteWorkspaceTrainingProcessTasks(ctx, requester.WorkspaceID) }},
 		{name: "delete training process revisions", run: func() error { return qtx.DeleteWorkspaceTrainingProcessRevisions(ctx, requester.WorkspaceID) }},

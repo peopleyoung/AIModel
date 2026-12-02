@@ -595,5 +595,37 @@
       "reject": "Rejeter le modèle",
       "revoke": "Révoquer l’acceptation"
     }
+  },
+  "handoff": {
+    "title": "Passations entre étapes",
+    "refresh": "Vérifier l’avancement",
+    "offer": "Proposer une passation",
+    "empty": "Aucune passation.",
+    "error": "La passation n’a pas pu être modifiée. Vérifiez la tâche, l’étape et les droits du destinataire avant de réessayer.",
+    "no_task": "Associez d’abord une tâche en attente du destinataire.",
+    "task": "Tâche destinataire",
+    "source_task": "Tâche précédente",
+    "next_work": "Travail à poursuivre",
+    "save": "Enregistrer la passation",
+    "from": "Proposée par",
+    "stage": "Étape lors de la passation",
+    "g1": "Approbation G1",
+    "record": "Résolution",
+    "states": {
+      "offered": "En attente de prise en charge",
+      "claimed": "Prise en charge",
+      "returned": "Renvoyée",
+      "rejected": "Refusée",
+      "unknown": "Inconnu"
+    },
+    "blocked": {
+      "task_unavailable": "La tâche destinataire est indisponible.",
+      "basis_changed": "L’étape figée ou les preuves de revue ont changé.",
+      "recipient_unavailable": "Le destinataire n’est plus habilité pour cette tâche."
+    },
+    "actions": {
+      "return": "Renvoyer la passation",
+      "reject": "Refuser la passation"
+    }
   }
 }

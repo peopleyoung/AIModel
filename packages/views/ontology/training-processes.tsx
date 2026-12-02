@@ -14,6 +14,7 @@ import { TrainingRunCard } from "../assets/asset-training";
 import { useOperationToken } from "./use-operation-token";
 import { TrainingAcceptancePanel } from "./training-acceptance";
 import { TrainingAuthorizationPanel } from "./training-authorization";
+import { TrainingHandoffPanel } from "./training-handoff";
 import { TrainingPlanPanel } from "./training-plan";
 import { TrainingDatasetPanel } from "./training-dataset";
 
@@ -111,6 +112,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {request.isError && <p role="alert">{t($ => $.training.error)}</p>}
     <TrainingReviewHistory wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
     <TrainingTaskLinks wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
+    {item.compatible && item.stage !== "unknown" && <TrainingHandoffPanel process={item} />}
     {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} process={item} />}
     {item.compatible && item.stage !== "unknown" && <TrainingAuthorizationPanel wsId={wsId} processId={id} />}
     {item.compatible && item.stage === "data_preparation" && <TrainingPlanPanel wsId={wsId} processId={id} />}

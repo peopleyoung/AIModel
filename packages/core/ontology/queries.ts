@@ -143,3 +143,12 @@ export function trainingRunAcceptanceOptions(wsId: string, processId: string, ru
     enabled: !!wsId && !!processId && !!runId,
   });
 }
+
+export function trainingHandoffsOptions(wsId: string, processId: string, before = "") {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "handoffs", processId, before],
+    queryFn: () => api.listTrainingHandoffs(wsId, processId, before),
+    enabled: !!wsId && !!processId,
+    refetchInterval: 10000,
+  });
+}

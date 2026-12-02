@@ -1,3 +1,4 @@
+import { TrainingHandoffSchema, TrainingHandoffsSchema, type TrainingHandoff, type TrainingHandoffs, type TrainingHandoffInput, type TrainingHandoffDecision } from "./training-handoff-schemas";
 import { TrainingAcceptanceReviewSchema, TrainingEvaluationEvidenceSchema, TrainingRunAcceptanceSchema, type TrainingAcceptanceReview, type TrainingEvaluationEvidence, type TrainingRunAcceptance, type TrainingEvaluationInput } from "./training-acceptance-schemas";
 import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
 import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
@@ -3116,6 +3117,37 @@ export class ApiClient {
     );
     if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
     return { items: result.items, nextCursor: result.nextCursor };
+  }
+
+  private trainingHandoffPath(wsId: string, processId: string) {
+    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/handoffs`;
+  }
+
+  async listTrainingHandoffs(wsId: string, processId: string, before = "") {
+    const path = this.trainingHandoffPath(wsId, processId);
+    const raw = await this.fetch<unknown>(before ? `${path}?before=${encodeURIComponent(before)}` : path);
+    const result = parseWithFallback<TrainingHandoffs | null>(raw, TrainingHandoffsSchema, null, { endpoint: "GET training handoffs" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training handoff history");
+    return result;
+  }
+
+  async createTrainingHandoff(wsId: string, processId: string, input: TrainingHandoffInput) {
+    const raw = await this.fetch<unknown>(this.trainingHandoffPath(wsId, processId), {
+      method: "POST", body: JSON.stringify({ task_id: input.taskId, source_task_id: input.sourceTaskId,
+        expected_revision: input.expectedRevision, next_work: input.nextWork, client_token: input.clientToken }),
+    });
+    const result = parseWithFallback<TrainingHandoff | null>(raw, TrainingHandoffSchema, null, { endpoint: "POST training handoff" });
+    if (!result || result.processId !== processId || result.taskId !== input.taskId) throw new Error("Invalid training handoff");
+    return result;
+  }
+
+  async decideTrainingHandoff(wsId: string, processId: string, id: string, input: TrainingHandoffDecision) {
+    const raw = await this.fetch<unknown>(`${this.trainingHandoffPath(wsId, processId)}/${encodeURIComponent(id)}/decision`, {
+      method: "POST", body: JSON.stringify({ action: input.action, reason: input.reason, client_token: input.clientToken }),
+    });
+    const result = parseWithFallback<TrainingHandoff | null>(raw, TrainingHandoffSchema, null, { endpoint: "POST training handoff decision" });
+    if (!result || result.processId !== processId || result.id !== id) throw new Error("Invalid training handoff decision");
+    return result;
   }
 
   private trainingAcceptancePath(wsId: string, processId: string, runId: string) {

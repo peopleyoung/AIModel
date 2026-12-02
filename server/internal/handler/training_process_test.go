@@ -14,7 +14,7 @@ func trainingProcessScope(t *testing.T, connectors ...string) (ontologyMaterialT
 	s, c := publicationScope(t)
 	assignPublicationReviewer(t, s, "G0", 0, s.owner)
 	decidePublication(t, s, c, preparePublicationReview(t, s, c), "approve", 200)
-	for _, table := range []string{"ontology_role_binding", "ontology_run_binding", "training_process", "training_process_revision", "training_process_task", "training_process_issue"} {
+	for _, table := range []string{"ontology_role_binding", "ontology_run_binding", "training_process", "training_process_revision", "training_process_task", "training_process_issue", "training_process_handoff"} {
 		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE workspace_id=$1", s.ws)
 	}
 	runtime := dbfx.Runtime(t, "Training process runtime", map[string]any{"workspace_id": s.ws, "owner_id": s.owner})

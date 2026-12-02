@@ -455,6 +455,17 @@ func (s *OntologyBindingService) resolveRun(ctx context.Context, q *db.Queries, 
 			return nil, err
 		}
 	}
+	if pin && process != nil && process.Handoff != nil {
+		id, err := util.ParseUUID(process.Handoff.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := q.ClaimTrainingHandoff(ctx, db.ClaimTrainingHandoffParams{
+			WorkspaceID: ws, ID: id, ClaimAttempt: pgtype.Int4{Int32: task.Attempt, Valid: true}, ClaimDispatchedAt: task.DispatchedAt,
+		}); err != nil {
+			return nil, err
+		}
+	}
 	return &run, nil
 }
 

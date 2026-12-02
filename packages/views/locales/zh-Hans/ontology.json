@@ -595,5 +595,37 @@
       "reject": "拒绝模型",
       "revoke": "撤销验收"
     }
+  },
+  "handoff": {
+    "title": "阶段交接",
+    "refresh": "核对当前进度",
+    "offer": "发起交接",
+    "empty": "暂无交接。",
+    "error": "交接操作未完成。请核对任务、当前阶段和接收人的权限后重试。",
+    "no_task": "请先关联接收人已有的待领取任务。",
+    "task": "接收任务",
+    "source_task": "前序任务",
+    "next_work": "待办",
+    "save": "保存交接",
+    "from": "发起人",
+    "stage": "交接时的阶段",
+    "g1": "G1 批准记录",
+    "record": "处理记录",
+    "states": {
+      "offered": "待领取",
+      "claimed": "已领取",
+      "returned": "已退回",
+      "rejected": "已拒绝",
+      "unknown": "未知"
+    },
+    "blocked": {
+      "task_unavailable": "接收任务不可用。",
+      "basis_changed": "固定阶段或审核证据已变化。",
+      "recipient_unavailable": "接收人已失去此任务的资格。"
+    },
+    "actions": {
+      "return": "退回交接",
+      "reject": "拒绝交接"
+    }
   }
 }

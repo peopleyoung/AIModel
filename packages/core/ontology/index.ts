@@ -23,3 +23,4 @@ export type { PreannotationReview, TrainingDataset, TrainingDatasetInput, Traini
 export type { TrainingAuthorization, TrainingAuthorizationInput } from "../api/training-authorization-schemas";
 export type { TrainingPlan, TrainingPlanInput, TrainingPlanReview, TrainingPlanRevision } from "../api/training-plan-schemas";
 export type { TrainingRunAcceptance, TrainingAcceptanceReview, TrainingEvaluationEvidence, TrainingEvaluationInput } from "../api/training-acceptance-schemas";
+export type { TrainingHandoff, TrainingHandoffInput, TrainingHandoffDecision } from "../api/training-handoff-schemas";

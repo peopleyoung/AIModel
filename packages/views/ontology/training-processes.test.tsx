@@ -5,8 +5,8 @@ import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn(),authorization:vi.fn(),plan:vi.fn(),runs:vi.fn(),acceptance:vi.fn(),handoffs:vi.fn(),offer:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory,trainingInputAuthorization:mocks.authorization,trainingPlan:mocks.plan,listProcessTrainingRuns:mocks.runs,trainingRunAcceptance:mocks.acceptance,listTrainingHandoffs:mocks.handoffs,createTrainingHandoff:mocks.offer}}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "owner" } };
   return { useAuthStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
@@ -17,6 +17,7 @@ vi.mock("@multica/core/paths", async original => {
 });
 beforeEach(()=>{
  mocks.runs.mockResolvedValue({ items: [], nextCursor: "" });
+ mocks.handoffs.mockResolvedValue({ items: [], nextBefore: "" });
  mocks.plan.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,revisions:[],reviews:[],runners:[],state:"waiting",blockedReason:"runner_unavailable",authorizationState:"inputs_required",dataset:null,canEdit:false,canRequest:false});
  mocks.authorization.mockResolvedValue({workspaceId:"ws",processId:"process",scope:null,scopeDigest:"",state:"inputs_required",g2State:"waiting",canAuthorize:false,canRevoke:false,approval:null,history:[]});
  mocks.dataset.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,inputs:[],checks:[],reviews:[],state:"waiting",canEdit:false,canRequest:false,blockedReason:"g1_required"});mocks.datasetHistory.mockResolvedValue({items:[],nextBefore:0});mocks.reviews.mockResolvedValue({items:[],nextBefore:""});mocks.decide.mockRejectedValue(new Error("lost response"));mocks.list.mockResolvedValue({items:[],nextBefore:""});mocks.bindings.mockResolvedValue({items:[{id:"binding",squadId:"squad",usable:true,state:"active",agentId:"agent",consumer:{role:"Trainer",version:1}}]});mocks.members.mockResolvedValue([{user_id:"owner",name:"Business owner",email:"owner@example.test"}]);mocks.squads.mockResolvedValue([{id:"squad",name:"Training squad"}]);mocks.save.mockRejectedValue(new Error("lost response"));mocks.history.mockResolvedValue({items:[],nextBefore:0});
@@ -114,4 +115,21 @@ it("links the verified candidate to the process run and its submission evidence"
   expect(screen.getByText("These evaluations use different conditions or lack comparable metrics.")).toBeVisible();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 
+});
+
+it("offers work to an existing linked task at the current revision", async () => {
+  prepareReview({
+    ...process, stage: "data_preparation", blockedReason: "", revision: 2,
+    tasks: [{ taskId: "queued-task", agentId: "agent", issueId: "issue", status: "queued", attempt: 0, linkedBy: "owner" }],
+  });
+  mocks.offer.mockResolvedValue({ id: "handoff" });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Repair training/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Offer handoff" }));
+  fireEvent.change(screen.getByLabelText("Recipient task"), { target: { value: "queued-task" } });
+  fireEvent.change(screen.getByLabelText("Next work"), { target: { value: "Verify the reviewed dataset delivery." } });
+  fireEvent.click(screen.getByRole("button", { name: "Save handoff" }));
+  await waitFor(() => expect(mocks.offer).toHaveBeenCalledWith("ws", "process", expect.objectContaining({
+    taskId: "queued-task", expectedRevision: 2, nextWork: "Verify the reviewed dataset delivery.",
+  })));
 });

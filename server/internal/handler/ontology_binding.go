@@ -122,14 +122,25 @@ func (h *Handler) GetTaskOntologyRoleConsumer(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	var progress *service.TrainingHandoffProgress
+	if run.TrainingProcess != nil && run.TrainingProcess.Handoff != nil {
+		recovered, err := h.trainingDatasets().RecoverHandoff(r.Context(), ws, task, *run.TrainingProcess.Handoff)
+		if err != nil {
+			publicationError(w, err)
+			return
+		}
+		progress = &recovered
+	}
 	writeJSON(w, 200, struct {
 		*service.OntologyRunBinding
 		*service.TrainingExecutionView
-	}{run, training})
+		Progress *service.TrainingHandoffProgress `json:"training_process_progress,omitempty"`
+	}{run, training, progress})
 }
 
 func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, runtime db.AgentRuntime, resp *AgentTaskResponse, useRefs bool) error {
-	run, err := h.ontologyBindings().ResolveRun(r.Context(), runtime.WorkspaceID, runtime.OwnerID, task, true)
+	compatible := requestHasClientCapability(r, "ontology-behaviors-v1")
+	run, err := h.ontologyBindings().ResolveRun(r.Context(), runtime.WorkspaceID, runtime.OwnerID, task, compatible)
 	if err != nil {
 		return err
 	}
@@ -153,7 +164,7 @@ func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, r
 	if run == nil {
 		return nil
 	}
-	if !requestHasClientCapability(r, "ontology-behaviors-v1") {
+	if !compatible {
 		return fmt.Errorf("%w: update the daemon for ontology behavior restrictions", service.ErrOntologyExtractionConflict)
 	}
 	resp.Ontology = run

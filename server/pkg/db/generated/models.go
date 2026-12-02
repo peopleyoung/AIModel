@@ -2101,6 +2101,26 @@ type TrainingProcess struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingProcessHandoff struct {
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	ProcessID             pgtype.UUID        `json:"process_id"`
+	ID                    pgtype.UUID        `json:"id"`
+	TaskID                pgtype.UUID        `json:"task_id"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RecipientUserID       pgtype.UUID        `json:"recipient_user_id"`
+	OperationID           pgtype.UUID        `json:"operation_id"`
+	RequestDigest         string             `json:"request_digest"`
+	Document              []byte             `json:"document"`
+	State                 string             `json:"state"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	ResolvedAt            pgtype.Timestamptz `json:"resolved_at"`
+	ResolvedBy            pgtype.UUID        `json:"resolved_by"`
+	ResolutionOperationID pgtype.UUID        `json:"resolution_operation_id"`
+	ResolutionReason      string             `json:"resolution_reason"`
+	ClaimAttempt          pgtype.Int4        `json:"claim_attempt"`
+	ClaimDispatchedAt     pgtype.Timestamptz `json:"claim_dispatched_at"`
+}
+
 type TrainingProcessIssue struct {
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	IssueID     pgtype.UUID        `json:"issue_id"`

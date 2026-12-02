@@ -595,5 +595,37 @@
       "reject": "Reject model",
       "revoke": "Revoke acceptance"
     }
+  },
+  "handoff": {
+    "title": "Stage handoffs",
+    "refresh": "Check current progress",
+    "offer": "Offer handoff",
+    "empty": "No handoffs yet.",
+    "error": "Could not update the handoff. Check the task, current stage and recipient’s access, then retry.",
+    "no_task": "Link an existing queued task for the recipient first.",
+    "task": "Recipient task",
+    "source_task": "Previous task",
+    "next_work": "Next work",
+    "save": "Save handoff",
+    "from": "Offered by",
+    "stage": "Stage at handoff",
+    "g1": "G1 approval",
+    "record": "Resolution",
+    "states": {
+      "offered": "Awaiting claim",
+      "claimed": "Claimed",
+      "returned": "Returned",
+      "rejected": "Rejected",
+      "unknown": "Unknown"
+    },
+    "blocked": {
+      "task_unavailable": "The recipient task is unavailable.",
+      "basis_changed": "The fixed phase or review evidence has changed.",
+      "recipient_unavailable": "The recipient no longer qualifies for this task."
+    },
+    "actions": {
+      "return": "Return handoff",
+      "reject": "Reject handoff"
+    }
   }
 }
