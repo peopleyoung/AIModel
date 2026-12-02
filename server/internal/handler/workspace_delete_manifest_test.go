@@ -20,6 +20,17 @@ const (
 // teardown. Adding a table requires an explicit ownership decision here; the
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
+	"training_deployment":                workspaceDelete,
+	"training_evaluation_evidence":       workspaceDelete,
+	"training_feedback_revision":         workspaceDelete,
+	"training_iteration":                 workspaceDelete,
+	"training_monitor_policy":            workspaceDelete,
+	"training_monitor_signal":            workspaceDelete,
+	"training_plan_revision":             workspaceDelete,
+	"training_process_handoff":           workspaceDelete,
+	"training_release_pause":             workspaceDelete,
+	"training_release_revision":          workspaceDelete,
+	"training_rollback":                  workspaceDelete,
 	"training_dataset_revision":          workspaceDelete,
 	"training_process_issue":             workspaceDelete,
 	"training_process":                   workspaceDelete,
