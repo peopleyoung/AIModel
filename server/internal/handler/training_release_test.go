@@ -128,6 +128,7 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 					ClientToken: uuid.NewString(), Reason: "Submit independently approved change", Confirmed: true}, params...)).Want(want)
 			if target == "defect-service" {
 				testTrainingRollback(t, scope, other, process, connector.deploymentID, connector)
+				testTrainingFeedback(t, scope, other, process, connector.deploymentID)
 			}
 		}
 		if connector.submissions != 2 || connector.request.Plan.Target.Service != "unrelated-service" {

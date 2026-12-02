@@ -435,6 +435,8 @@
       "annotation_state": "Un négatif confirmé ne doit pas avoir d’annotation ; un positif revu doit en avoir.",
       "geometry": "La géométrie des annotations est invalide pour cette tâche.",
       "unsupported_task": "Ce format prend en charge classification, détection et segmentation.",
+      "feedback_review_required": "Examinez la correction avant d’utiliser l’exemple de production pour l’entraînement.",
+      "feedback_in_fixed_test": "Les retours de production ne peuvent pas intégrer le test fixe ni la validation.",
       "latest_review_required": "Récupérez et confirmez la dernière révision humaine et résolvez les modifications en attente.",
       "too_many_files": "Cette entrée dépasse la limite d’inventaire de 1 001 fichiers.",
       "too_many_samples": "Cette entrée dépasse la limite de 1 000 échantillons."
@@ -850,6 +852,48 @@
       "observation_mismatch": "Le service observé ne correspond pas au retour arrière confirmé.",
       "connector_unavailable": "Connecteur indisponible. Coordonnez le rétablissement avec l’opérateur de production.",
       "current_service_unconfirmed": "Impossible de vérifier le service actuel pour le retour arrière."
+    }
+  },
+  "feedback": {
+    "title": "Retours de production",
+    "record": "Consigner un retour",
+    "error": "Impossible de mettre à jour le retour. Vérifiez la source, puis actualisez.",
+    "material": "ID du document source",
+    "material_revision": "Version de la source",
+    "signal": "ID du signal de supervision",
+    "candidate": "Version candidate du jeu de données",
+    "correct": "Correction",
+    "review": "Examen",
+    "training_data": "Entraînement et jeu de données",
+    "objective": "Empreinte de l’objectif",
+    "propose": "Proposer une itération",
+    "history": "Historique des révisions",
+    "kind": "Type de source",
+    "summary": "Résumé",
+    "private_help": "Référencez la source enregistrée. N’incluez ni données brutes ni secrets dans le résumé.",
+    "candidate_help": "Enregistrez et vérifiez une nouvelle version avec l’exemple corrigé dans l’ensemble d’entraînement. Conservez le test fixe.",
+    "manifest": "SHA-256 du manifeste",
+    "confirm": "J’ai vérifié la correction et sa source.",
+    "save": "Enregistrer le retour",
+    "direction": "Axes d’amélioration",
+    "iteration_help": "Confirmez la proposition dans l’historique des itérations. Le nouveau processus commence à G1 et conserve le test fixe.",
+    "kinds": {
+      "signal": "Signal de supervision",
+      "opinion": "Avis humain",
+      "sample": "Exemple de production",
+      "verified_fact": "Fait vérifié",
+      "unknown": "Source inconnue"
+    },
+    "states": {
+      "recorded": "Consigné",
+      "corrected": "En attente d’examen",
+      "reviewed": "Examiné",
+      "unknown": "État inconnu"
+    },
+    "scopes": {
+      "workspace": "Espace de travail",
+      "maintainers": "Responsables",
+      "unknown": "Accès inconnu"
     }
   }
 }

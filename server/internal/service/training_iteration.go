@@ -53,6 +53,7 @@ type trainingIterationProposal struct {
 	TestRevised     bool                       `json:"test_revised"`
 	TestSource      string                     `json:"test_source,omitempty"`
 	TestSplitDigest string                     `json:"test_split_digest"`
+	Feedback        *TrainingIterationFeedback `json:"feedback,omitempty"`
 }
 
 type TrainingIteration struct {
@@ -155,30 +156,38 @@ func (s *TrainingDatasetService) canProposeIteration(ctx context.Context, q *db.
 	return q.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad, MemberType: "member", MemberID: actor})
 }
 
+func validIterationDirection(name, rationale string, selected []string, objective *TrainingObjective) bool {
+	if !boundedEvaluationText(name, 160) || !boundedEvaluationText(rationale, 4000) || len(selected) == 0 {
+		return false
+	}
+	areas := []string{"data", "objective", "code", "parameters", "resources", "ontology"}
+	seen := map[string]bool{}
+	for _, area := range selected {
+		if !slices.Contains(areas, area) || seen[area] {
+			return false
+		}
+		seen[area] = true
+	}
+	if (objective != nil) != seen["objective"] {
+		return false
+	}
+	if objective != nil {
+		for _, value := range []string{objective.Goal, objective.Scope, objective.SuccessCriteria, objective.EvaluationProtocol} {
+			if !boundedEvaluationText(value, 8000) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *TrainingDatasetService) ProposeTrainingIteration(ctx context.Context, ws, process, run, review, actor pgtype.UUID, input TrainingIterationInput) (TrainingIteration, error) {
 	var out TrainingIteration
 	op, err := util.ParseUUID(input.ClientToken)
 	if err != nil || input.ReturnEvent < 2 || !assetSHA.MatchString(input.EvidenceDigest) ||
-		!boundedEvaluationText(input.Name, 160) || !boundedEvaluationText(input.Rationale, 4000) || len(input.Areas) == 0 {
+		!validIterationDirection(input.Name, input.Rationale, input.Areas, input.Objective) ||
+		(input.TestRevision != nil && !slices.Contains(input.Areas, "data")) {
 		return out, ErrOntologyExtractionInvalid
-	}
-	areas := []string{"data", "objective", "code", "parameters", "resources", "ontology"}
-	seen := map[string]bool{}
-	for _, area := range input.Areas {
-		if !slices.Contains(areas, area) || seen[area] {
-			return out, ErrOntologyExtractionInvalid
-		}
-		seen[area] = true
-	}
-	if (input.Objective != nil) != seen["objective"] || input.TestRevision != nil && !seen["data"] {
-		return out, ErrOntologyExtractionInvalid
-	}
-	if input.Objective != nil {
-		for _, value := range []string{input.Objective.Goal, input.Objective.Scope, input.Objective.SuccessCriteria, input.Objective.EvaluationProtocol} {
-			if !boundedEvaluationText(value, 8000) {
-				return out, ErrOntologyExtractionInvalid
-			}
-		}
 	}
 	tx, q, err := s.Processes.publications().begin(ctx, ws, actor)
 	if err != nil {
@@ -330,7 +339,23 @@ func (s *TrainingDatasetService) ConfirmTrainingIteration(ctx context.Context, w
 	if err != nil {
 		return out, err
 	}
-	basis, _, event, err := s.iterationSource(ctx, q, ws, process, run, review, actor, out.ReturnEvent.Sequence, out.EvidenceDigest)
+	var basis trainingEvaluationBasis
+	var event StageReviewEvent
+	if out.Feedback == nil {
+		basis, _, event, err = s.iterationSource(ctx, q, ws, process, run, review, actor, out.ReturnEvent.Sequence, out.EvidenceDigest)
+	} else {
+		var feedback TrainingFeedback
+		var source TrainingAcceptanceReview
+		feedback, basis, source, err = s.feedbackIterationSource(ctx, q, ws, process, actor, *out.Feedback)
+		if err == nil {
+			if source.ID != out.ReviewID || source.ContentDigest != out.EvidenceDigest ||
+				(feedback.Candidate == nil) != (out.Feedback.Candidate == nil) ||
+				(feedback.Candidate != nil && *feedback.Candidate != *out.Feedback.Candidate) {
+				return out, ErrOntologyExtractionConflict
+			}
+			event = source.Events[len(source.Events)-1]
+		}
+	}
 	if err != nil {
 		return out, err
 	}
@@ -481,6 +506,9 @@ func (s *TrainingDatasetService) iterationTestRevision(ctx context.Context, q *d
 // The original test content stays fixed even when its containing training
 // dataset receives a new version. Separate evaluation assets remain exact.
 func (i TrainingIteration) allowsDataset(in TrainingDatasetInput, inputs []DatasetInventory) bool {
+	if i.Feedback != nil && i.Feedback.Candidate != nil && in.Dataset != *i.Feedback.Candidate {
+		return false
+	}
 	if i.TestSeparate {
 		if in.Evaluation == nil || *in.Evaluation != i.TestBasis.Dataset {
 			return false

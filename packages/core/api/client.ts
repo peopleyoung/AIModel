@@ -1,4 +1,8 @@
 import {
+  TrainingFeedbackSchema, TrainingFeedbackListSchema, type TrainingFeedback, type TrainingFeedbackList,
+  type TrainingFeedbackInput, type TrainingFeedbackIterationInput,
+} from "./training-feedback-schemas";
+import {
   TrainingRollbackSchema, TrainingRollbacksSchema, type TrainingRollbackDecision, type TrainingRollback, type TrainingRollbacks,
 } from "./training-rollback-schemas";
 import { TrainingMonitoringSchema, type TrainingMonitorInput, type TrainingMonitoring } from "./training-monitor-schemas";
@@ -3378,6 +3382,49 @@ export class ApiClient {
     const result = parseWithFallback<TrainingReleasePause | null>(raw, TrainingReleasePauseSchema, null, { endpoint: "POST resume training release" });
     if (!result || result.id !== pauseId || result.resumeOperationId !== input.clientToken || result.resumeReason !== input.reason ||
         !result.resumedAt || !result.resumedBy) throw new Error("Invalid training release resumption");
+    return result;
+  }
+
+  private trainingFeedbackPath(wsId: string, processId: string, deploymentId: string, feedbackId = "") {
+    const suffix = feedbackId ? `/${encodeURIComponent(feedbackId)}` : "";
+    return `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/feedback${suffix}`;
+  }
+
+  async listTrainingFeedback(wsId: string, processId: string, deploymentId: string, feedbackId?: string) {
+    const raw = await this.fetch<unknown>(this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId));
+    const result = parseWithFallback<TrainingFeedbackList | null>(raw, TrainingFeedbackListSchema, null, { endpoint: "GET training feedback" });
+    if (!result || result.deploymentId !== deploymentId || result.items.some(item => item.basis.deploymentId !== deploymentId ||
+      item.basis.processId !== processId || (feedbackId && item.id !== feedbackId))) throw new Error("Invalid training feedback");
+    return result;
+  }
+
+  async writeTrainingFeedback(wsId: string, processId: string, deploymentId: string, feedbackId: string, input: TrainingFeedbackInput) {
+    const action = { action: input.action, summary: input.summary, client_token: input.clientToken };
+    const body = input.action === "record" ? { ...action, kind: input.kind, material: input.material, signal_id: input.signalId } :
+      { ...action, expected_revision: input.expectedRevision, expected_digest: input.expectedDigest, confirmed: input.confirmed,
+        candidate: input.candidate ? { version_id: input.candidate.versionId, manifest_digest: input.candidate.manifestDigest } : undefined };
+    const raw = await this.fetch<unknown>(this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId), {
+      method: "POST", body: JSON.stringify(body),
+    });
+    const result = parseWithFallback<TrainingFeedback | null>(raw, TrainingFeedbackSchema, null, { endpoint: "POST training feedback" });
+    if (!result || result.basis.deploymentId !== deploymentId || result.basis.processId !== processId || result.operationId !== input.clientToken ||
+      (input.action === "record" ? result.revision !== 1 || result.state !== "recorded" :
+        result.id !== feedbackId || result.revision !== input.expectedRevision + 1 || result.state !== (input.action === "correct" ? "corrected" : "reviewed"))) {
+      throw new Error("Invalid training feedback receipt");
+    }
+    return result;
+  }
+
+  async proposeTrainingFeedbackIteration(wsId: string, processId: string, deploymentId: string, feedbackId: string, input: TrainingFeedbackIterationInput) {
+    const raw = await this.fetch<unknown>(`${this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId)}/iteration`, {
+      method: "POST", body: JSON.stringify({ client_token: input.clientToken, expected_digest: input.expectedDigest,
+        name: input.name, rationale: input.rationale, areas: input.areas }),
+    });
+    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST feedback iteration" });
+    if (!result || result.processId !== processId || result.feedback?.id !== feedbackId || result.feedback.deploymentId !== deploymentId ||
+      result.feedback.digest !== input.expectedDigest) {
+      throw new Error("Invalid training feedback iteration");
+    }
     return result;
   }
 

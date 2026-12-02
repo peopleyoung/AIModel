@@ -192,3 +192,10 @@ export function trainingRollbacksOptions(wsId: string, processId: string, deploy
     queryFn: () => api.listTrainingRollbacks(wsId, processId, deploymentId),
   });
 }
+
+export function trainingFeedbackOptions(wsId: string, processId: string, deploymentId: string, feedbackId = "") {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), processId, "feedback", deploymentId, feedbackId],
+    queryFn: () => api.listTrainingFeedback(wsId, processId, deploymentId, feedbackId),
+  });
+}

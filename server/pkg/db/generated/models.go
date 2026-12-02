@@ -2096,6 +2096,24 @@ type TrainingEvaluationEvidence struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingFeedbackRevision struct {
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ProcessID          pgtype.UUID        `json:"process_id"`
+	DeploymentID       pgtype.UUID        `json:"deployment_id"`
+	FeedbackID         pgtype.UUID        `json:"feedback_id"`
+	Revision           int32              `json:"revision"`
+	OperationID        pgtype.UUID        `json:"operation_id"`
+	ActorID            pgtype.UUID        `json:"actor_id"`
+	AccessScope        string             `json:"access_scope"`
+	State              string             `json:"state"`
+	SampleSha256       string             `json:"sample_sha256"`
+	CandidateVersionID pgtype.UUID        `json:"candidate_version_id"`
+	InputDigest        string             `json:"input_digest"`
+	ContentDigest      string             `json:"content_digest"`
+	Document           []byte             `json:"document"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrainingIteration struct {
 	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
 	ProcessID               pgtype.UUID        `json:"process_id"`

@@ -435,6 +435,8 @@
       "annotation_state": "已确认负样本不能有标注，已审核正样本须有标注。",
       "geometry": "标注几何不符合此任务要求。",
       "unsupported_task": "此审核清单支持分类、检测和分割。",
+      "feedback_review_required": "训练使用线上样例前需审核纠正内容。",
+      "feedback_in_fixed_test": "线上反馈样例不能加入固定测试集或验证集。",
       "latest_review_required": "请取得并确认最新人工修订，解决未决修改。",
       "too_many_files": "此输入超过 1001 个文件的清单上限。",
       "too_many_samples": "此输入超过 1000 个样本的上限。"
@@ -850,6 +852,48 @@
       "observation_mismatch": "观测到的服务与已确认的回滚不符。",
       "connector_unavailable": "回滚连接器不可用。请与生产运维人员协调恢复。",
       "current_service_unconfirmed": "无法核实现网服务以执行回滚。"
+    }
+  },
+  "feedback": {
+    "title": "生产反馈",
+    "record": "记录反馈",
+    "error": "无法更新反馈。请检查来源并刷新后重试。",
+    "material": "来源材料 ID",
+    "material_revision": "材料版本",
+    "signal": "监控信号 ID",
+    "candidate": "候选数据集版本",
+    "correct": "纠正",
+    "review": "审核",
+    "training_data": "训练运行与数据集",
+    "objective": "目标摘要",
+    "propose": "提出下一轮",
+    "history": "修订历史",
+    "kind": "来源类型",
+    "summary": "摘要",
+    "private_help": "引用已登记的来源。摘要中请勿包含样例原文或秘密。",
+    "candidate_help": "登记并核实新数据集版本，将纠正后的样例放入训练集，保留固定测试集。",
+    "manifest": "数据集清单 SHA-256",
+    "confirm": "我已核实纠正内容及其来源。",
+    "save": "保存反馈",
+    "direction": "改进方向",
+    "iteration_help": "在迭代历史中确认提案。新流程从 G1 开始，保留固定测试集。",
+    "kinds": {
+      "signal": "监控信号",
+      "opinion": "人员意见",
+      "sample": "线上样例",
+      "verified_fact": "已核实事实",
+      "unknown": "未知来源"
+    },
+    "states": {
+      "recorded": "已记录",
+      "corrected": "待审核",
+      "reviewed": "已审核",
+      "unknown": "未知状态"
+    },
+    "scopes": {
+      "workspace": "工作区",
+      "maintainers": "维护人员",
+      "unknown": "未知访问范围"
     }
   }
 }

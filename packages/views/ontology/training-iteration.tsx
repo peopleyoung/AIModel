@@ -144,7 +144,8 @@ function IterationCard({ wsId, item, canConfirm, relatedId, openProcess }: {
     <p className="text-caption">{item.areas.map(area => t($ => $.iteration.areas[area])).join(" · ")}</p>
     <dl className="grid min-w-0 gap-1 text-caption">
       <div><dt>{t($ => $.iteration.rationale)}</dt><dd className="whitespace-pre-wrap break-words">{item.rationale}</dd></div>
-      <div><dt>{t($ => $.iteration.return_reason)}</dt><dd className="whitespace-pre-wrap break-words">{item.returnEvent.reason}</dd></div>
+      {item.feedback ? <div><dt>{t($ => $.feedback.title)}</dt><dd className="break-all">{item.feedback.id} · {item.feedback.deploymentId}</dd></div>
+        : <div><dt>{t($ => $.iteration.return_reason)}</dt><dd className="whitespace-pre-wrap break-words">{item.returnEvent.reason}</dd></div>}
       <div><dt>{t($ => $.acceptance.candidate)}</dt><dd><AppLink className="break-all underline"
         href={paths.assetDetail(evidence.assetId, evidence.modelVersionId)}>{evidence.modelVersionId}</AppLink></dd></div>
       <div><dt>{t($ => $.acceptance.fixed_test)}</dt><dd><AppLink className="break-all underline"

@@ -13,8 +13,9 @@ export const TrainingIterationSchema = z.object({
   created_at: timestamp, successor_id: id.nullable(), confirmed_by: id.optional(), confirmed_at: timestamp.optional(),
   name: z.string().min(1), rationale: z.string().min(1), areas: z.array(area).min(1).max(trainingIterationAreas.length),
   objective: TrainingObjectiveSchema, evidence: TrainingAcceptanceEvidenceSchema, return_event: TrainingAcceptanceEventSchema,
+  feedback: z.object({ id, deployment_id: id, digest, candidate: z.object({ version_id: id, manifest_digest: digest }).optional() }).optional(),
   original_test: TrainingTestBasisSchema, test_basis: TrainingTestBasisSchema, test_revised: z.boolean(), test_source: z.string().default(""),
-}).refine(v => v.return_event.state === "returned" && v.return_event.origin === "human" &&
+}).refine(v => v.return_event.state === (v.feedback ? "approved" : "returned") && v.return_event.origin === "human" &&
   v.evidence.run.processId === v.process_id && v.test_basis.protocol === v.objective.evaluationProtocol &&
   (v.test_revised ? !!v.test_source && v.test_basis.dataset.versionId !== v.original_test.dataset.versionId
     : v.test_basis.dataset.versionId === v.original_test.dataset.versionId &&
@@ -26,6 +27,7 @@ export const TrainingIterationSchema = z.object({
     proposalDigest: v.proposal_digest, evidenceDigest: v.evidence_digest, createdAt: v.created_at,
     successorId: v.successor_id, confirmedBy: v.confirmed_by, confirmedAt: v.confirmed_at,
     name: v.name, rationale: v.rationale, areas: v.areas, objective: v.objective, evidence: v.evidence,
+    feedback: v.feedback ? { id: v.feedback.id, deploymentId: v.feedback.deployment_id, digest: v.feedback.digest } : undefined,
     returnEvent: v.return_event, originalTest: v.original_test, testBasis: v.test_basis,
     testRevised: v.test_revised, testSource: v.test_source,
   }));

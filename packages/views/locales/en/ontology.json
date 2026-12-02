@@ -435,6 +435,8 @@
       "annotation_state": "A confirmed negative must have no annotations; reviewed positives require annotations.",
       "geometry": "Annotation geometry is invalid for this task.",
       "unsupported_task": "This review manifest supports classification, detection and segmentation.",
+      "feedback_review_required": "Review the correction before using the production sample in training.",
+      "feedback_in_fixed_test": "Production feedback cannot enter the fixed test or validation split.",
       "latest_review_required": "Obtain and confirm the latest human revision and resolve pending edits.",
       "too_many_files": "This input exceeds the 1,001-file inventory limit.",
       "too_many_samples": "This input exceeds the 1,000-sample limit."
@@ -850,6 +852,48 @@
       "observation_mismatch": "The observed service did not match the confirmed rollback.",
       "connector_unavailable": "Rollback connector unavailable. Coordinate recovery with the production operator.",
       "current_service_unconfirmed": "The current deployed service cannot be verified for rollback."
+    }
+  },
+  "feedback": {
+    "title": "Production feedback",
+    "record": "Record feedback",
+    "error": "Could not update feedback. Check the source and refresh before retrying.",
+    "material": "Source material ID",
+    "material_revision": "Source revision",
+    "signal": "Monitoring signal ID",
+    "candidate": "Candidate dataset version",
+    "correct": "Correction",
+    "review": "Review",
+    "training_data": "Training run and dataset",
+    "objective": "Objective digest",
+    "propose": "Propose next iteration",
+    "history": "Revision history",
+    "kind": "Source type",
+    "summary": "Summary",
+    "private_help": "Reference the registered source. Keep sample content and secrets out of the summary.",
+    "candidate_help": "Register and verify a new dataset version with the corrected sample in the training split. Preserve the fixed test.",
+    "manifest": "Dataset manifest SHA-256",
+    "confirm": "I verified the correction and its source.",
+    "save": "Save feedback",
+    "direction": "Improvement areas",
+    "iteration_help": "Confirm the proposal in iteration history. The next process begins with G1 and preserves the fixed test.",
+    "kinds": {
+      "signal": "Monitoring signal",
+      "opinion": "Human opinion",
+      "sample": "Production sample",
+      "verified_fact": "Verified fact",
+      "unknown": "Unknown source"
+    },
+    "states": {
+      "recorded": "Recorded",
+      "corrected": "Awaiting review",
+      "reviewed": "Reviewed",
+      "unknown": "Unknown state"
+    },
+    "scopes": {
+      "workspace": "Workspace",
+      "maintainers": "Maintainers",
+      "unknown": "Unknown access"
     }
   }
 }

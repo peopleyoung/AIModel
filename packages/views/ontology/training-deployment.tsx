@@ -7,6 +7,7 @@ import { trainingDeploymentsOptions, trainingProcessKeys, type TrainingDeploymen
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
+import { TrainingFeedbackPanel } from "./training-feedback";
 import { TrainingRollbackPanel } from "./training-rollback";
 import { TrainingMonitor } from "./training-monitor";
 import { useOperationToken } from "./use-operation-token";
@@ -124,6 +125,7 @@ function DeploymentRecord({ item, canObserve, canPause, paused, disabled, onObse
       <p>{t($ => $.deployment.connector_unavailable)}</p>}
     {item.externalId && <TrainingMonitor item={item} disabled={disabled} />}
     {item.externalId && <TrainingRollbackPanel item={item} paused={paused} disabled={disabled} />}
+    {item.state === "ready" && <TrainingFeedbackPanel item={item} disabled={disabled} />}
     {canPause && <PauseRelease item={item} disabled={disabled || observe.isPending} onPaused={onObserved} />}
     {observe.isError && <p role="alert">{t($ => $.deployment.read_error)}</p>}
     <details>

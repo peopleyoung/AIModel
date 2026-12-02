@@ -435,6 +435,8 @@
       "annotation_state": "확인된 음성 샘플에는 주석이 없어야 하며 양성 샘플에는 검토된 주석이 필요합니다.",
       "geometry": "주석 도형이 작업 요구사항에 맞지 않습니다.",
       "unsupported_task": "이 형식은 분류·검출·분할을 지원합니다.",
+      "feedback_review_required": "프로덕션 샘플을 학습에 쓰기 전에 수정 내용을 검토하세요.",
+      "feedback_in_fixed_test": "프로덕션 피드백은 고정 테스트 또는 검증 분할에 포함할 수 없습니다.",
       "latest_review_required": "최신 수동 수정본을 확보하고 확인한 뒤 미해결 편집을 해결하세요.",
       "too_many_files": "이 입력은 파일 목록 한도인 1,001개를 초과합니다.",
       "too_many_samples": "이 입력은 샘플 한도인 1,000개를 초과합니다."
@@ -850,6 +852,48 @@
       "observation_mismatch": "관측된 서비스가 확인된 롤백과 일치하지 않습니다.",
       "connector_unavailable": "롤백 커넥터를 사용할 수 없습니다. 프로덕션 운영자와 복구를 조율하세요.",
       "current_service_unconfirmed": "롤백에 필요한 운영 서비스를 확인할 수 없습니다."
+    }
+  },
+  "feedback": {
+    "title": "프로덕션 피드백",
+    "record": "피드백 기록",
+    "error": "피드백을 업데이트할 수 없습니다. 출처를 확인한 후 새로고침하세요.",
+    "material": "원본 자료 ID",
+    "material_revision": "원본 버전",
+    "signal": "모니터링 신호 ID",
+    "candidate": "후보 데이터셋 버전",
+    "correct": "수정",
+    "review": "검토",
+    "training_data": "학습 실행 및 데이터셋",
+    "objective": "목표 다이제스트",
+    "propose": "다음 반복 제안",
+    "history": "변경 이력",
+    "kind": "출처 유형",
+    "summary": "요약",
+    "private_help": "등록된 출처를 참조하세요. 요약에는 샘플 내용이나 비밀 정보를 포함하지 마세요.",
+    "candidate_help": "수정된 샘플을 학습 분할에 포함하는 새 데이터셋 버전을 등록하고 검증하세요. 고정 테스트는 유지하세요.",
+    "manifest": "매니페스트 SHA-256",
+    "confirm": "수정 내용과 출처를 확인했습니다.",
+    "save": "피드백 저장",
+    "direction": "개선 영역",
+    "iteration_help": "반복 이력에서 제안을 확인하세요. 다음 프로세스는 G1부터 시작하며 고정 테스트를 유지합니다.",
+    "kinds": {
+      "signal": "모니터링 신호",
+      "opinion": "담당자 의견",
+      "sample": "프로덕션 샘플",
+      "verified_fact": "검증된 사실",
+      "unknown": "알 수 없는 출처"
+    },
+    "states": {
+      "recorded": "기록됨",
+      "corrected": "검토 대기 중",
+      "reviewed": "검토됨",
+      "unknown": "알 수 없는 상태"
+    },
+    "scopes": {
+      "workspace": "워크스페이스",
+      "maintainers": "유지관리자",
+      "unknown": "알 수 없는 접근 범위"
     }
   }
 }

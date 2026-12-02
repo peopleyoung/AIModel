@@ -435,6 +435,8 @@
       "annotation_state": "確認済み負例に注釈は不要です。正例には審査済み注釈が必要です。",
       "geometry": "注釈の形状がタスクの要件を満たしていません。",
       "unsupported_task": "この形式は分類・検出・セグメンテーションに対応しています。",
+      "feedback_review_required": "本番サンプルを学習に使う前に修正内容をレビューしてください。",
+      "feedback_in_fixed_test": "本番フィードバックを固定テストや検証データに追加できません。",
       "latest_review_required": "最新の人による改訂を取得・確認し、未解決の編集を解消してください。",
       "too_many_files": "この入力はファイル一覧の上限（1,001 件）を超えています。",
       "too_many_samples": "この入力はサンプル数の上限（1,000 件）を超えています。"
@@ -850,6 +852,48 @@
       "observation_mismatch": "観測されたサービスが確定済みのロールバックと一致しません。",
       "connector_unavailable": "ロールバックコネクタを利用できません。本番運用担当者と復旧を調整してください。",
       "current_service_unconfirmed": "ロールバックに必要な稼働中のサービスを確認できません。"
+    }
+  },
+  "feedback": {
+    "title": "本番フィードバック",
+    "record": "フィードバックを記録",
+    "error": "フィードバックを更新できませんでした。ソースを確認してから更新してください。",
+    "material": "ソース素材 ID",
+    "material_revision": "ソースのリビジョン",
+    "signal": "監視シグナル ID",
+    "candidate": "候補データセットのバージョン",
+    "correct": "修正",
+    "review": "レビュー",
+    "training_data": "学習実行とデータセット",
+    "objective": "目標ダイジェスト",
+    "propose": "次の反復を提案",
+    "history": "リビジョン履歴",
+    "kind": "ソース種別",
+    "summary": "概要",
+    "private_help": "登録済みのソースを指定してください。概要にサンプル本文や機密情報を含めないでください。",
+    "candidate_help": "修正済みサンプルを学習用の分割に含む新しいデータセットを登録して検証してください。固定テストは保持します。",
+    "manifest": "マニフェストの SHA-256",
+    "confirm": "修正内容とそのソースを確認しました。",
+    "save": "フィードバックを保存",
+    "direction": "改善領域",
+    "iteration_help": "反復履歴で提案を確定してください。次のプロセスは G1 から始まり、固定テストを保持します。",
+    "kinds": {
+      "signal": "監視シグナル",
+      "opinion": "担当者の意見",
+      "sample": "本番サンプル",
+      "verified_fact": "検証済みの事実",
+      "unknown": "不明なソース"
+    },
+    "states": {
+      "recorded": "記録済み",
+      "corrected": "レビュー待ち",
+      "reviewed": "レビュー済み",
+      "unknown": "不明な状態"
+    },
+    "scopes": {
+      "workspace": "ワークスペース",
+      "maintainers": "メンテナー",
+      "unknown": "不明なアクセス範囲"
     }
   }
 }

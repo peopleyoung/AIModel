@@ -69,7 +69,9 @@ func testTrainingRunAcceptance(t *testing.T, scope, other ontologyMaterialTestSc
 	if get()["state"] != "returned" {
 		t.Fatal("returned decision was not retained")
 	}
-	testTrainingIteration(t, scope, other, process, run, review, plan)
+	if !monitor {
+		testTrainingIteration(t, scope, other, process, run, review, plan)
+	}
 	request["client_token"], request["evaluation_id"], request["evidence_digest"] = uuid.NewString(), record["id"], record["digest"]
 	review = open()
 	decision["content_digest"] = review["content_digest"]

@@ -1230,6 +1230,7 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			name: "delete leaf data",
 			run:  func() error { return qtx.DeleteWorkspaceLeafData(ctx, requester.WorkspaceID) },
 		},
+		{name: "delete training feedback", run: func() error { return qtx.DeleteWorkspaceTrainingFeedback(ctx, requester.WorkspaceID) }},
 		{name: "delete training monitoring signals", run: func() error { return qtx.DeleteWorkspaceTrainingMonitorSignals(ctx, requester.WorkspaceID) }},
 		{name: "delete training monitoring policies", run: func() error { return qtx.DeleteWorkspaceTrainingMonitorPolicies(ctx, requester.WorkspaceID) }},
 		{name: "delete training rollbacks", run: func() error { return qtx.DeleteWorkspaceTrainingRollbacks(ctx, requester.WorkspaceID) }},

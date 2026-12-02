@@ -259,6 +259,11 @@ func (s *TrainingDatasetService) capture(ctx context.Context, q *db.Queries, ws 
 				validateDatasetInventory(item, hashes, add)
 			}
 		}
+		if entry.role != "base_model" && item.Manifest != nil {
+			if err := checkFeedbackDataset(ctx, q, ws, id, item, add); err != nil {
+				return nil, nil, err
+			}
+		}
 		inputs = append(inputs, item)
 	}
 	if !in.Delivery.LatestConfirmed || in.Delivery.PendingChanges || strings.TrimSpace(in.Delivery.Revision) == "" || strings.TrimSpace(in.Delivery.Evidence) == "" {

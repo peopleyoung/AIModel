@@ -193,6 +193,30 @@ func (s *AssetTrainingService) captureInput(ctx context.Context, q *db.Queries, 
 		size := f.SizeBytes.Int64
 		in.Files = append(in.Files, TrainingInputFile{ID: f.ID.String(), AssetFileInput: AssetFileInput{RelativePath: f.RelativePath, Role: f.Role, SizeBytes: &size, SHA256: f.Sha256.String, ContentType: f.ContentType}})
 	}
+	if role != "base_model" {
+		hashes := make([]string, 0, len(files))
+		for _, file := range files {
+			hashes = append(hashes, file.Sha256.String)
+		}
+		unreviewed, err := q.TrainingFeedbackUnreviewedHashes(ctx, db.TrainingFeedbackUnreviewedHashesParams{
+			WorkspaceID: ws, CandidateVersionID: version, Hashes: hashes,
+		})
+		if err != nil {
+			return in, err
+		}
+		if len(unreviewed) > 0 {
+			return in, ErrAssetConflict
+		}
+		if role == "evaluation" || approval {
+			feedback, err := q.TrainingFeedbackSampleHashes(ctx, db.TrainingFeedbackSampleHashesParams{WorkspaceID: ws, Hashes: hashes})
+			if err != nil {
+				return in, err
+			}
+			if len(feedback) > 0 {
+				return in, ErrAssetConflict
+			}
+		}
+	}
 	in.AssetID = asset.String()
 	if approval {
 		a, err := q.GetAssetTrainingApproval(ctx, db.GetAssetTrainingApprovalParams{WorkspaceID: ws, VersionID: version, ManifestDigest: ref.ManifestDigest})

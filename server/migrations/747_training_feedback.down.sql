@@ -1,0 +1,1 @@
+DROP TABLE training_feedback_revision;
