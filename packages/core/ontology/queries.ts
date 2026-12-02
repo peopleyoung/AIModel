@@ -168,3 +168,11 @@ export function trainingReleaseOptions(wsId: string, processId: string) {
     enabled: !!wsId && !!processId,
   });
 }
+
+export function trainingDeploymentsOptions(wsId: string, processId: string) {
+  return queryOptions({
+    queryKey: [...trainingProcessKeys.all(wsId), "deployments", processId],
+    queryFn: () => api.listTrainingDeployments(wsId, processId),
+    enabled: !!wsId && !!processId,
+  });
+}

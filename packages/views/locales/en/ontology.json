@@ -725,5 +725,39 @@
       "ontology": "Fixed ontology",
       "connector": "Deployment connector and policy"
     }
+  },
+  "deployment": {
+    "title": "Production deployment",
+    "start": "Prepare deployment",
+    "submit": "Submit deployment",
+    "reason": "Deployment reason",
+    "confirm": "I confirm the initial production rollout shown above.",
+    "connector_unavailable": "Deployment connector unavailable. Verify the service with the production operator.",
+    "read_error": "Could not load deployment status. Retry the status check.",
+    "submit_error": "Could not confirm the submission result. Refresh and check the recorded operation.",
+    "observe": "Check service status",
+    "target": "Target service",
+    "identity": "Deployment ID",
+    "coverage": "Observed and planned coverage",
+    "observed": "Last observation",
+    "health": "Health evidence",
+    "initiator": "Submitted by",
+    "approver": "Approved by",
+    "states": {
+      "dispatching": "Preparing submission",
+      "accepted": "Accepted by the connector",
+      "deploying": "Deploying",
+      "unknown": "Result unconfirmed",
+      "unhealthy": "Service unhealthy",
+      "ready": "Service ready at this coverage",
+      "failed": "Deployment failed",
+      "blocked": "Deployment blocked"
+    },
+    "details": {
+      "approval_changed": "The approval or target changed before submission.",
+      "connector_unreachable": "The connector could not be reached.",
+      "operation_unconfirmed": "The original operation has no confirmed external result. Verify it with the production operator.",
+      "observation_mismatch": "The observed service does not match the approved deployment."
+    }
   }
 }

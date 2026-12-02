@@ -75,3 +75,17 @@ func TrainingSubmissionContract() Connector {
 		ReadOnly:         false, AtomicWrite: true,
 	}
 }
+
+const DeploymentStatus = "multica.training.deployment-status/v1"
+
+func DeploymentStatusContract() Connector {
+	return Connector{
+		Version: DeploymentStatus, Interface: "Read recorded deployment status for the linked training process",
+		InputConversion:  "Empty parameters. The training process comes from the active claim.",
+		OutputConversion: "Deployment, model version, target, coverage and last recorded observation time",
+		Prerequisites:    []string{"active_claim", "current_role_binding", "linked_training_process", "explicit_readonly_mapping"},
+		Idempotency:      "Use a new operation ID for a fresh status snapshot",
+		ResultLookup:     "GET /api/workspaces/{workspace}/ontology/behavior-operations/{operation_id}",
+		ReadOnly:         true,
+	}
+}

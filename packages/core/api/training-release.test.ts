@@ -60,3 +60,27 @@ it("rejects a review receipt with an unrelated operation identity", async () => 
     action: "approve", contentDigest: digest, expectedEvent: 1, clientToken: release, reason: "Checked rollback", confirmed: true,
   })).rejects.toThrow("Invalid G5 decision");
 });
+
+it("shows readiness only for evidence matching the recorded deployment", async () => {
+  const deployment = {
+    id: release, operation_id: ws, initiated_by: ws, approved_by: process, approval_operation: process, review_id: review,
+    plan, coverage: 10, state: "ready", reason: "Initial rollout", created_at: date, external_id: "external-1",
+    observation: {
+      deployment_id: release, workspace_id: ws, external_id: "external-1", target_environment: "production",
+      target_service: "detector", model_version_id: ws, model_manifest: digest, program_digest: digest,
+      configuration_digest: digest, release_digest: digest, connector_version: "test/v1", policy_digest: digest,
+      validation_policy: "healthy-for-5m", coverage: 10, observed_at: date, health_evidence: "health-report-1", state: "ready",
+    },
+  };
+  respond(deployment);
+  await expect(client.observeTrainingDeployment(ws, process, release)).resolves.toMatchObject({ state: "ready" });
+  for (const observation of [
+    null, { ...deployment.observation, health_evidence: "" }, { ...deployment.observation, coverage: 9 },
+    { ...deployment.observation, target_service: "unrelated" },
+  ]) {
+    respond({ ...deployment, observation });
+    await expect(client.observeTrainingDeployment(ws, process, release)).resolves.toMatchObject({ state: "unknown" });
+  }
+  respond(deployment);
+  await expect(client.observeTrainingDeployment(ws, process, review)).rejects.toThrow("Invalid training deployment observation");
+});

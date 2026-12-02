@@ -1,4 +1,7 @@
 import {
+  TrainingDeploymentSchema, TrainingDeploymentsSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
+} from "./training-deployment-schemas";
+import {
   TrainingReleaseSchema, TrainingReleaseRevisionSchema, TrainingReleaseReviewSchema, trainingReleaseBody,
   type TrainingRelease, type TrainingReleaseInput, type TrainingReleaseRevision, type TrainingReleaseReview,
 } from "./training-release-schemas";
@@ -3262,6 +3265,38 @@ export class ApiClient {
     if (!result || result.id !== reviewId || result.evidence.workspaceId !== wsId || result.evidence.processId !== processId ||
         result.evidence.contentDigest !== input.contentDigest ||
         result.events[input.expectedEvent]?.operationId !== input.clientToken) throw new Error("Invalid G5 decision");
+    return result;
+  }
+
+  async listTrainingDeployments(wsId: string, processId: string) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments`);
+    const result = parseWithFallback<TrainingDeployments | null>(raw, TrainingDeploymentsSchema, null, { endpoint: "GET training deployments" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training deployments");
+    return result;
+  }
+
+  async submitTrainingDeployment(wsId: string, processId: string, input: TrainingDeploymentInput) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments`, {
+      method: "POST",
+      body: JSON.stringify({ release_id: input.releaseId, content_digest: input.contentDigest, review_id: input.reviewId,
+        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
+    });
+    const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment" });
+    if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.plan.id !== input.releaseId ||
+        result.plan.contentDigest !== input.contentDigest || result.reviewId !== input.reviewId || result.operationId !== input.clientToken) {
+      throw new Error("Invalid training deployment");
+    }
+    return result;
+  }
+
+  async observeTrainingDeployment(wsId: string, processId: string, deploymentId: string) {
+    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/observation`, {
+      method: "POST",
+    });
+    const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment observation" });
+    if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.id !== deploymentId) {
+      throw new Error("Invalid training deployment observation");
+    }
     return result;
   }
 

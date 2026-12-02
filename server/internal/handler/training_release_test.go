@@ -105,6 +105,8 @@ func testTrainingRelease(t *testing.T, scope, other ontologyMaterialTestScope, p
 		t.Fatalf("effective G5 has the wrong deployment or model identity: %+v", got)
 	}
 
+	testTrainingDeployment(t, scope, other, process, plan, review)
+
 	revisions := make(chan int, 2)
 	for _, suffix := range []string{"c", "d"} {
 		next := input

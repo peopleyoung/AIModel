@@ -725,5 +725,39 @@
       "ontology": "Ontologie fixée",
       "connector": "Connecteur et politique de déploiement"
     }
+  },
+  "deployment": {
+    "title": "Déploiement en production",
+    "start": "Préparer le déploiement",
+    "submit": "Soumettre le déploiement",
+    "reason": "Motif du déploiement",
+    "confirm": "Je confirme la première phase de mise en production affichée.",
+    "connector_unavailable": "Connecteur de déploiement indisponible. Vérifiez le service auprès de l’équipe de production.",
+    "read_error": "Impossible de lire l’état du déploiement. Relancez la vérification.",
+    "submit_error": "Impossible de confirmer la soumission. Actualisez et vérifiez l’opération enregistrée.",
+    "observe": "Vérifier l’état du service",
+    "target": "Service cible",
+    "identity": "ID de déploiement",
+    "coverage": "Couverture observée et prévue",
+    "observed": "Dernière observation",
+    "health": "Preuve de bon fonctionnement",
+    "initiator": "Soumis par",
+    "approver": "Approuvé par",
+    "states": {
+      "dispatching": "Préparation de la soumission",
+      "accepted": "Accepté par le connecteur",
+      "deploying": "Déploiement en cours",
+      "unknown": "Résultat à vérifier",
+      "unhealthy": "Service dégradé",
+      "ready": "Service prêt à cette couverture",
+      "failed": "Échec du déploiement",
+      "blocked": "Déploiement bloqué"
+    },
+    "details": {
+      "approval_changed": "L’approbation ou la cible a changé avant la soumission.",
+      "connector_unreachable": "Impossible de joindre le connecteur.",
+      "operation_unconfirmed": "Le résultat externe de l’opération reste à confirmer. Vérifiez-le auprès de l’équipe de production.",
+      "observation_mismatch": "Le service observé diffère du déploiement approuvé."
+    }
   }
 }

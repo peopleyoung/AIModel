@@ -50,7 +50,7 @@ func validateOntologyMappings(mappings []OntologyBehaviorMapping, c OntologyRole
 		}
 		found := false
 		for _, e := range c.Elements {
-			if e.ID == m.BehaviorID && e.Section == "behaviors" && (m.ConnectorVersion == ontologyexec.AssetSearch && readonlyOntologyBehavior(e) || (m.ConnectorVersion == ontologyexec.PreannotationDelivery || m.ConnectorVersion == ontologyexec.TrainingSubmission) && !readonlyOntologyBehavior(e)) {
+			if e.ID == m.BehaviorID && e.Section == "behaviors" && ((m.ConnectorVersion == ontologyexec.AssetSearch || m.ConnectorVersion == ontologyexec.DeploymentStatus) && readonlyOntologyBehavior(e) || (m.ConnectorVersion == ontologyexec.PreannotationDelivery || m.ConnectorVersion == ontologyexec.TrainingSubmission) && !readonlyOntologyBehavior(e)) {
 				found = true
 			}
 		}
@@ -83,6 +83,8 @@ func ontologyExecutionPolicy(b OntologyRoleBinding) *OntologyExecutionPolicy {
 						p.Connectors = append(p.Connectors, ontologyexec.PreannotationDeliveryContract())
 					case ontologyexec.TrainingSubmission:
 						p.Connectors = append(p.Connectors, ontologyexec.TrainingSubmissionContract())
+					case ontologyexec.DeploymentStatus:
+						p.Connectors = append(p.Connectors, ontologyexec.DeploymentStatusContract())
 					}
 				}
 				item.ConnectorVersion = m.ConnectorVersion
@@ -113,30 +115,31 @@ type OntologyBehaviorRequest struct {
 	WriteIntent      *OntologyWriteIntent `json:"write_intent,omitempty"`
 }
 type OntologyBehaviorOperation struct {
-	Contract          string               `json:"contract"`
-	OperationID       string               `json:"operation_id"`
-	WorkspaceID       string               `json:"workspace_id"`
-	TaskID            string               `json:"task_id"`
-	Attempt           int32                `json:"attempt"`
-	DispatchedAt      string               `json:"dispatched_at"`
-	InitiatingAgentID string               `json:"initiating_agent_id"`
-	ApprovingHumanID  string               `json:"approving_human_id"`
-	BindingID         string               `json:"binding_id"`
-	BindingRevision   int32                `json:"binding_revision"`
-	OntologyVersion   int32                `json:"ontology_version"`
-	OntologyDigest    string               `json:"ontology_digest"`
-	ConsumerDigest    string               `json:"consumer_digest"`
-	BehaviorID        string               `json:"behavior_id"`
-	ConnectorVersion  string               `json:"connector_version"`
-	RequestDigest     string               `json:"request_digest"`
-	ParametersDigest  string               `json:"parameters_digest"`
-	WriteIntent       *OntologyWriteIntent `json:"write_intent,omitempty"`
-	Status            string               `json:"status"`
-	BlockedReason     string               `json:"blocked_reason"`
-	Result            *AssetListResponse   `json:"result,omitempty"`
-	Training          *TrainingRun         `json:"training,omitempty"`
-	Preannotation     *PreannotationIntent `json:"preannotation,omitempty"`
-	CompletedAt       string               `json:"completed_at"`
+	Contract          string                      `json:"contract"`
+	OperationID       string                      `json:"operation_id"`
+	WorkspaceID       string                      `json:"workspace_id"`
+	TaskID            string                      `json:"task_id"`
+	Attempt           int32                       `json:"attempt"`
+	DispatchedAt      string                      `json:"dispatched_at"`
+	InitiatingAgentID string                      `json:"initiating_agent_id"`
+	ApprovingHumanID  string                      `json:"approving_human_id"`
+	BindingID         string                      `json:"binding_id"`
+	BindingRevision   int32                       `json:"binding_revision"`
+	OntologyVersion   int32                       `json:"ontology_version"`
+	OntologyDigest    string                      `json:"ontology_digest"`
+	ConsumerDigest    string                      `json:"consumer_digest"`
+	BehaviorID        string                      `json:"behavior_id"`
+	ConnectorVersion  string                      `json:"connector_version"`
+	RequestDigest     string                      `json:"request_digest"`
+	ParametersDigest  string                      `json:"parameters_digest"`
+	WriteIntent       *OntologyWriteIntent        `json:"write_intent,omitempty"`
+	Status            string                      `json:"status"`
+	BlockedReason     string                      `json:"blocked_reason"`
+	Result            *AssetListResponse          `json:"result,omitempty"`
+	Training          *TrainingRun                `json:"training,omitempty"`
+	Preannotation     *PreannotationIntent        `json:"preannotation,omitempty"`
+	Deployments       *[]TrainingDeploymentStatus `json:"deployments,omitempty"`
+	CompletedAt       string                      `json:"completed_at"`
 }
 type OntologyBehaviorService struct {
 	Queries       *db.Queries
@@ -361,6 +364,21 @@ func (s *OntologyBehaviorService) Execute(ctx context.Context, ws pgtype.UUID, h
 		}
 		if b.ConnectorVersion != input.ConnectorVersion {
 			out.BlockedReason = "connector_mismatch"
+			break
+		}
+		if b.ConnectorVersion == ontologyexec.DeploymentStatus {
+			if len(params) != 0 {
+				return out, ErrOntologyExtractionInvalid
+			}
+			if run.TrainingProcess == nil {
+				out.BlockedReason = "process_required"
+				break
+			}
+			items, err := trainingDeploymentStatuses(ctx, q, ws, run.TrainingProcess.ID)
+			if err != nil {
+				return out, err
+			}
+			out.Status, out.BlockedReason, out.Deployments = "succeeded", "", &items
 			break
 		}
 		filters, cursor, limit, e := decodeOntologyAssetSearch(input.Parameters)

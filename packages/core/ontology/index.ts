@@ -13,7 +13,7 @@ export type { StageReviewPolicy, StageReviewDecision, OntologyPublicationReview,
 
 export type { OntologyRoleBinding, OntologyRoleBindingInput, OntologyRoleBindings, OntologyRoleConsumer, OntologyRolePreview } from "../api/ontology-binding-schemas";
 
-export { ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyTrainingSubmissionConnector } from "../api/ontology-execution-schemas";
+export { ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyTrainingSubmissionConnector, ontologyDeploymentStatusConnector } from "../api/ontology-execution-schemas";
 export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/ontology-execution-schemas";
 
 export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";
@@ -27,3 +27,4 @@ export type { TrainingHandoff, TrainingHandoffInput, TrainingHandoffDecision } f
 export * from "../api/training-iteration-schemas";
 export * from "../api/training-migration-schemas";
 export type { TrainingRelease, TrainingReleaseInput, TrainingReleaseRevision, TrainingReleaseReview, TrainingReleaseSpec } from "../api/training-release-schemas";
+export type { TrainingDeployment, TrainingDeploymentInput, TrainingDeployments } from "../api/training-deployment-schemas";

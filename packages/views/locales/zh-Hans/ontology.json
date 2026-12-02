@@ -725,5 +725,39 @@
       "ontology": "固定本体",
       "connector": "部署连接器与策略"
     }
+  },
+  "deployment": {
+    "title": "生产部署",
+    "start": "准备部署",
+    "submit": "提交部署",
+    "reason": "部署原因",
+    "confirm": "我确认以上首批生产发布。",
+    "connector_unavailable": "部署连接器不可用，请联系生产运维人员核实服务。",
+    "read_error": "无法读取部署状态，请重试回查。",
+    "submit_error": "无法确认提交结果，请刷新并回查已记录的操作。",
+    "observe": "核查服务状态",
+    "target": "目标服务",
+    "identity": "部署 ID",
+    "coverage": "实际及计划覆盖率",
+    "observed": "最近观测",
+    "health": "健康证据",
+    "initiator": "提交人",
+    "approver": "批准人",
+    "states": {
+      "dispatching": "准备提交",
+      "accepted": "连接器已受理",
+      "deploying": "部署中",
+      "unknown": "结果待核实",
+      "unhealthy": "服务不健康",
+      "ready": "该覆盖率下服务已就绪",
+      "failed": "部署失败",
+      "blocked": "部署受阻"
+    },
+    "details": {
+      "approval_changed": "提交前，批准或目标已变更。",
+      "connector_unreachable": "无法联系部署连接器。",
+      "operation_unconfirmed": "原操作的外部结果待核实，请联系生产运维人员。",
+      "observation_mismatch": "观测到的服务与批准的部署不一致。"
+    }
   }
 }

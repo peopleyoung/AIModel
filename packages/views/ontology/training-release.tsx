@@ -13,6 +13,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { useLocale, useT } from "../i18n";
 import { AppLink } from "../navigation";
+import { TrainingDeploymentPanel } from "./training-deployment";
 import { useOperationToken } from "./use-operation-token";
 
 export function TrainingReleasePanel({ wsId, processId, accepted, disabled }: {
@@ -69,6 +70,7 @@ function ReleaseReviewPanel({ data, accepted, disabled }: {
     {request.isError && <p role="alert">{t($ => $.release.error)}</p>}
     {data.reviews.map(review => <ReleaseDecision key={`${review.id}:${review.events.at(-1)?.sequence}`} review={review}
       disabled={busy || editing} showEvidence={review.evidence.id !== data.current?.id} onSaved={refresh} />)}
+    {data.current && <TrainingDeploymentPanel key={data.reviews[0]?.id ?? data.current.id} release={data} disabled={busy || editing} />}
   </>;
 }
 

@@ -18,7 +18,11 @@ import (
 func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 	for _, scenario := range []string{"recover", "executor_evaluation", "revoked", "revoked_active", "ontology_revoked_active", "bad_manifest", "cancel_race", "fenced"} {
 		t.Run(scenario, func(t *testing.T) {
-			scope, process := trainingDatasetReadyProcess(t, ontologyexec.TrainingSubmission)
+			connectors := []string{ontologyexec.TrainingSubmission}
+			if scenario == "recover" {
+				connectors = append(connectors, ontologyexec.DeploymentStatus)
+			}
+			scope, process := trainingDatasetReadyProcess(t, connectors...)
 			id := process["id"].(string)
 			params := []string{"processId", id}
 			record := managedTrainingDataset(t, scope, reviewedDatasetManifest(), false)
@@ -79,7 +83,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 			claim.Header.Set("X-Client-Capabilities", "deepseek-harness-v1,ontology-behaviors-v1")
 			var claimed struct{ Task *AgentTaskResponse }
 			testutil.Call(t, testHandler.ClaimTaskByRuntime, testutil.WithURLParams(claim, "runtimeId", runtime)).Want(200).JSON(&claimed)
-			if claimed.Task == nil || claimed.Task.Ontology == nil || len(claimed.Task.Ontology.Execution.Mappings) != 1 {
+			if claimed.Task == nil || claimed.Task.Ontology == nil || len(claimed.Task.Ontology.Execution.Mappings) != len(connectors) {
 				t.Fatal("claim did not pin the training submission connector")
 			}
 			taskRequest := func(s ontologyMaterialTestScope, method string, body any, ids ...string) *http.Request {
@@ -266,6 +270,20 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 					t.Fatalf("candidate was not registered as a verified draft awaiting review: %+v, %v", v, err)
 				}
 				testTrainingRunAcceptance(t, scope, other, id, observed, plan)
+				statusArgs := service.OntologyBehaviorRequest{OperationID: uuid.NewString(), ConnectorVersion: ontologyexec.DeploymentStatus,
+					BehaviorID: claimed.Task.Ontology.Execution.Mappings[1].BehaviorID, Parameters: []byte(`{}`)}
+				receipt := testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", statusArgs)).Want(200).Map()
+				items, _ := receipt["deployments"].([]any)
+				if receipt["status"] != "succeeded" || len(items) != 1 {
+					t.Fatalf("expected a persisted deployment status: %v", receipt)
+				}
+				status := items[0].(map[string]any)
+				if status["state"] != "ready" || status["external_id"] != "fixture-external-deployment" || status["model_version_id"] != observed.OutputVersionID.String() {
+					t.Fatalf("unexpected deployment tool observation: %v", status)
+				}
+				statusArgs.OperationID = uuid.NewString()
+				statusArgs.Parameters = []byte(`{"process_id":"unrelated"}`)
+				testutil.Call(t, testHandler.ExecuteOntologyBehavior, taskRequest(scope, "POST", statusArgs)).Want(400)
 				testutil.Call(t, testHandler.GetOntologyBehaviorOperation, taskRequest(scope, "GET", nil, "operationId", operation.OperationID)).Want(200).JSON(&replay)
 				if replay.Training == nil || replay.Training.OutputVersionID != observed.OutputVersionID {
 					t.Fatal("operation lookup did not return the current candidate")

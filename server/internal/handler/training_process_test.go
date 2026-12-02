@@ -2,16 +2,30 @@ package handler
 
 import (
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/pkg/ontologyexec"
 )
 
 func trainingProcessScope(t *testing.T, connectors ...string) (ontologyMaterialTestScope, map[string]any) {
 	t.Helper()
 	s, c := publicationScope(t)
+	if slices.Contains(connectors, ontologyexec.DeploymentStatus) {
+		input := reviewedCandidateInput(c)
+		for i := range input.Artifacts {
+			if input.Artifacts[i].Name == "m2-behavior-model.yaml" {
+				input.Artifacts[i].Content = strings.Replace(input.Artifacts[i].Content, "events: [OwnerAssigned]}]", "events: [OwnerAssigned]}, {name: ReadDeployment, cn_name: Deployment status, type: 查询, object: RepairOrder, params: [], returns: [], writes: []}]", 1)
+			}
+		}
+		var changed service.OntologyCandidate
+		testutil.Call(t, testHandler.ReviseOntologyCandidate, s.request("POST", "/", s.owner, input, "extractionId", c.ExtractionID)).Want(201).JSON(&changed)
+		testutil.Call(t, testHandler.ReviseOntologyCandidate, s.request("POST", "/", s.owner, reviewedCandidateInput(changed), "extractionId", c.ExtractionID)).Want(201).JSON(&c)
+	}
 	assignPublicationReviewer(t, s, "G0", 0, s.owner)
 	decidePublication(t, s, c, preparePublicationReview(t, s, c), "approve", 200)
 	for _, table := range []string{"ontology_role_binding", "ontology_run_binding", "training_process", "training_process_revision", "training_process_task", "training_process_issue", "training_process_handoff", "training_iteration"} {
@@ -24,16 +38,25 @@ func trainingProcessScope(t *testing.T, connectors ...string) (ontologyMaterialT
 	testutil.Call(t, testHandler.GetOntologyPublication, s.request("GET", "/", s.owner, nil, "extractionId", c.ExtractionID, "version", "1")).Want(200).JSON(&pub)
 	role := map[string]any{"squad_id": squad, "agent_id": agent, "extraction_id": c.ExtractionID, "version": 1, "content_digest": pub.ContentDigest, "role": "Training", "element_ids": []string{c.Elements[0].ID}, "modules": []any{}, "expected_revision": 0, "client_token": uuid.NewString(), "state": "active"}
 	if len(connectors) != 0 {
-		for _, element := range c.Elements {
-			if element.Name == "assign_owner" && element.Section == "behaviors" {
-				role["element_ids"] = []string{element.ID}
-				role["behavior_mappings"] = []service.OntologyBehaviorMapping{{BehaviorID: element.ID, ConnectorVersion: connectors[0]}}
-				break
+		var ids []string
+		var mappings []service.OntologyBehaviorMapping
+		for _, connector := range connectors {
+			behavior := "assign_owner"
+			if connector == ontologyexec.DeploymentStatus {
+				behavior = "ReadDeployment"
+			}
+			for _, element := range c.Elements {
+				if element.Name == behavior && element.Section == "behaviors" {
+					ids = append(ids, element.ID)
+					mappings = append(mappings, service.OntologyBehaviorMapping{BehaviorID: element.ID, ConnectorVersion: connector})
+					break
+				}
 			}
 		}
-		if role["behavior_mappings"] == nil {
-			t.Fatal("missing command behavior in test publication")
+		if len(mappings) != len(connectors) {
+			t.Fatal("missing mapped behavior in test publication")
 		}
+		role["element_ids"], role["behavior_mappings"] = ids, mappings
 	}
 	binding := testutil.Call(t, testHandler.SaveOntologyRoleBinding, s.request("PUT", "/", s.owner, role)).Want(201).Map()
 	return s, map[string]any{"name": "Inspect repair models", "squad_id": squad, "owner_id": s.owner, "binding_ids": []string{binding["id"].(string)}, "objective": map[string]any{"goal": "Detect damaged parts", "scope": "Repair images", "success_criteria": "Recall >= 95%", "evaluation_protocol": "Fixed held-out split; evaluator v1; CPU"}, "expected_revision": 0, "client_token": uuid.NewString(), "reason": "Initial business objective"}

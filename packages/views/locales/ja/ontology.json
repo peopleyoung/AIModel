@@ -725,5 +725,39 @@
       "ontology": "固定オントロジー",
       "connector": "デプロイコネクタとポリシー"
     }
+  },
+  "deployment": {
+    "title": "本番デプロイ",
+    "start": "デプロイを準備",
+    "submit": "デプロイを送信",
+    "reason": "デプロイの理由",
+    "confirm": "表示された初回の本番展開を確認しました。",
+    "connector_unavailable": "デプロイコネクタを利用できません。本番運用担当者にサービスの確認を依頼してください。",
+    "read_error": "デプロイ状態を取得できませんでした。状態を再確認してください。",
+    "submit_error": "送信結果を確認できませんでした。更新して記録済みの操作を確認してください。",
+    "observe": "サービスの状態を確認",
+    "target": "対象サービス",
+    "identity": "デプロイ ID",
+    "coverage": "観測した展開率と計画値",
+    "observed": "最終観測",
+    "health": "ヘルスチェックの証拠",
+    "initiator": "送信者",
+    "approver": "承認者",
+    "states": {
+      "dispatching": "送信準備中",
+      "accepted": "コネクタで受理済み",
+      "deploying": "デプロイ中",
+      "unknown": "結果未確認",
+      "unhealthy": "サービスに異常",
+      "ready": "この展開率でサービスが稼働可能",
+      "failed": "デプロイ失敗",
+      "blocked": "デプロイをブロック"
+    },
+    "details": {
+      "approval_changed": "送信前に承認または対象が変更されました。",
+      "connector_unreachable": "デプロイコネクタに接続できませんでした。",
+      "operation_unconfirmed": "元の操作の外部結果が未確認です。本番運用担当者に確認してください。",
+      "observation_mismatch": "観測されたサービスが承認済みのデプロイと一致しません。"
+    }
   }
 }

@@ -2070,6 +2070,21 @@ type TrainingDatasetRevision struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingDeployment struct {
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ProcessID         pgtype.UUID        `json:"process_id"`
+	ID                pgtype.UUID        `json:"id"`
+	OperationID       pgtype.UUID        `json:"operation_id"`
+	ReviewID          pgtype.UUID        `json:"review_id"`
+	TargetEnvironment string             `json:"target_environment"`
+	TargetService     string             `json:"target_service"`
+	InitiatedBy       pgtype.UUID        `json:"initiated_by"`
+	RequestDigest     string             `json:"request_digest"`
+	State             string             `json:"state"`
+	Document          []byte             `json:"document"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrainingEvaluationEvidence struct {
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
 	RunID         pgtype.UUID        `json:"run_id"`
