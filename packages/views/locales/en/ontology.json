@@ -495,5 +495,45 @@
       "revoked": "Revoked",
       "unknown": "Unknown"
     }
+  },
+  "plan": {
+    "title": "G3 training plan",
+    "ready": "Ready for review",
+    "waiting": "Waiting",
+    "edit": "Edit training plan",
+    "request": "Request G3 review",
+    "error": "Could not update the plan. Check the fixed inputs, runner parameters and resource limits.",
+    "runner": "Managed runner",
+    "code": "Training code digest",
+    "environment": "Environment digest",
+    "cpus": "CPUs",
+    "memory": "Memory (MiB)",
+    "gpus": "GPUs",
+    "duration": "Time limit (seconds)",
+    "config": "Runner configuration (JSON)",
+    "parameters": "Allowed parameters",
+    "output": "Output name",
+    "split": "Evaluation split",
+    "evaluation_code": "Evaluation code digest",
+    "stop": "Stop conditions",
+    "save": "Save training plan",
+    "changed_parameters": "Changed parameters",
+    "budget": "Resource budget",
+    "reviewer": "Awaiting an eligible G3 reviewer.",
+    "confirm": "I reviewed the exact plan, inputs, limits and stop conditions.",
+    "blockers": {
+      "g2_required": "Complete G2 to fix the training inputs.",
+      "runner_unavailable": "No managed runner has a verified planning policy.",
+      "plan_required": "Save a fixed plan before requesting G3.",
+      "inputs_changed": "The frozen inputs or ontology changed. Revise the plan.",
+      "resource_budget_unavailable": "The requested resources exceed the configured limit.",
+      "invalid_runner_spec": "The runner identity, digests or parameters do not match the configured policy."
+    },
+    "actions": {
+      "approve": "Approve plan",
+      "return": "Return plan",
+      "reject": "Reject plan",
+      "revoke": "Revoke plan approval"
+    }
   }
 }

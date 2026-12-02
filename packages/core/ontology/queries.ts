@@ -122,3 +122,7 @@ export function trainingDatasetReviewsOptions(wsId: string, id: string, before: 
 export function trainingAuthorizationOptions(wsId: string, id: string) {
   return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "authorization", id], queryFn: () => api.trainingInputAuthorization(wsId, id), enabled: !!wsId && !!id });
 }
+
+export function trainingPlanOptions(wsId: string, id: string) {
+  return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "plan", id], queryFn: () => api.trainingPlan(wsId, id), enabled: !!wsId && !!id });
+}

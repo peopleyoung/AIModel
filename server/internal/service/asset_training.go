@@ -70,12 +70,14 @@ type TrainingRun struct {
 	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
 }
 type AssetTrainingService struct {
-	Queries   *db.Queries
-	TxStarter TxStarter
-	Transfers *AssetTransferService
-	Executors map[string]trainingexec.Executor
-	Root      string
-	OnChanged func(workspaceID, assetID string)
+	Queries            *db.Queries
+	TxStarter          TxStarter
+	Transfers          *AssetTransferService
+	Executors          map[string]trainingexec.Executor
+	PlanningLimits     map[string]trainingexec.Resources
+	PlanningConfigKeys map[string][]string
+	Root               string
+	OnChanged          func(workspaceID, assetID string)
 }
 
 func trainingHash(raw []byte) string { h := sha256.Sum256(raw); return hex.EncodeToString(h[:]) }

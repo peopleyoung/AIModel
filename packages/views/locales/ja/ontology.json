@@ -495,5 +495,45 @@
       "revoked": "取り消し済み",
       "unknown": "不明"
     }
+  },
+  "plan": {
+    "title": "G3 学習計画",
+    "ready": "レビュー可能",
+    "waiting": "待機中",
+    "edit": "学習計画を編集",
+    "request": "G3 レビューを申請",
+    "error": "計画を更新できません。固定入力、実行設定、リソース上限を確認してください。",
+    "runner": "管理対象の実行環境",
+    "code": "学習コードのダイジェスト",
+    "environment": "環境のダイジェスト",
+    "cpus": "CPU 数",
+    "memory": "メモリ（MiB）",
+    "gpus": "GPU 数",
+    "duration": "制限時間（秒）",
+    "config": "実行設定（JSON）",
+    "parameters": "許可されたパラメーター",
+    "output": "出力名",
+    "split": "評価用の分割",
+    "evaluation_code": "評価コードのダイジェスト",
+    "stop": "停止条件",
+    "save": "学習計画を保存",
+    "changed_parameters": "変更されたパラメーター",
+    "budget": "リソース予算",
+    "reviewer": "G3 の有資格レビュアーを待っています。",
+    "confirm": "計画、入力、上限、停止条件を確認しました。",
+    "blockers": {
+      "g2_required": "G2 を完了して学習入力を固定してください。",
+      "runner_unavailable": "検証済みの計画ポリシーを持つ実行環境がありません。",
+      "plan_required": "G3 の申請前に計画を保存してください。",
+      "inputs_changed": "固定入力またはオントロジーが変わりました。計画を更新してください。",
+      "resource_budget_unavailable": "要求されたリソースが設定上限を超えています。",
+      "invalid_runner_spec": "実行環境、ダイジェスト、またはパラメーターが設定と一致しません。"
+    },
+    "actions": {
+      "approve": "計画を承認",
+      "return": "計画を差し戻す",
+      "reject": "計画を却下",
+      "revoke": "計画の承認を取り消す"
+    }
   }
 }

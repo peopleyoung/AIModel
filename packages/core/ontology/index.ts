@@ -21,3 +21,4 @@ export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, Trai
 export type { PreannotationReview, TrainingDataset, TrainingDatasetInput, TrainingDatasetRevision, TrainingDatasetReview } from "../api/training-dataset-schemas";
 
 export type { TrainingAuthorization, TrainingAuthorizationInput } from "../api/training-authorization-schemas";
+export type { TrainingPlan, TrainingPlanInput, TrainingPlanReview, TrainingPlanRevision } from "../api/training-plan-schemas";

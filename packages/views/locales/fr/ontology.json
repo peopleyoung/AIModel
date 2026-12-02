@@ -495,5 +495,45 @@
       "revoked": "Révoquée",
       "unknown": "Inconnu"
     }
+  },
+  "plan": {
+    "title": "Plan d’entraînement G3",
+    "ready": "Prêt pour la revue",
+    "waiting": "En attente",
+    "edit": "Modifier le plan",
+    "request": "Demander la revue G3",
+    "error": "Impossible de modifier le plan. Vérifiez les entrées, les paramètres et les limites de ressources.",
+    "runner": "Exécuteur géré",
+    "code": "Empreinte du code d’entraînement",
+    "environment": "Empreinte de l’environnement",
+    "cpus": "CPU",
+    "memory": "Mémoire (Mio)",
+    "gpus": "GPU",
+    "duration": "Durée limite (secondes)",
+    "config": "Configuration de l’exécuteur (JSON)",
+    "parameters": "Paramètres autorisés",
+    "output": "Nom du résultat",
+    "split": "Partition d’évaluation",
+    "evaluation_code": "Empreinte du code d’évaluation",
+    "stop": "Conditions d’arrêt",
+    "save": "Enregistrer le plan",
+    "changed_parameters": "Paramètres modifiés",
+    "budget": "Budget de ressources",
+    "reviewer": "En attente d’une personne habilitée pour G3.",
+    "confirm": "J’ai vérifié le plan exact, les entrées, les limites et les conditions d’arrêt.",
+    "blockers": {
+      "g2_required": "Terminez G2 pour figer les entrées d’entraînement.",
+      "runner_unavailable": "Aucun exécuteur géré ne dispose d’une politique de planification vérifiée.",
+      "plan_required": "Enregistrez le plan figé avant de demander G3.",
+      "inputs_changed": "Les entrées figées ou l’ontologie ont changé. Révisez le plan.",
+      "resource_budget_unavailable": "Les ressources demandées dépassent la limite configurée.",
+      "invalid_runner_spec": "L’identité, les empreintes ou les paramètres de l’exécuteur ne respectent pas la politique."
+    },
+    "actions": {
+      "approve": "Approuver le plan",
+      "return": "Renvoyer le plan",
+      "reject": "Refuser le plan",
+      "revoke": "Révoquer l’approbation du plan"
+    }
   }
 }

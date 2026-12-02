@@ -495,5 +495,45 @@
       "revoked": "已撤回",
       "unknown": "未知"
     }
+  },
+  "plan": {
+    "title": "G3 训练方案",
+    "ready": "可提交审核",
+    "waiting": "等待中",
+    "edit": "编辑训练方案",
+    "request": "申请 G3 审核",
+    "error": "无法更新训练方案。请检查固定输入、执行器参数和资源上限。",
+    "runner": "受管执行器",
+    "code": "训练代码摘要",
+    "environment": "环境摘要",
+    "cpus": "CPU 核数",
+    "memory": "内存（MiB）",
+    "gpus": "GPU 数量",
+    "duration": "时限（秒）",
+    "config": "执行器配置（JSON）",
+    "parameters": "允许的参数",
+    "output": "产物名称",
+    "split": "评测切分",
+    "evaluation_code": "评测代码摘要",
+    "stop": "停止条件",
+    "save": "保存训练方案",
+    "changed_parameters": "已修改参数",
+    "budget": "资源预算",
+    "reviewer": "等待有资格的 G3 审核人。",
+    "confirm": "我已核对具体方案、输入、资源上限和停止条件。",
+    "blockers": {
+      "g2_required": "先完成 G2，固定训练输入。",
+      "runner_unavailable": "暂无配置并核验规划策略的受管执行器。",
+      "plan_required": "保存固定方案后再申请 G3。",
+      "inputs_changed": "冻结的输入或本体已变化，请修订方案。",
+      "resource_budget_unavailable": "申请的资源超出配置上限。",
+      "invalid_runner_spec": "执行器标识、摘要或参数与配置策略不一致。"
+    },
+    "actions": {
+      "approve": "批准方案",
+      "return": "退回方案",
+      "reject": "拒绝方案",
+      "revoke": "撤销方案批准"
+    }
   }
 }

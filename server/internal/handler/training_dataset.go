@@ -13,7 +13,7 @@ import (
 )
 
 func (h *Handler) trainingDatasets() *service.TrainingDatasetService {
-	return &service.TrainingDatasetService{Processes: h.trainingProcesses(), Transfers: h.AssetTransfers, Preannotation: h.Preannotation}
+	return &service.TrainingDatasetService{Processes: h.trainingProcesses(), Transfers: h.AssetTransfers, Executors: h.assetTraining(), Preannotation: h.Preannotation}
 }
 func (h *Handler) GetTrainingDataset(w http.ResponseWriter, r *http.Request) {
 	ws, user, _, ok := h.ontologySourceMaterialAccess(w, r, true)

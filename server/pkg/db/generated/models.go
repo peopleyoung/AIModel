@@ -2064,6 +2064,17 @@ type TrainingDatasetRevision struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrainingPlanRevision struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ProcessID     pgtype.UUID        `json:"process_id"`
+	Revision      int32              `json:"revision"`
+	OperationID   pgtype.UUID        `json:"operation_id"`
+	RequestDigest string             `json:"request_digest"`
+	Document      []byte             `json:"document"`
+	ChangedBy     pgtype.UUID        `json:"changed_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrainingProcess struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

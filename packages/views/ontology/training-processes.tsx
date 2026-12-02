@@ -11,6 +11,7 @@ import { useLocale, useT } from "../i18n";
 
 import { useOperationToken } from "./use-operation-token";
 import { TrainingAuthorizationPanel } from "./training-authorization";
+import { TrainingPlanPanel } from "./training-plan";
 import { TrainingDatasetPanel } from "./training-dataset";
 
 export function TrainingProcesses({ wsId }: { wsId: string }) {
@@ -107,6 +108,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     <TrainingTaskLinks wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
     {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} process={item} />}
     {item.compatible && item.stage !== "unknown" && <TrainingAuthorizationPanel wsId={wsId} processId={id} />}
+    {item.compatible && item.stage === "data_preparation" && <TrainingPlanPanel wsId={wsId} processId={id} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
 }

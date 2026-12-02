@@ -111,6 +111,7 @@ type TrainingDatasetService struct {
 	Processes     *TrainingProcessService
 	Transfers     *AssetTransferService
 	Preannotation *PreannotationService
+	Executors     *AssetTrainingService
 }
 
 func datasetDigest(v TrainingDatasetRevision) string {

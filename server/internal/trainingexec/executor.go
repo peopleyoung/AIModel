@@ -27,6 +27,18 @@ type Descriptor struct {
 	CodeSHA256        string `json:"code_sha256"`
 	EnvironmentSHA256 string `json:"environment_sha256"`
 }
+type Resources struct {
+	CPUs      int `json:"cpus"`
+	MemoryMiB int `json:"memory_mib"`
+	GPUs      int `json:"gpus"`
+}
+
+func (limit Resources) Allows(budget Resources) bool {
+	return budget.CPUs > 0 && budget.CPUs <= limit.CPUs &&
+		budget.MemoryMiB > 0 && budget.MemoryMiB <= limit.MemoryMiB &&
+		budget.GPUs >= 0 && budget.GPUs <= limit.GPUs
+}
+
 type Input struct {
 	Role           string `json:"role"`
 	Directory      string `json:"directory"`

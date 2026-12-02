@@ -495,5 +495,45 @@
       "revoked": "철회됨",
       "unknown": "알 수 없음"
     }
+  },
+  "plan": {
+    "title": "G3 학습 계획",
+    "ready": "검토 가능",
+    "waiting": "대기 중",
+    "edit": "학습 계획 편집",
+    "request": "G3 검토 요청",
+    "error": "계획을 변경할 수 없습니다. 고정 입력, 실행기 매개변수 및 리소스 한도를 확인하세요.",
+    "runner": "관리형 실행기",
+    "code": "학습 코드 다이제스트",
+    "environment": "환경 다이제스트",
+    "cpus": "CPU 수",
+    "memory": "메모리(MiB)",
+    "gpus": "GPU 수",
+    "duration": "시간 제한(초)",
+    "config": "실행기 설정(JSON)",
+    "parameters": "허용된 매개변수",
+    "output": "출력 이름",
+    "split": "평가 분할",
+    "evaluation_code": "평가 코드 다이제스트",
+    "stop": "중지 조건",
+    "save": "학습 계획 저장",
+    "changed_parameters": "변경된 매개변수",
+    "budget": "리소스 예산",
+    "reviewer": "자격을 갖춘 G3 검토자를 기다리는 중입니다.",
+    "confirm": "정확한 계획, 입력, 한도 및 중지 조건을 확인했습니다.",
+    "blockers": {
+      "g2_required": "G2를 완료해 학습 입력을 고정하세요.",
+      "runner_unavailable": "검증된 계획 정책을 가진 관리형 실행기가 없습니다.",
+      "plan_required": "G3 검토를 요청하기 전에 계획을 저장하세요.",
+      "inputs_changed": "고정 입력이나 온톨로지가 변경되었습니다. 계획을 수정하세요.",
+      "resource_budget_unavailable": "요청한 리소스가 설정 한도를 초과합니다.",
+      "invalid_runner_spec": "실행기 식별자, 다이제스트 또는 매개변수가 설정 정책과 일치하지 않습니다."
+    },
+    "actions": {
+      "approve": "계획 승인",
+      "return": "계획 반려",
+      "reject": "계획 거부",
+      "revoke": "계획 승인 철회"
+    }
   }
 }

@@ -22,8 +22,12 @@ func configuredAssetTraining(h *handler.Handler) (*service.AssetTrainingService,
 		return nil, errors.New("training requires private asset storage, ASSET_TRAINING_RUNNERS_FILE and an absolute ASSET_TRAINING_LOCAL_DIR")
 	}
 	var policy struct {
-		Version int                          `json:"version"`
-		Runners []trainingexec.CommandConfig `json:"runners"`
+		Version int `json:"version"`
+		Runners []struct {
+			trainingexec.CommandConfig
+			PlanningLimit      *trainingexec.Resources `json:"planning_limit,omitempty"`
+			PlanningConfigKeys []string                `json:"planning_config_keys,omitempty"`
+		} `json:"runners"`
 	}
 	if err := assetimport.ReadPrivateJSON(policyFile, &policy, 64<<10); err != nil {
 		return nil, errors.New("invalid private training runner policy")
@@ -61,15 +65,24 @@ func configuredAssetTraining(h *handler.Handler) (*service.AssetTrainingService,
 			return nil, errors.New("training cache must be separate from asset and attachment storage")
 		}
 	}
+	s.PlanningLimits = map[string]trainingexec.Resources{}
+	s.PlanningConfigKeys = map[string][]string{}
 	for _, config := range policy.Runners {
 		if _, exists := s.Executors[config.ID]; exists {
 			return nil, errors.New("duplicate training runner identity")
 		}
-		executor, err := trainingexec.NewCommand(config)
+		executor, err := trainingexec.NewCommand(config.CommandConfig)
 		if err != nil {
 			return nil, err
 		}
 		s.Executors[config.ID] = executor
+		if config.PlanningLimit != nil {
+			if !config.PlanningLimit.Allows(*config.PlanningLimit) || len(config.PlanningConfigKeys) > 100 {
+				return nil, errors.New("invalid training runner planning policy")
+			}
+			s.PlanningLimits[config.ID] = *config.PlanningLimit
+			s.PlanningConfigKeys[config.ID] = config.PlanningConfigKeys
+		}
 	}
 	s.Root = real
 	return s, nil

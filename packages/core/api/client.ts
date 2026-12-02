@@ -1,3 +1,4 @@
+import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
 import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
 import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
 import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
@@ -3103,6 +3104,30 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(path, { method: "POST" });
     const result = parseWithFallback<PreannotationReview | null>(raw, PreannotationReviewSchema, null, { endpoint: "POST G2 preannotation sync" });
     if (!result || result.workflowId !== workflowId) throw new Error("Invalid preannotation revision");
+    return result;
+  }
+
+  async trainingPlan(wsId: string, processId: string, input?: TrainingPlanInput) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan`;
+    const raw = await this.fetch<unknown>(input ? `${path}/revisions` : path, input ? { method: "POST", body: JSON.stringify(trainingPlanBody(input)) } : undefined);
+    const result = parseWithFallback<TrainingPlan | null>(raw, TrainingPlanSchema, null, { endpoint: "Training plan" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training plan");
+    return result;
+  }
+
+  async requestTrainingPlanReview(wsId: string, processId: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan/reviews`;
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
+    const result = parseWithFallback<TrainingPlanReview | null>(raw, TrainingPlanReviewSchema, null, { endpoint: "POST G3 review" });
+    if (!result || result.contentDigest !== input.contentDigest) throw new Error("Invalid G3 review");
+    return result;
+  }
+
+  async decideTrainingPlanReview(wsId: string, processId: string, reviewId: string, input: StageReviewDecision) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan/reviews/${encodeURIComponent(reviewId)}/decision`;
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
+    const result = parseWithFallback<TrainingPlanReview | null>(raw, TrainingPlanReviewSchema, null, { endpoint: "POST G3 decision" });
+    if (!result || result.id !== reviewId || result.contentDigest !== input.contentDigest) throw new Error("Invalid G3 decision");
     return result;
   }
 

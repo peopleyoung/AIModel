@@ -3,7 +3,7 @@ import { z } from "zod";
 const id = z.string().uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const date = z.string().datetime({ offset: true });
-const scope = z.object({
+export const TrainingAuthorizationScopeSchema = z.object({
   process_id: id,
   use: z.string(),
   dataset_digest: digest,
@@ -28,7 +28,7 @@ const scope = z.object({
     })),
   }));
 const approval = z.object({
-  id, scope, scope_digest: digest, actor_id: id, reason: z.string(), created_at: date,
+  id, scope: TrainingAuthorizationScopeSchema, scope_digest: digest, actor_id: id, reason: z.string(), created_at: date,
   revoked_at: date.nullable(), revoked_by: z.union([id, z.literal("")]), revocation_reason: z.string(),
 }).transform(v => ({
   id: v.id, scope: v.scope, scopeDigest: v.scope_digest, actorId: v.actor_id, reason: v.reason,
@@ -36,7 +36,7 @@ const approval = z.object({
 }));
 export const TrainingAuthorizationSchema = z.object({
   workspace_id: id, process_id: id, scope_digest: z.union([digest, z.literal("")]),
-  scope: scope.nullable(), approval: approval.nullable(), history: z.array(approval).max(25),
+  scope: TrainingAuthorizationScopeSchema.nullable(), approval: approval.nullable(), history: z.array(approval).max(25),
   state: z.enum(["inputs_required", "inputs_unverified", "awaiting_authorization", "authorized", "invalidated", "revoked", "unknown"]).catch("unknown"),
   g2_state: z.enum(["waiting", "ready", "pending", "frozen", "returned", "rejected", "revoked", "expired", "invalidated", "unknown"]).catch("unknown"),
   can_authorize: z.boolean().default(false), can_revoke: z.boolean().default(false),
