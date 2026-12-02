@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@multica/core/api";
 import { ontologyKeys, trainingProcessKeys, ontologyPublicationReviewsOptions, ontologyPublicationsOptions, ontologyPublicationOptions, type OntologyCandidate, type OntologyPublicationReview, type OntologyPublication, type StageReviewDecision } from "@multica/core/ontology";
+import { createSafeId } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
@@ -27,7 +28,7 @@ export function OntologyPublicationPanel({ wsId, extractionId, candidate, disabl
  const request = useMutation({ mutationFn: async () => {
   if (!versions.data || !reviews.data) throw new Error("Publication basis unavailable");
   const body = { expectedRevision: candidate.revision, candidateDigest: candidate.digest, baseVersion: versions.data.items[0]?.version ?? 0 };
-  const key = JSON.stringify(body); if (operation.current?.key !== key) operation.current = { key, token: crypto.randomUUID() };
+  const key = JSON.stringify(body); if (operation.current?.key !== key) operation.current = { key, token: createSafeId() };
   const result = await api.requestOntologyPublication(wsId, extractionId, { ...body, clientToken: operation.current.token });
   if (!result) throw new Error("Invalid G0 response"); return result;
  }, onSuccess: result => { setFresh(result); operation.current = null; setCursors([""]); refresh(); } });
@@ -54,7 +55,7 @@ function ReviewDecision({ wsId, extractionId, review, candidate, disabled, onSav
  const confirmed = confirmedBasis === basis;
  const decision = useMutation({ mutationFn: async (action: StageReviewDecision["action"]) => {
   const body = { action, contentDigest: review.contentDigest, expectedEvent: review.events.at(-1)?.sequence ?? 0, reason, confirmed };
-  const key = JSON.stringify(body); if (operation.current?.key !== key) operation.current = { key, token: crypto.randomUUID() };
+  const key = JSON.stringify(body); if (operation.current?.key !== key) operation.current = { key, token: createSafeId() };
   const result = await api.decideOntologyPublication(wsId, extractionId, review.id, { ...body, clientToken: operation.current.token });
   if (!result) throw new Error("Invalid decision response"); return result;
  }, onSuccess: onSaved });

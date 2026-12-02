@@ -95,6 +95,17 @@ export class TestApiClient {
     return workspace;
   }
 
+  async registerOntologyMaterial(name: string, content: string) {
+    if (!this.workspaceId) throw new Error("A test workspace is required");
+    const response = await this.authedFetch(`/api/workspaces/${this.workspaceId}/ontology/materials`, {
+      method: "POST",
+      body: JSON.stringify({ name, content, material_type: "procedure", original_source: "Synthetic E2E fixture",
+        source_version: "v1", code_nature: "not_code", access_scope: "workspace" }),
+    });
+    if (!response.ok) throw new Error(`Register ontology material: ${response.status}`);
+    return response.json();
+  }
+
   async prepareTrainingProcessOntology(ownerId: string, artifacts: Array<{name: string; content: string}>) {
     if (!this.workspaceId) throw new Error("A test workspace is required");
     const wsId=this.workspaceId;
@@ -104,7 +115,7 @@ export class TestApiClient {
       return response.json();
     };
     const base=`/api/workspaces/${wsId}`;
-    const material=await post(`${base}/ontology/materials`,{name:"Synthetic repair procedure",material_type:"procedure",original_source:"Synthetic E2E fixture",source_version:"v1",code_nature:"not_code",access_scope:"workspace",content:"Assign an owner when a repair order opens."});
+    const material = await this.registerOntologyMaterial("Synthetic repair procedure", "Assign an owner when a repair order opens.");
     const extractionId=randomUUID();
     const sources=[{material_id:material.material.id,revision:1,sha256:material.revision.sha256}];
     const hash=(value:string)=>createHash("sha256").update(value).digest("hex");

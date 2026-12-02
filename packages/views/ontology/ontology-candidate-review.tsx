@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { api, ApiError } from "@multica/core/api";
 import { ontologyCandidateOptions, ontologyCandidateHistoryOptions, ontologySourceMaterialRevisionOptions, ontologyCandidateFiles, ontologyKeys, type OntologyCandidate, type OntologyCandidateIssue, type OntologyCandidateReview as CandidateReview, type OntologyCandidateRevisionInput } from "@multica/core/ontology";
+import { createSafeId } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
@@ -73,7 +74,7 @@ function CandidateEditor({ candidate, historical, hasDraft, onDirty, onSaved, on
   const save = useMutation({ mutationFn: async () => {
     const body = { expectedRevision: candidate.revision, reason, artifacts: files, reviews, issues };
     const key = JSON.stringify(body);
-    if (submission.current?.key !== key) submission.current = { key, token: crypto.randomUUID() };
+    if (submission.current?.key !== key) submission.current = { key, token: createSafeId() };
     const input: OntologyCandidateRevisionInput = { ...body, clientToken: submission.current.token };
     const result = await api.reviseOntologyCandidate(candidate.workspaceId, candidate.extractionId, input);
     if (!result) throw new Error("Invalid candidate response");
@@ -128,7 +129,7 @@ function CandidateEditor({ candidate, historical, hasDraft, onDirty, onSaved, on
         <label className="grid gap-1 text-caption">{t($ => $.candidate.issue_status)}<select value={issue.state} className="rounded-md border bg-background p-2" onChange={event => { const state = event.target.value; if (state === "open" || state === "resolved") updateIssue(issue.id, { state }); }}><option value="open">{t($ => $.candidate.issue_states.open)}</option><option value="resolved">{t($ => $.candidate.issue_states.resolved)}</option>{issue.state === "unknown" && <option value="unknown">{t($ => $.candidate.states.unknown)}</option>}</select></label>
         <label className="grid gap-1 text-caption">{t($ => $.candidate.issue_resolution)}<textarea required={issue.state === "resolved"} maxLength={4000} value={issue.resolution} className="w-full rounded-md border bg-background p-2" onChange={event => updateIssue(issue.id, { resolution: event.target.value })} /></label>
       </fieldset>)}
-      <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={disabled} onClick={() => { setIssues(previous => [...previous, { id: crypto.randomUUID(), elementId: element?.id ?? "", kind: "gap", state: "open", description: "", resolution: "" }]); onDirty(); }}>{t($ => $.candidate.add_issue)}</Button>
+      <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={disabled} onClick={() => { setIssues(previous => [...previous, { id: createSafeId(), elementId: element?.id ?? "", kind: "gap", state: "open", description: "", resolution: "" }]); onDirty(); }}>{t($ => $.candidate.add_issue)}</Button>
     </section>
     <details className="min-w-0"><summary className="cursor-pointer text-caption">{t($ => $.candidate.files)}</summary><p className="mt-2 text-caption text-muted-foreground">{t($ => $.candidate.file_edit_help)}</p>{files.map(file => <details key={file.name} className="mt-2 min-w-0"><summary className="cursor-pointer text-caption">{t($ => $.candidate.models[fileKeys[file.name]])} · {file.name}</summary><label className="grid min-w-0 gap-1 text-caption"><span className="sr-only">{file.name}</span><textarea readOnly={!canEdit} disabled={save.isPending} value={file.content} className="mt-2 min-h-48 w-full rounded-md border bg-background p-2 font-mono text-caption" onChange={event => { const content = event.target.value; setFiles(previous => previous.map(item => item.name === file.name ? { ...item, content } : item)); setReviews(previous => previous.map(item => candidate.elements.some(element => element.id === item.elementId && element.file === file.name) ? { ...item, reviewed: false } : item)); onDirty(); }} /></label></details>)}</details>
     {canEdit && <form className="grid min-w-0 gap-2" onSubmit={event => { event.preventDefault(); if (reason.trim() && hasDraft && !save.isPending) save.mutate(); }}>

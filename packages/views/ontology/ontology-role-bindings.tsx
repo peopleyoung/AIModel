@@ -8,6 +8,7 @@ import {
   ontologyKeys, ontologyAssetSearchConnector, ontologyPreannotationDeliveryConnector, ontologyTrainingSubmissionConnector, ontologyDeploymentStatusConnector, ontologyRoleBindingsOptions, ontologyPublicationLibraryOptions, ontologyPublicationOptions,
   type OntologyRoleBinding, type OntologyRoleBindingInput, type OntologyRoleConsumer, type OntologyBehaviorMapping,
 } from "@multica/core/ontology";
+import { createSafeId } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
@@ -23,7 +24,7 @@ export function OntologyRoleBindings({ wsId }: { wsId: string }) {
   const revokeOperations = useRef(new Map<string, string>());
   const revoke = useMutation({
     mutationFn: async (binding: OntologyRoleBinding) => {
-      const clientToken = revokeOperations.current.get(binding.id) ?? crypto.randomUUID();
+      const clientToken = revokeOperations.current.get(binding.id) ?? createSafeId();
       revokeOperations.current.set(binding.id, clientToken);
       const result = await api.saveOntologyRoleBinding(wsId, { ...binding.input, state: "revoked", expectedRevision: binding.revision, clientToken });
       if (!result) throw new Error("Invalid revoked binding response");
@@ -72,7 +73,7 @@ function RoleBindingForm({ wsId, initial, bindings, onClose }: { wsId: string; i
   const [elementIds, setElementIds] = useState(initial?.input.elementIds ?? []);
   const [modules, setModules] = useState(initial?.input.modules ?? []);
   const [behaviorMappings, setBehaviorMappings] = useState<OntologyBehaviorMapping[]>(initial?.input.behaviorMappings ?? []);
-  const [operation, setOperation] = useState(() => crypto.randomUUID());
+  const [operation, setOperation] = useState(() => createSafeId());
   const [selection, setSelection] = useState(0);
   const publication = useQuery(ontologyPublicationOptions(wsId, extractionId, version));
   const members = useQuery({ queryKey: ["workspaces", wsId, "squads", squadId, "binding-members"], queryFn: () => api.listSquadMembers(squadId), enabled: !!squadId });
@@ -85,7 +86,7 @@ function RoleBindingForm({ wsId, initial, bindings, onClose }: { wsId: string; i
     if (!result || !result.compatible) throw new Error("Invalid role preview");
     return { ...result, selection: value.selection };
   } });
-  const changed = () => { setOperation(crypto.randomUUID()); setSelection(v => v + 1); preview.reset(); save.reset(); };
+  const changed = () => { setOperation(createSafeId()); setSelection(v => v + 1); preview.reset(); save.reset(); };
   const save = useMutation({ mutationFn: async () => {
     const result = await api.saveOntologyRoleBinding(wsId, input);
     if (!result) throw new Error("Invalid saved binding");
