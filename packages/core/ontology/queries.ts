@@ -117,3 +117,8 @@ export function trainingDatasetHistoryOptions(wsId: string, id: string, before =
 export function trainingDatasetReviewsOptions(wsId: string, id: string, before: string) {
  return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "dataset-reviews", id, before], queryFn: async () => { const result = await api.listTrainingDatasetReviews(wsId, id, before); if (!result) throw new Error("Invalid G2 reviews"); return result; }, enabled: !!wsId && !!id && !!before });
 }
+
+
+export function trainingAuthorizationOptions(wsId: string, id: string) {
+  return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "authorization", id], queryFn: () => api.trainingInputAuthorization(wsId, id), enabled: !!wsId && !!id });
+}

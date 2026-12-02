@@ -475,5 +475,25 @@
       "failed": "失败",
       "cancelled": "已取消"
     }
+  },
+  "authorization": {
+    "title": "训练输入授权",
+    "inputs": "固定输入清单",
+    "scope": "授权范围",
+    "history": "授权历史",
+    "authorize": "授权输入",
+    "revoke": "撤回授权",
+    "purpose": "此决定仅适用于本流程使用清单中的固定版本和摘要执行受管训练。",
+    "confirm": "我已核对具体范围和证据。",
+    "error": "无法更新授权。请刷新并检查固定输入和权限。",
+    "states": {
+      "inputs_required": "请先选择固定输入。",
+      "inputs_unverified": "固定输入或核验结果不可用。",
+      "awaiting_authorization": "等待 owner 或 admin 授权。",
+      "authorized": "已授权用于本流程。",
+      "invalidated": "证据或授权人资格已变化，请重新确认授权。",
+      "revoked": "已撤回",
+      "unknown": "未知"
+    }
   }
 }

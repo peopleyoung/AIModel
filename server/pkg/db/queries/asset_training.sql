@@ -2,17 +2,37 @@
 SELECT asset_id FROM asset_version WHERE workspace_id=$1 AND id=$2;
 
 -- name: GetAssetTrainingApproval :one
-SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL;
+SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL;
 
 -- name: CreateAssetTrainingApproval :one
 INSERT INTO asset_training_approval(id,workspace_id,version_id,manifest_digest,actor_id,rationale)
 VALUES($1,$2,$3,$4,$5,$6)
-ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE revoked_at IS NULL
+ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE process_id IS NULL AND revoked_at IS NULL
 DO UPDATE SET rationale=asset_training_approval.rationale RETURNING *;
 
 -- name: RevokeAssetTrainingApproval :exec
 UPDATE asset_training_approval SET revoked_at=now()
-WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL;
+WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL;
+
+-- name: GetScopedTrainingApproval :one
+SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2 AND scope_digest=$3
+ORDER BY (revoked_at IS NULL) DESC, created_at DESC, id DESC LIMIT 1;
+
+-- name: ListScopedTrainingApprovals :many
+SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
+ORDER BY created_at DESC,id DESC LIMIT 25;
+
+-- name: GetScopedTrainingApprovalOperation :one
+SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
+AND (authorize_operation_id=$3 OR revoke_operation_id=$3);
+
+-- name: CreateScopedTrainingApproval :one
+INSERT INTO asset_training_approval (id,workspace_id,version_id,manifest_digest,actor_id,rationale,process_id,scope_digest,scope_document,authorize_operation_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *;
+
+-- name: RevokeScopedTrainingApproval :one
+UPDATE asset_training_approval SET revoked_at=now(),revoked_by=$3,revocation_reason=$4,revoke_operation_id=$5
+WHERE workspace_id=$1 AND id=$2 AND process_id IS NOT NULL AND revoked_at IS NULL RETURNING *;
 
 -- name: CreateAssetTrainingRun :one
 INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,output_asset_id,output_version_id)

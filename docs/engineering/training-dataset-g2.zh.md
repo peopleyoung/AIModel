@@ -109,3 +109,9 @@ TanStack Query 按工作区与流程管理服务器数据，core 通过 zod 和 
 剩余 `TestWorkspaceDeletionManifestCoversPublicSchema` 仍因开发库已有 13 张历史表未分类失败，`missing=[]`，与任务 08 的既有记录一致：`model_execution`、`model_execution_event`、`training_access_denial`、`training_artifact`、`training_dataset`、`training_dataset_object`、`training_dataset_version`、`training_handoff`、`training_model_version`、`training_plan`、`training_plan_stage`、`training_project_policy_event`、`training_worker`。本次新表已分类并接入删除；没有删除历史表或扩大既有删除范围来掩盖失败。
 
 未运行 Electron 实机、mobile、完整发布构建、真实智能体 CLI、GPU、外部训练或生产部署。Desktop 共享接线与类型检查不代表 Electron 实机验收；本次也不宣称真实 CVAT 自动回收或真实训练验收。
+
+## 训练输入授权
+
+训练流程的输入授权记录沿用资产训练授权表。流程授权固定本体、G2 数据修订和每个输入的资产版本、manifest 与文件摘要，既有资产页授权继续适用于原有入口。owner 和 admin 可确认、撤回流程授权。成员失去授权资格时，原决定留下失效记录，恢复资格后需要新授权。
+
+回退到流程授权之前的数据库版本前，备份新增的流程授权行并移出 `asset_training_approval`。旧版本的唯一索引按单一资产版本和 manifest 约束有效授权，无法保存多个流程针对相同固定输入的授权。

@@ -138,8 +138,8 @@ func (q *Queries) CreateAssetEvaluation(ctx context.Context, arg CreateAssetEval
 const createAssetTrainingApproval = `-- name: CreateAssetTrainingApproval :one
 INSERT INTO asset_training_approval(id,workspace_id,version_id,manifest_digest,actor_id,rationale)
 VALUES($1,$2,$3,$4,$5,$6)
-ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE revoked_at IS NULL
-DO UPDATE SET rationale=asset_training_approval.rationale RETURNING id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at
+ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE process_id IS NULL AND revoked_at IS NULL
+DO UPDATE SET rationale=asset_training_approval.rationale RETURNING id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason
 `
 
 type CreateAssetTrainingApprovalParams struct {
@@ -170,6 +170,13 @@ func (q *Queries) CreateAssetTrainingApproval(ctx context.Context, arg CreateAss
 		&i.Rationale,
 		&i.CreatedAt,
 		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
 	)
 	return i, err
 }
@@ -233,8 +240,60 @@ func (q *Queries) CreateAssetTrainingRun(ctx context.Context, arg CreateAssetTra
 	return i, err
 }
 
+const createScopedTrainingApproval = `-- name: CreateScopedTrainingApproval :one
+INSERT INTO asset_training_approval (id,workspace_id,version_id,manifest_digest,actor_id,rationale,process_id,scope_digest,scope_document,authorize_operation_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason
+`
+
+type CreateScopedTrainingApprovalParams struct {
+	ID                   pgtype.UUID `json:"id"`
+	WorkspaceID          pgtype.UUID `json:"workspace_id"`
+	VersionID            pgtype.UUID `json:"version_id"`
+	ManifestDigest       string      `json:"manifest_digest"`
+	ActorID              pgtype.UUID `json:"actor_id"`
+	Rationale            string      `json:"rationale"`
+	ProcessID            pgtype.UUID `json:"process_id"`
+	ScopeDigest          pgtype.Text `json:"scope_digest"`
+	ScopeDocument        []byte      `json:"scope_document"`
+	AuthorizeOperationID pgtype.UUID `json:"authorize_operation_id"`
+}
+
+func (q *Queries) CreateScopedTrainingApproval(ctx context.Context, arg CreateScopedTrainingApprovalParams) (AssetTrainingApproval, error) {
+	row := q.db.QueryRow(ctx, createScopedTrainingApproval,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.VersionID,
+		arg.ManifestDigest,
+		arg.ActorID,
+		arg.Rationale,
+		arg.ProcessID,
+		arg.ScopeDigest,
+		arg.ScopeDocument,
+		arg.AuthorizeOperationID,
+	)
+	var i AssetTrainingApproval
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.VersionID,
+		&i.ManifestDigest,
+		&i.ActorID,
+		&i.Rationale,
+		&i.CreatedAt,
+		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
+	)
+	return i, err
+}
+
 const getAssetTrainingApproval = `-- name: GetAssetTrainingApproval :one
-SELECT id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL
+SELECT id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL
 `
 
 type GetAssetTrainingApprovalParams struct {
@@ -255,6 +314,13 @@ func (q *Queries) GetAssetTrainingApproval(ctx context.Context, arg GetAssetTrai
 		&i.Rationale,
 		&i.CreatedAt,
 		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
 	)
 	return i, err
 }
@@ -334,6 +400,74 @@ func (q *Queries) GetAssetTrainingRunByToken(ctx context.Context, arg GetAssetTr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const getScopedTrainingApproval = `-- name: GetScopedTrainingApproval :one
+SELECT id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2 AND scope_digest=$3
+ORDER BY (revoked_at IS NULL) DESC, created_at DESC, id DESC LIMIT 1
+`
+
+type GetScopedTrainingApprovalParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProcessID   pgtype.UUID `json:"process_id"`
+	ScopeDigest pgtype.Text `json:"scope_digest"`
+}
+
+func (q *Queries) GetScopedTrainingApproval(ctx context.Context, arg GetScopedTrainingApprovalParams) (AssetTrainingApproval, error) {
+	row := q.db.QueryRow(ctx, getScopedTrainingApproval, arg.WorkspaceID, arg.ProcessID, arg.ScopeDigest)
+	var i AssetTrainingApproval
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.VersionID,
+		&i.ManifestDigest,
+		&i.ActorID,
+		&i.Rationale,
+		&i.CreatedAt,
+		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
+	)
+	return i, err
+}
+
+const getScopedTrainingApprovalOperation = `-- name: GetScopedTrainingApprovalOperation :one
+SELECT id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
+AND (authorize_operation_id=$3 OR revoke_operation_id=$3)
+`
+
+type GetScopedTrainingApprovalOperationParams struct {
+	WorkspaceID          pgtype.UUID `json:"workspace_id"`
+	ProcessID            pgtype.UUID `json:"process_id"`
+	AuthorizeOperationID pgtype.UUID `json:"authorize_operation_id"`
+}
+
+func (q *Queries) GetScopedTrainingApprovalOperation(ctx context.Context, arg GetScopedTrainingApprovalOperationParams) (AssetTrainingApproval, error) {
+	row := q.db.QueryRow(ctx, getScopedTrainingApprovalOperation, arg.WorkspaceID, arg.ProcessID, arg.AuthorizeOperationID)
+	var i AssetTrainingApproval
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.VersionID,
+		&i.ManifestDigest,
+		&i.ActorID,
+		&i.Rationale,
+		&i.CreatedAt,
+		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
 	)
 	return i, err
 }
@@ -462,6 +596,52 @@ func (q *Queries) ListAssetTrainingRuns(ctx context.Context, arg ListAssetTraini
 	return items, nil
 }
 
+const listScopedTrainingApprovals = `-- name: ListScopedTrainingApprovals :many
+SELECT id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
+ORDER BY created_at DESC,id DESC LIMIT 25
+`
+
+type ListScopedTrainingApprovalsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProcessID   pgtype.UUID `json:"process_id"`
+}
+
+func (q *Queries) ListScopedTrainingApprovals(ctx context.Context, arg ListScopedTrainingApprovalsParams) ([]AssetTrainingApproval, error) {
+	rows, err := q.db.Query(ctx, listScopedTrainingApprovals, arg.WorkspaceID, arg.ProcessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssetTrainingApproval{}
+	for rows.Next() {
+		var i AssetTrainingApproval
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.VersionID,
+			&i.ManifestDigest,
+			&i.ActorID,
+			&i.Rationale,
+			&i.CreatedAt,
+			&i.RevokedAt,
+			&i.ProcessID,
+			&i.ScopeDigest,
+			&i.ScopeDocument,
+			&i.AuthorizeOperationID,
+			&i.RevokeOperationID,
+			&i.RevokedBy,
+			&i.RevocationReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAssetTrainingRun = `-- name: LockAssetTrainingRun :one
 SELECT id, workspace_id, actor_id, client_token, runner_id, spec, spec_digest, inputs, state, job_id, output_asset_id, output_version_id, output_declaration, result, cancel_reason, error_code, lease_token, lease_until, poll_at, created_at, updated_at, finished_at FROM asset_training_run WHERE workspace_id=$1 AND id=$2 FOR UPDATE
 `
@@ -536,7 +716,7 @@ func (q *Queries) RenewAssetTrainingLease(ctx context.Context, arg RenewAssetTra
 
 const revokeAssetTrainingApproval = `-- name: RevokeAssetTrainingApproval :exec
 UPDATE asset_training_approval SET revoked_at=now()
-WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL
+WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL
 `
 
 type RevokeAssetTrainingApprovalParams struct {
@@ -548,6 +728,48 @@ type RevokeAssetTrainingApprovalParams struct {
 func (q *Queries) RevokeAssetTrainingApproval(ctx context.Context, arg RevokeAssetTrainingApprovalParams) error {
 	_, err := q.db.Exec(ctx, revokeAssetTrainingApproval, arg.WorkspaceID, arg.VersionID, arg.ManifestDigest)
 	return err
+}
+
+const revokeScopedTrainingApproval = `-- name: RevokeScopedTrainingApproval :one
+UPDATE asset_training_approval SET revoked_at=now(),revoked_by=$3,revocation_reason=$4,revoke_operation_id=$5
+WHERE workspace_id=$1 AND id=$2 AND process_id IS NOT NULL AND revoked_at IS NULL RETURNING id, workspace_id, version_id, manifest_digest, actor_id, rationale, created_at, revoked_at, process_id, scope_digest, scope_document, authorize_operation_id, revoke_operation_id, revoked_by, revocation_reason
+`
+
+type RevokeScopedTrainingApprovalParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	ID                pgtype.UUID `json:"id"`
+	RevokedBy         pgtype.UUID `json:"revoked_by"`
+	RevocationReason  pgtype.Text `json:"revocation_reason"`
+	RevokeOperationID pgtype.UUID `json:"revoke_operation_id"`
+}
+
+func (q *Queries) RevokeScopedTrainingApproval(ctx context.Context, arg RevokeScopedTrainingApprovalParams) (AssetTrainingApproval, error) {
+	row := q.db.QueryRow(ctx, revokeScopedTrainingApproval,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.RevokedBy,
+		arg.RevocationReason,
+		arg.RevokeOperationID,
+	)
+	var i AssetTrainingApproval
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.VersionID,
+		&i.ManifestDigest,
+		&i.ActorID,
+		&i.Rationale,
+		&i.CreatedAt,
+		&i.RevokedAt,
+		&i.ProcessID,
+		&i.ScopeDigest,
+		&i.ScopeDocument,
+		&i.AuthorizeOperationID,
+		&i.RevokeOperationID,
+		&i.RevokedBy,
+		&i.RevocationReason,
+	)
+	return i, err
 }
 
 const saveAssetTrainingProgress = `-- name: SaveAssetTrainingProgress :one

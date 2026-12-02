@@ -308,14 +308,21 @@ type AssetRelation struct {
 }
 
 type AssetTrainingApproval struct {
-	ID             pgtype.UUID        `json:"id"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	VersionID      pgtype.UUID        `json:"version_id"`
-	ManifestDigest string             `json:"manifest_digest"`
-	ActorID        pgtype.UUID        `json:"actor_id"`
-	Rationale      string             `json:"rationale"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	VersionID            pgtype.UUID        `json:"version_id"`
+	ManifestDigest       string             `json:"manifest_digest"`
+	ActorID              pgtype.UUID        `json:"actor_id"`
+	Rationale            string             `json:"rationale"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	RevokedAt            pgtype.Timestamptz `json:"revoked_at"`
+	ProcessID            pgtype.UUID        `json:"process_id"`
+	ScopeDigest          pgtype.Text        `json:"scope_digest"`
+	ScopeDocument        []byte             `json:"scope_document"`
+	AuthorizeOperationID pgtype.UUID        `json:"authorize_operation_id"`
+	RevokeOperationID    pgtype.UUID        `json:"revoke_operation_id"`
+	RevokedBy            pgtype.UUID        `json:"revoked_by"`
+	RevocationReason     pgtype.Text        `json:"revocation_reason"`
 }
 
 type AssetTrainingRun struct {

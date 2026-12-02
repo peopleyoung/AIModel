@@ -1,3 +1,4 @@
+import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
 import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
 import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
@@ -3102,6 +3103,16 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(path, { method: "POST" });
     const result = parseWithFallback<PreannotationReview | null>(raw, PreannotationReviewSchema, null, { endpoint: "POST G2 preannotation sync" });
     if (!result || result.workflowId !== workflowId) throw new Error("Invalid preannotation revision");
+    return result;
+  }
+
+  async trainingInputAuthorization(wsId: string, processId: string, input?: TrainingAuthorizationInput) {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/input-authorization`;
+    const raw = await this.fetch<unknown>(path, input ? {
+      method: "POST", body: JSON.stringify({ scope_digest: input.scopeDigest, client_token: input.clientToken, action: input.action, reason: input.reason, confirmed: input.confirmed }),
+    } : undefined);
+    const result = parseWithFallback<TrainingAuthorization | null>(raw, TrainingAuthorizationSchema, null, { endpoint: "Training input authorization" });
+    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training authorization response");
     return result;
   }
 

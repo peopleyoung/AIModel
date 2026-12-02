@@ -475,5 +475,25 @@
       "failed": "失敗",
       "cancelled": "キャンセル済み"
     }
+  },
+  "authorization": {
+    "title": "学習入力の承認",
+    "inputs": "固定入力マニフェスト",
+    "scope": "承認範囲",
+    "history": "承認履歴",
+    "authorize": "入力を承認",
+    "revoke": "承認を取り消す",
+    "purpose": "この判断は、一覧のバージョンとマニフェストを使用する、このプロセスの管理対象学習に適用されます。",
+    "confirm": "対象範囲と根拠を確認しました。",
+    "error": "承認を更新できません。再読み込みして入力と権限を確認してください。",
+    "states": {
+      "inputs_required": "固定入力を先に選択してください。",
+      "inputs_unverified": "固定入力か検証結果を利用できません。",
+      "awaiting_authorization": "owner または admin の承認待ちです。",
+      "authorized": "このプロセスで使用できます。",
+      "invalidated": "根拠または承認者の資格が変わったため再承認が必要です。",
+      "revoked": "取り消し済み",
+      "unknown": "不明"
+    }
   }
 }

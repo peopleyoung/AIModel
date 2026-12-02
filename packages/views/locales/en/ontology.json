@@ -475,5 +475,25 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     }
+  },
+  "authorization": {
+    "title": "Training input authorization",
+    "inputs": "Fixed input manifest",
+    "scope": "Authorization scope",
+    "history": "Authorization history",
+    "authorize": "Authorize inputs",
+    "revoke": "Revoke authorization",
+    "purpose": "This decision applies to managed training in this process for the listed versions and manifest digests.",
+    "confirm": "I reviewed the exact scope and evidence.",
+    "error": "Could not update the authorization. Refresh and check the fixed inputs and your permissions.",
+    "states": {
+      "inputs_required": "Select the fixed inputs first.",
+      "inputs_unverified": "The fixed inputs or their verification are unavailable.",
+      "awaiting_authorization": "Awaiting authorization from an owner or admin.",
+      "authorized": "Authorized for this process.",
+      "invalidated": "The authorization requires a new decision because its evidence or the authorizer’s eligibility changed.",
+      "revoked": "Revoked",
+      "unknown": "Unknown"
+    }
   }
 }

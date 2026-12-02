@@ -19,3 +19,5 @@ export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/on
 export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";
 
 export type { PreannotationReview, TrainingDataset, TrainingDatasetInput, TrainingDatasetRevision, TrainingDatasetReview } from "../api/training-dataset-schemas";
+
+export type { TrainingAuthorization, TrainingAuthorizationInput } from "../api/training-authorization-schemas";

@@ -475,5 +475,25 @@
       "failed": "Échec",
       "cancelled": "Annulée"
     }
+  },
+  "authorization": {
+    "title": "Autorisation des entrées d’entraînement",
+    "inputs": "Manifeste des entrées figées",
+    "scope": "Portée de l’autorisation",
+    "history": "Historique des autorisations",
+    "authorize": "Autoriser les entrées",
+    "revoke": "Révoquer l’autorisation",
+    "purpose": "Cette décision s’applique à l’entraînement géré de ce processus avec les versions et empreintes listées.",
+    "confirm": "J’ai vérifié la portée exacte et les éléments justificatifs.",
+    "error": "Impossible de modifier l’autorisation. Actualisez et vérifiez les entrées figées et vos droits.",
+    "states": {
+      "inputs_required": "Sélectionnez d’abord les entrées figées.",
+      "inputs_unverified": "Les entrées figées ou leur vérification sont indisponibles.",
+      "awaiting_authorization": "En attente d’un owner ou admin.",
+      "authorized": "Autorisé pour ce processus.",
+      "invalidated": "Une nouvelle décision est nécessaire car les preuves ou l’éligibilité de la personne ont changé.",
+      "revoked": "Révoquée",
+      "unknown": "Inconnu"
+    }
   }
 }
