@@ -3,8 +3,9 @@ import { z } from "zod";
 const stage = z.object({ code: z.string(), state: z.string() });
 const card = z.object({
   id: z.string(), revision: z.number().int().positive(), input_digest: z.string().regex(/^[a-f0-9]{64}$/),
+  kind: z.enum(["semantic", "human_review", "unknown"]).default("semantic").catch("unknown"),
   prompt: z.string(), expect: z.record(z.string(), z.unknown()).default({}),
-}).transform(v => ({ id: v.id, revision: v.revision, inputDigest: v.input_digest, prompt: v.prompt, expect: v.expect }));
+}).transform(v => ({ id: v.id, revision: v.revision, inputDigest: v.input_digest, kind: v.kind, prompt: v.prompt, expect: v.expect }));
 const artifact = z.object({ name: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/), content: z.string().default("") });
 const embedding = z.object({
   id: z.string().uuid(), model: z.string().min(1).max(200), revision: z.string().min(1).max(200),

@@ -20,7 +20,7 @@ const extraction: OntologyExtraction = {
   id: "run-1", workspaceId: "ws", taskId: "", buildId: "build-1", inputDigest: "b".repeat(64),
   sources: [{ materialId: material.id, revision: 1, sha256: "c".repeat(64) }], state: "waiting_for_answer",
   createdAt: material.createdAt, engineVersion: "0.9.8.4", metamodel: "nuwa-six-model-v1", errorCode: "",
-  stages: [], cards: [{ id: "card-1", revision: 1, inputDigest: "b".repeat(64), prompt: "Clarify the repair term.", expect: { type: "object" } }],
+  stages: [], cards: [{ id: "card-1", kind: "semantic", revision: 1, inputDigest: "b".repeat(64), prompt: "Clarify the repair term.", expect: { type: "object" } }],
   artifacts: [], gaps: [], decisions: [], embedding: null,
 };
 
@@ -87,4 +87,42 @@ it("clears answer drafts when a different card revision arrives", async () => {
   client.setQueryData(["ontology", "ws", "extractions"], [{ ...extraction, cards: [{ ...extraction.cards[0], revision: 2 }] }]);
   await waitFor(() => expect(screen.getByLabelText("Reason")).toHaveValue(""));
   expect(screen.getByLabelText("Structured answer (JSON)")).toHaveValue("{}");
+});
+
+
+it("requires human confirmation of the current answer before submission", async () => {
+  const template = { digest: "d".repeat(64), approve: true, ledgers: { "names.jsonl": [{ name: "Repair order" }] }, resolutions: {} };
+  mocks.list.mockResolvedValue([{ ...extraction, cards: [{ ...extraction.cards[0], kind: "human_review", expect: { type: "object", default: template } }] }]);
+  mount();
+  const button = await screen.findByRole("button", { name: "Confirm step" });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/does not publish the ontology/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Checked the fixed source." } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /source-1@1#/ }));
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "I reviewed these exact candidates and resolutions." }));
+  fireEvent.change(screen.getByLabelText("Structured answer (JSON)"), { target: { value: JSON.stringify(template) } });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "I reviewed these exact candidates and resolutions." }));
+  fireEvent.click(button);
+  await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("ws", "run-1", "answer", expect.objectContaining({ answer: template })));
+});
+
+it("does not offer an answer form for an unknown card kind", async () => {
+  mocks.list.mockResolvedValue([{ ...extraction, cards: [{ ...extraction.cards[0], kind: "unknown" }] }]);
+  mount();
+  await screen.findByRole("button", { name: "Cancel extraction" });
+  expect(screen.queryByRole("button", { name: "Submit answer" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm step" })).not.toBeInTheDocument();
+});
+
+it("shows completed candidate contents without enabling publication", async () => {
+  mocks.list.mockResolvedValue([{ ...extraction, state: "candidate_ready", cards: [], artifacts: [
+    { name: "m1-object-model.yaml", sha256: "d".repeat(64), content: "aggregates: RepairOrder" },
+  ] }]);
+  mount();
+  expect(await screen.findByText("m1-object-model.yaml")).toBeVisible();
+  fireEvent.click(screen.getByText("m1-object-model.yaml"));
+  expect(screen.getByText("aggregates: RepairOrder")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Build candidate" })).not.toBeInTheDocument();
 });

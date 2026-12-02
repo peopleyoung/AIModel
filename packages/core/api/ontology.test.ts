@@ -155,6 +155,21 @@ describe("ontology extraction API contract", () => {
     expect(await client.listOntologyExtractions(material.workspace_id)).toMatchObject([{ embedding: null }]);
   });
 
+  it("distinguishes human construction reviews and disables unknown card kinds", async () => {
+    const base = {
+      id: material.created_by, workspace_id: material.workspace_id, build_id: material.created_by,
+      input_digest: "b".repeat(64), sources: [{ material_id: material.id, revision: 1, sha256: material.sha256 }],
+      state: "waiting_for_answer", created_at: material.created_at,
+    };
+    const card = { id: "review:C1:fixed", revision: 1, input_digest: base.input_digest, prompt: "Confirm C1.", expect: {} };
+    const client = new ApiClient("https://api.example.test");
+    for (const [kind, expected] of [["human_review", "human_review"], ["future_review", "unknown"], [undefined, "semantic"]]) {
+      response({ items: [{ ...base, cards: [{ ...card, kind }] }] });
+      const result = await client.listOntologyExtractions(material.workspace_id);
+      expect(result[0]?.cards[0]?.kind).toBe(expected);
+    }
+  });
+
   it("keeps recoverable runs when optional engine arrays are null", async () => {
     response({ items: [{
       id: material.created_by, workspace_id: material.workspace_id, build_id: material.created_by,

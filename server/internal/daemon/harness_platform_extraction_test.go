@@ -40,7 +40,7 @@ func TestHarnessOntologyExtractionToolBindsHostIdentityAndRoutesRequests(t *test
 		})
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `{"id":"`+extractionID+`","workspace_id":"`+workspaceID+`"}`)
+			_, _ = io.WriteString(w, `{"id":"`+extractionID+`","workspace_id":"`+workspaceID+`","cards":[{"id":"review:C1:fixture","kind":"human_review","revision":1,"expect":{"type":"object"}}]}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"id":"`+extractionID+`","state":"queued"}`)
@@ -125,7 +125,7 @@ func TestHarnessOntologyExtractionToolBindsHostIdentityAndRoutesRequests(t *test
 			break
 		}
 	}
-	if extractionTool == nil || !strings.Contains(extractionTool.Description, "Only engine-reported stages are complete") {
+	if extractionTool == nil || !strings.Contains(extractionTool.Description, "Only engine-reported stages are complete") || !strings.Contains(extractionTool.Description, "task credentials cannot sign") {
 		t.Fatal("durable extraction capability or its stage constraint was not advertised")
 	}
 	properties, _ := extractionTool.InputSchema["properties"].(map[string]any)
@@ -140,6 +140,14 @@ func TestHarnessOntologyExtractionToolBindsHostIdentityAndRoutesRequests(t *test
 	queried := call(3, nuwa.ExtractionToolName, `{"action":"get","extraction_id":"`+extractionID+`"}`, false)
 	if queried["id"] != extractionID || len(requests) != 2 {
 		t.Fatalf("query response or call count mismatch: %v requests=%+v", queried, requests)
+	}
+	cards, _ := queried["cards"].([]any)
+	if len(cards) != 1 {
+		t.Fatalf("human review card was not preserved by MCP: %v", queried)
+	}
+	card, _ := cards[0].(map[string]any)
+	if card["kind"] != "human_review" || card["id"] != "review:C1:fixture" {
+		t.Fatalf("MCP changed the human review contract: %v", card)
 	}
 	if requests[0].method != http.MethodPost || requests[0].path != "/api/workspaces/"+workspaceID+"/ontology/extractions" || requests[0].body["client_token"] == nil {
 		t.Fatalf("submit route or body was not bound to the host workspace: %+v", requests[0])

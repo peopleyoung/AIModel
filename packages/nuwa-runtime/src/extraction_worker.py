@@ -1,4 +1,4 @@
-"""Durable, bounded adapter for the pinned Nuwa B1-B6 preparation stages."""
+"""Durable, bounded adapter for the pinned Nuwa preparation and construction stages."""
 import contextlib
 import fcntl
 import hashlib
@@ -367,7 +367,7 @@ def _run_vectors(request, state, store):
     steps = (store.read_state(str(WORK)).get("run") or {}).get("steps") or {}
     if (steps.get("b6") or {}).get("status") == "done":
         build_id.resign(str(WORK))
-        state.update(status="blocked", failed_stage="", error_code="candidate_build_not_run")
+        state.update(status="answered", failed_stage="", error_code="")
         _save_state(state)
         return
     records = store.read_jsonl(str(WORK), "valid_words.jsonl")
@@ -458,7 +458,7 @@ def _run_vectors(request, state, store):
                      error_code=error.code if isinstance(error, ExtractionError) else "engine_stage_failed")
         _save_state(state)
         return
-    state.update(status="blocked", failed_stage="", error_code="candidate_build_not_run")
+    state.update(status="answered", failed_stage="", error_code="")
     _save_state(state)
 
 
@@ -497,6 +497,10 @@ def _cards(request, state, ledger, store):
         tasks = ledger.model_tasks(str(WORK), status="待处理")
     except Exception:
         return []
+    import construction
+    review = construction.review_card(state)
+    if review:
+        tasks.append(review)
     evidence = _source_evidence(request, store)
     fingerprints = state.setdefault("card_fingerprints", {})
     result = []
@@ -512,14 +516,26 @@ def _cards(request, state, ledger, store):
         if previous.get("fingerprint") != fingerprint:
             revision += 1
         fingerprints[task_id] = {"fingerprint": fingerprint, "revision": revision}
-        result.append({"id": task_id, "revision": revision,
+        result.append({"id": task_id, "kind": "human_review" if task.get("kind") == "human_review" else "semantic", "revision": revision,
                        "input_digest": request["input_digest"],
                        "prompt": prompt, "expect": expect})
+    if (len(result) > 100 or any(len(card["prompt"].encode()) > 1 << 20
+                              or len(json.dumps(card["expect"], ensure_ascii=False).encode()) > 64 << 10
+                              for card in result)
+            or len(json.dumps(result, ensure_ascii=False).encode()) > 2 << 20):
+        state.update(status="blocked", error_code="construction_card_size_limit_exceeded")
+        result = []
     _save_state(state)
     return result
 
 
 def _answer_schema(task):
+    if task.get("kind") == "human_review":
+        return task["expect"]
+    from extract.stages import b4_filter
+    if task.get("kind") not in {b4_filter.SEMANTIC_KIND, b4_filter.UNIFIED_KIND}:
+        import construction
+        return construction.model_schema(task)
     field = "fixes" if "统一检查" in (task.get("kind") or "") else "actions"
     return {"type": "object", "properties": {field: {
         "type": "array", "items": {"type": "object", "properties": {
@@ -537,6 +553,9 @@ def _validate_answer(task, answer):
         jsonschema.validate(answer, _answer_schema(task))
     except jsonschema.ValidationError:
         return False
+    from extract.stages import b4_filter
+    if task.get("kind") not in {b4_filter.SEMANTIC_KIND, b4_filter.UNIFIED_KIND}:
+        return True
     if not isinstance(answer, dict):
         return False
     kind = task.get("kind") or ""
@@ -565,9 +584,13 @@ def _validate_answer(task, answer):
 
 
 def _apply_answer(request, state, ledger, answer_record):
-    if not isinstance(answer_record, dict) or set(answer_record) != {
+    if not isinstance(answer_record, dict):
+        raise ExtractionError("answer_rejected")
+    if set(answer_record) != {
             "card_id", "revision", "input_digest", "answer", "reason", "evidence",
-            "actor_id", "created_at"}:
+            "actor_id", "created_at"} and set(answer_record) != {
+            "card_id", "revision", "input_digest", "answer", "reason", "evidence",
+            "actor_id", "actor_kind", "created_at"}:
         raise ExtractionError("answer_rejected")
     card_id = answer_record.get("card_id")
     revision = answer_record.get("revision")
@@ -575,7 +598,12 @@ def _apply_answer(request, state, ledger, answer_record):
         raise ExtractionError("answer_rejected")
     tasks = ledger.read(str(WORK), ledger.TASKS)
     task = next((row for row in tasks if row.get("tid") == card_id), None)
-    if task is None:
+    import construction
+    review = construction.review_card(state)
+    if review and review["tid"] == card_id:
+        task = review
+    old_review = ((state.get("construction") or {}).get("decisions") or {}).get(card_id)
+    if task is None and old_review is None:
         raise ExtractionError("answer_rejected")
     submitted = answer_record["answer"]
     reason = answer_record["reason"]
@@ -585,19 +613,40 @@ def _apply_answer(request, state, ledger, answer_record):
             or not isinstance(evidence, list) or not evidence
             or any(item not in allowed_evidence for item in evidence)):
         raise ExtractionError("answer_rejected")
+    if old_review is not None:
+        if old_review == answer_record:
+            return
+        raise ExtractionError("answer_rejected")
+    if task.get("kind") == "human_review":
+        _config, store, *_ = _engine_modules()
+        _cards(request, state, ledger, store)
+        saved_revision = (state.get("card_fingerprints") or {}).get(card_id, {}).get("revision")
+        if revision != saved_revision:
+            raise ExtractionError("answer_rejected")
+        try:
+            construction.apply_review(WORK, request, state, answer_record, _save_state)
+        except construction.ConstructionError as error:
+            raise ExtractionError(str(error))
+        return
     if task.get("status") != "已处理":
         _config, store, *_ = _engine_modules()
         _cards(request, state, ledger, store)
     saved_revision = (state.get("card_fingerprints") or {}).get(card_id, {}).get("revision")
     if task.get("status") == "已处理":
-        if (task.get("answer") == submitted and task.get("settle_reason") == reason
+        native_submitted = submitted.get("result") if "result" in submitted else submitted
+        if (task.get("answer") == native_submitted and task.get("settle_reason") == reason
                 and saved_revision == revision):
             return
         raise ExtractionError("answer_rejected")
     if revision != saved_revision or not _validate_answer(task, submitted):
         raise ExtractionError("answer_rejected")
-    ledger.settle_model_task(str(WORK), card_id, submitted,
+    native_submitted = submitted.get("result") if "result" in submitted else submitted
+    ledger.settle_model_task(str(WORK), card_id, native_submitted,
                              source="multica_host", reason=reason)
+    if state.get("construction"):
+        state["construction"]["generated"] = False
+        state["construction"]["review"] = None
+        _save_state(state)
 
 
 def _stages(request, state, engine_state):
@@ -626,8 +675,7 @@ def _stages(request, state, engine_state):
             stage_state = "blocked"
         result.append({"code": code, "state": stage_state})
 
-    build_steps = {item.get("step") for item in run.get("build_steps") or []
-                   if isinstance(item, dict)}
+    build_steps = set((state.get("construction") or {}).get("completed", []))
     build_tick = float(run.get("build_tick") or 0)
     build_active = bool(run.get("build_active")) and build_tick > 0 and time.time() - build_tick < 180
     next_build_stage = next(("C%d" % number for number in range(1, 12)
@@ -638,6 +686,8 @@ def _stages(request, state, engine_state):
         stage_state = "completed" if complete else "pending"
         if not complete and build_active and code == next_build_stage:
             stage_state = "running"
+        if not complete and state.get("failed_stage") == code:
+            stage_state = "blocked"
         result.append({"code": code, "state": stage_state})
     return result
 
@@ -666,6 +716,7 @@ def _report(request, state, action, rejected=False, answered_card_id=""):
     if rejected:
         status = "waiting_for_answer"
         error_code = "answer_rejected"
+    import construction
     report = {
         "id": request["id"],
         "build_id": request["build_id"],
@@ -677,8 +728,8 @@ def _report(request, state, action, rejected=False, answered_card_id=""):
         "error_code": error_code,
         "stages": _stages(request, state, engine_state),
         "cards": cards,
-        "artifacts": [],
-        "gaps": list(dict.fromkeys([code for code in (error_code, "candidate_build_not_run") if code])),
+        "artifacts": construction.artifacts(WORK, state.get("construction") or {}) if status == "candidate_ready" else [],
+        "gaps": [error_code] if error_code else [],
     }
     job = state.get("embedding")
     if job:
@@ -727,6 +778,19 @@ def _execute(request):
             _run_vectors(request, state, store)
         except ExtractionError as error:
             state.update(status="blocked", failed_stage="B5", error_code=error.code)
+            _save_state(state)
+    if not rejected and request["action"] == "build":
+        state["build_requested"] = True
+        _save_state(state)
+    steps = (_engine_progress(store).get("run") or {}).get("steps") or {}
+    if (not rejected and state.get("build_requested")
+            and (steps.get("b6") or {}).get("status") == "done"):
+        import construction
+        try:
+            construction.run(WORK, request, state, _save_state)
+        except Exception as error:
+            state.update(status="blocked", error_code=str(error) if isinstance(error, construction.ConstructionError)
+                         else "engine_build_failed")
             _save_state(state)
     return _report(request, state, request["action"], rejected=rejected,
                    answered_card_id=answered_card_id)

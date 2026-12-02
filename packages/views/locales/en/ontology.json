@@ -68,7 +68,7 @@
   "extraction_evidence": "Source evidence",
   "extraction_answer_format": "Answer schema",
   "extraction_runtime_help": "An administrator must build the managed Nuwa runtime, set MULTICA_NUWA_DIR and an absolute persistent MULTICA_ONTOLOGY_STATE_DIR (or MULTICA_WORKSPACES_ROOT), then restart the server.",
-  "extraction_embedding_help": "An administrator must configure a durable embedding gateway and pin its model revision before B5. Later candidate build stages remain unavailable.",
+  "extraction_embedding_help": "An administrator must configure a durable embedding gateway and pin its model revision before B5.",
   "extraction_states": {
     "queued": "Queued",
     "running": "Running",
@@ -85,5 +85,10 @@
     "skipped": "Skipped"
   },
   "extraction_embedding_job": "Embedding job",
-  "extraction_embedding_recovery": "Ask an administrator to restore the original embedding gateway, model and revision, then resume this run to query its saved job."
+  "extraction_embedding_recovery": "Ask an administrator to restore the original embedding gateway, model and revision, then resume this run to query its saved job.",
+  "extraction_human_review_help": "Only an authenticated member can confirm this step. It does not publish the ontology or approve G0.",
+  "extraction_confirm_content": "I reviewed these exact candidates and resolutions.",
+  "extraction_confirm_step": "Confirm step",
+  "extraction_artifacts": "Candidate files",
+  "extraction_candidate_help": "Extraction candidates require separate review and G0 publication before use."
 }

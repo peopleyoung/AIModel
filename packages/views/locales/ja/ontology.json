@@ -68,7 +68,7 @@
   "extraction_evidence": "出典の根拠",
   "extraction_answer_format": "回答スキーマ",
   "extraction_runtime_help": "管理者が管理対象の Nuwa ランタイムをビルドし、MULTICA_NUWA_DIR と絶対パスの永続ディレクトリ MULTICA_ONTOLOGY_STATE_DIR（または MULTICA_WORKSPACES_ROOT）を設定して、サーバーを再起動する必要があります。",
-  "extraction_embedding_help": "B5 の実行前に、管理者が永続ジョブ対応の埋め込みゲートウェイを設定し、モデルのリビジョンを固定する必要があります。後続の候補構築段階はまだ利用できません。",
+  "extraction_embedding_help": "B5 の前に、管理者が永続的な埋め込みゲートウェイと固定モデルリビジョンを設定する必要があります。",
   "extraction_states": {
     "queued": "待機中",
     "running": "実行中",
@@ -85,5 +85,10 @@
     "skipped": "スキップ済み"
   },
   "extraction_embedding_job": "埋め込みジョブ",
-  "extraction_embedding_recovery": "管理者に元の埋め込みゲートウェイ、モデル、リビジョンの復元を依頼し、この抽出を再開して保存済みジョブを照会してください。"
+  "extraction_embedding_recovery": "管理者に元の埋め込みゲートウェイ、モデル、リビジョンの復元を依頼し、この抽出を再開して保存済みジョブを照会してください。",
+  "extraction_human_review_help": "このステップは認証済みメンバーが確認します。本体の公開や G0 の承認にはなりません。",
+  "extraction_confirm_content": "これらの候補と未解決事項の対応を確認しました。",
+  "extraction_confirm_step": "ステップを確認",
+  "extraction_artifacts": "候補ファイル",
+  "extraction_candidate_help": "抽出候補の利用には、別途レビューと G0 の公開承認が必要です。"
 }

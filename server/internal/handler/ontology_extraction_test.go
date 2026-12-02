@@ -294,7 +294,7 @@ func TestOntologyExtractionManagedEmbeddingRecoversAndCancelsTheOriginalJob(t *t
 					t.Fatalf("cancellation did not stop the same job before B5: %+v", run)
 				}
 			} else {
-				if run.State != "blocked" || run.ErrorCode != "candidate_build_not_run" || len(run.Artifacts) != 0 {
+				if run.State != "answered" || run.ErrorCode != "" || len(run.Artifacts) != 0 {
 					t.Fatalf("preparation must not claim a candidate build: %+v", run)
 				}
 				for _, stage := range run.Stages {
@@ -305,6 +305,31 @@ func TestOntologyExtractionManagedEmbeddingRecoversAndCancelsTheOriginalJob(t *t
 					if stage.State != want {
 						t.Fatalf("stage %s = %s, want %s", stage.Code, stage.State, want)
 					}
+				}
+				command("build")
+				tick()
+				if run.State != "waiting_for_answer" || len(run.Cards) != 1 || run.Cards[0].Kind != "human_review" {
+					t.Fatalf("real C1 did not require member review: %+v", run)
+				}
+				card := run.Cards[0]
+				var schema struct {
+					Default json.RawMessage `json:"default"`
+				}
+				if err := json.Unmarshal(card.Expect, &schema); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.member, map[string]any{
+					"card_id": card.ID, "revision": card.Revision, "input_digest": run.InputDigest, "answer": schema.Default,
+					"reason": "Reviewed the real C1 source anchors and candidate names.", "evidence": []string{material.Material.ID + "@1#" + material.Material.SHA256},
+				}, "extractionId", id, "action", "answer")).Want(202)
+				tick()
+				if run.Stages[6].State != "completed" || len(run.Decisions) != 3 || run.Decisions[2].ActorID != s.member || run.Decisions[2].ActorKind != "member" {
+					t.Fatalf("real construction confirmation was not persisted: %+v", run)
+				}
+				command("cancel")
+				tick()
+				if run.State != "cancelled" || len(run.Decisions) != 3 || len(run.Cards) != 0 {
+					t.Fatalf("construction cancellation lost history or retained cards: %+v", run)
 				}
 			}
 			mu.Lock()
@@ -561,5 +586,128 @@ func TestOntologyExtractionPersistsAcceptedAnswerWhenBuildRemainsBlocked(t *test
 	decisions := settled["decisions"].([]any)
 	if len(decisions) != 1 || decisions[0].(map[string]any)["card_id"] != card["id"] {
 		t.Fatalf("accepted answer was not persisted exactly once: %v", decisions)
+	}
+}
+
+func TestOntologyExtractionHumanReviewCannotBeConfirmedByTaskCredentials(t *testing.T) {
+	s := newOntologyExtractionTestScope(t)
+	runtimeID := dbfx.Runtime(t, "Review runtime", testutil.Cols{"owner_id": s.owner, "workspace_id": s.ws})
+	agentID := dbfx.Agent(t, "Review agent", runtimeID, testutil.Cols{"workspace_id": s.ws, "owner_id": s.owner})
+	taskID := dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID})
+	var actorKind string
+	previous := testHandler.OntologyExtractions
+	testHandler.OntologyExtractions = &service.OntologyExtractionService{
+		Queries: testHandler.Queries, TxStarter: testPool,
+		Engine: ontologyExtractionEngineFunc(func(_ context.Context, input nuwa.ExtractionRequest) (nuwa.ExtractionReport, error) {
+			report := nuwa.ExtractionReport{EngineVersion: "0.9.8.4", Metamodel: "nuwa-six-model-v1"}
+			if input.Action == "answer" {
+				var record map[string]any
+				if err := json.Unmarshal(input.Answer, &record); err != nil {
+					t.Fatal(err)
+				}
+				actorKind, _ = record["actor_kind"].(string)
+				report.State, report.AnsweredCardID = "answered", "review:C1:fixed"
+				return report, nil
+			}
+			report.State = "waiting_for_answer"
+			report.Cards = []nuwa.ExtractionCard{{ID: "review:C1:fixed", Kind: "human_review", Revision: 1,
+				InputDigest: input.InputDigest, Prompt: "Confirm the fixed C1 candidates.", Expect: json.RawMessage(`{"type":"object"}`)}}
+			return report, nil
+		}),
+	}
+	t.Cleanup(func() { testHandler.OntologyExtractions = previous })
+	var material struct {
+		Material service.OntologySourceMaterial `json:"material"`
+	}
+	testutil.Call(t, testHandler.CreateOntologySourceMaterial, s.request("POST", "/", s.owner, ontologyMaterialInput())).Want(201).JSON(&material)
+	req := s.request("POST", "/", s.owner, map[string]any{"client_token": uuid.NewString(), "sources": []map[string]any{{"material_id": material.Material.ID, "revision": 1}}})
+	testutil.WithHeaders(req, "X-Actor-Source", "task_token", "X-Task-ID", taskID)
+	var created service.OntologyExtraction
+	testutil.Call(t, testHandler.CreateOntologyExtraction, req).Want(201).JSON(&created)
+	if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{"card_id": "review:C1:fixed", "revision": 1, "input_digest": created.InputDigest,
+		"answer": map[string]any{"approve": true}, "reason": "Reviewed the source and exact candidates.",
+		"evidence": []string{material.Material.ID + "@1#" + material.Material.SHA256}}
+	req = s.request("POST", "/", s.owner, input, "extractionId", created.ID, "action", "answer")
+	testutil.WithHeaders(req, "X-Actor-Source", "task_token", "X-Task-ID", taskID)
+	testutil.Call(t, testHandler.OntologyExtractionCommand, req).Want(403)
+	input["actor_kind"] = "member"
+	testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.owner, input, "extractionId", created.ID, "action", "answer")).Want(400)
+	delete(input, "actor_kind")
+	testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.member, input, "extractionId", created.ID, "action", "answer")).Want(202)
+	if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var got service.OntologyExtraction
+	testutil.Call(t, testHandler.GetOntologyExtraction, s.request("GET", "/", s.member, nil, "extractionId", created.ID)).Want(200).JSON(&got)
+	if actorKind != "member" || len(got.Decisions) != 1 || got.Decisions[0].ActorID != s.member {
+		t.Fatalf("human identity not preserved: kind=%q decisions=%+v", actorKind, got.Decisions)
+	}
+}
+
+func TestOntologyExtractionRechecksPendingHumanReviewerBeforeDispatch(t *testing.T) {
+	for _, revoke := range []string{"membership", "source"} {
+		t.Run(revoke, func(t *testing.T) {
+			s := newOntologyExtractionTestScope(t)
+			calls := 0
+			previous := testHandler.OntologyExtractions
+			testHandler.OntologyExtractions = &service.OntologyExtractionService{
+				Queries: testHandler.Queries, TxStarter: testPool,
+				Engine: ontologyExtractionEngineFunc(func(_ context.Context, input nuwa.ExtractionRequest) (nuwa.ExtractionReport, error) {
+					calls++
+					if input.Action == "cancel" {
+						if len(input.Answer) != 0 {
+							t.Fatal("revoked pending approval must not accompany cancellation")
+						}
+						return nuwa.ExtractionReport{State: "cancelled", EngineVersion: "0.9.8.4", Metamodel: "nuwa-six-model-v1"}, nil
+					}
+					return nuwa.ExtractionReport{State: "waiting_for_answer", EngineVersion: "0.9.8.4", Metamodel: "nuwa-six-model-v1",
+						Cards: []nuwa.ExtractionCard{{ID: "review:C1:fixed", Kind: "human_review", Revision: 1,
+							InputDigest: input.InputDigest, Prompt: "Confirm the fixed candidates.", Expect: json.RawMessage(`{"type":"object"}`)}}}, nil
+				}),
+			}
+			t.Cleanup(func() { testHandler.OntologyExtractions = previous })
+			var material struct {
+				Material service.OntologySourceMaterial `json:"material"`
+			}
+			testutil.Call(t, testHandler.CreateOntologySourceMaterial, s.request("POST", "/", s.owner, ontologyMaterialInput())).Want(201).JSON(&material)
+			var run service.OntologyExtraction
+			testutil.Call(t, testHandler.CreateOntologyExtraction, s.request("POST", "/", s.owner, map[string]any{
+				"client_token": uuid.NewString(), "sources": []map[string]any{{"material_id": material.Material.ID, "revision": 1}},
+			})).Want(201).JSON(&run)
+			if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.member, map[string]any{
+				"card_id": "review:C1:fixed", "revision": 1, "input_digest": run.InputDigest,
+				"answer": map[string]any{"approve": true}, "reason": "Reviewed the fixed candidates.",
+				"evidence": []string{material.Material.ID + "@1#" + material.Material.SHA256},
+			}, "extractionId", run.ID, "action", "answer")).Want(202)
+			if revoke == "membership" {
+				// Simulate a membership revocation between queueing and worker dispatch.
+				dbfx.Exec(t, "DELETE FROM member WHERE workspace_id=$1 AND user_id=$2", s.ws, s.member)
+			} else {
+				changed := ontologyMaterialInput()
+				changed["expected_revision"], changed["access_scope"] = 1, "maintainers"
+				testutil.Call(t, testHandler.AddOntologySourceMaterialRevision, s.request("PUT", "/", s.owner, changed, "materialId", material.Material.ID)).Want(200)
+			}
+			if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Call(t, testHandler.GetOntologyExtraction, s.request("GET", "/", s.owner, nil, "extractionId", run.ID)).Want(200).JSON(&run)
+			if calls != 1 || run.State != "blocked" || run.ErrorCode != "reviewer_access_revoked" || len(run.Decisions) != 0 {
+				t.Fatalf("revoked reviewer reached the engine: calls=%d run=%+v", calls, run)
+			}
+			testutil.Call(t, testHandler.OntologyExtractionCommand, s.request("POST", "/", s.owner, map[string]any{}, "extractionId", run.ID, "action", "cancel")).Want(202)
+			if _, err := testHandler.TickOntologyExtractions(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Call(t, testHandler.GetOntologyExtraction, s.request("GET", "/", s.owner, nil, "extractionId", run.ID)).Want(200).JSON(&run)
+			if calls != 2 || run.State != "cancelled" || len(run.Decisions) != 0 {
+				t.Fatalf("reviewer revocation prevented owner cancellation: calls=%d run=%+v", calls, run)
+			}
+		})
 	}
 }

@@ -68,7 +68,7 @@
   "extraction_evidence": "来源证据",
   "extraction_answer_format": "答案 schema",
   "extraction_runtime_help": "请管理员构建受管女娲运行时、设置 MULTICA_NUWA_DIR 和绝对路径的持久目录 MULTICA_ONTOLOGY_STATE_DIR（或 MULTICA_WORKSPACES_ROOT），然后重启服务。",
-  "extraction_embedding_help": "执行 B5 前，管理员须配置支持持久作业的向量网关，并固定模型版本；后续候选构建阶段尚不可用。",
+  "extraction_embedding_help": "管理员须先配置持久向量网关并固定模型版本，才能运行 B5。",
   "extraction_states": {
     "queued": "排队中",
     "running": "运行中",
@@ -85,5 +85,10 @@
     "skipped": "已跳过"
   },
   "extraction_embedding_job": "向量作业",
-  "extraction_embedding_recovery": "请管理员恢复此作业原有的向量网关、模型及版本，再恢复抽取以回查已保存的作业。"
+  "extraction_embedding_recovery": "请管理员恢复此作业原有的向量网关、模型及版本，再恢复抽取以回查已保存的作业。",
+  "extraction_human_review_help": "此步骤须由已认证成员确认，不代表本体已发布或 G0 已通过。",
+  "extraction_confirm_content": "我已核对这些确切候选及未决项的处理依据。",
+  "extraction_confirm_step": "确认此步骤",
+  "extraction_artifacts": "候选文件",
+  "extraction_candidate_help": "抽取候选须经独立审阅与 G0 发布后才能启用。"
 }

@@ -160,7 +160,11 @@ func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Reque
 		if !decodeExtraction(w, r, &input) {
 			return
 		}
-		answer = &service.OntologyDecision{CardID: input.CardID, Revision: input.Revision, InputDigest: input.InputDigest, Answer: input.Answer, Reason: input.Reason, Evidence: input.Evidence, ActorID: user, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		actorKind := "member"
+		if r.Header.Get("X-Actor-Source") == "task_token" {
+			actorKind = "task"
+		}
+		answer = &service.OntologyDecision{ActorKind: actorKind, CardID: input.CardID, Revision: input.Revision, InputDigest: input.InputDigest, Answer: input.Answer, Reason: input.Reason, Evidence: input.Evidence, ActorID: user, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	} else {
 		var empty struct{}
 		if !decodeExtraction(w, r, &empty) {
@@ -176,6 +180,8 @@ func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Reque
 }
 func extractionError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, service.ErrOntologyExtractionHumanRequired):
+		writeError(w, 403, "an authenticated member must confirm this extraction step")
 	case errors.Is(err, service.ErrOntologyExtractionInvalid):
 		writeError(w, 400, "invalid extraction request")
 	case errors.Is(err, service.ErrOntologyExtractionConflict):

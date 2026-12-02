@@ -82,7 +82,8 @@ function WorkspaceExtraction({ wsId, materials, canMaintain }: Props) {
       {selected.gaps.includes("embedding_not_configured") && <p className="text-caption text-muted-foreground">{t($ => $.extraction_embedding_help)}</p>}
       {selected.embedding && selected.errorCode === "embedding_configuration_changed" && <p className="text-caption text-muted-foreground">{t($ => $.extraction_embedding_recovery)}</p>}
       {(selected.errorCode || selected.gaps.length > 0) && <details className="min-w-0 text-caption"><summary className="cursor-pointer">{t($ => $.extraction_diagnostics)}</summary><pre className="mt-1 overflow-auto whitespace-pre-wrap break-all">{[selected.errorCode, ...selected.gaps].filter(Boolean).join("\n")}</pre></details>}
-      {selected.cards[0] && selected.state === "waiting_for_answer" && <AnswerForm key={`${selected.id}:${selected.cards[0].id}:${selected.cards[0].revision}:${selected.cards[0].inputDigest}`} extraction={selected} pending={pending} onSubmit={input => command.mutate({ id: selected.id, action: "answer", input })} />}
+      {selected.cards[0] && selected.cards[0].kind !== "unknown" && selected.state === "waiting_for_answer" && <AnswerForm key={`${selected.id}:${selected.cards[0].id}:${selected.cards[0].revision}:${selected.cards[0].inputDigest}`} extraction={selected} pending={pending} onSubmit={input => command.mutate({ id: selected.id, action: "answer", input })} />}
+      {selected.artifacts.length > 0 && <section aria-label={t($ => $.extraction_artifacts)} className="grid min-w-0 gap-2 text-caption"><p className="text-muted-foreground">{t($ => $.extraction_candidate_help)}</p>{selected.artifacts.map(artifact => <details key={artifact.name} className="min-w-0"><summary className="cursor-pointer break-all">{artifact.name}</summary><p className="break-all text-muted-foreground">{t($ => $.sha256)}: {artifact.sha256}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all">{artifact.content}</pre></details>)}</section>}
       <div className="flex flex-wrap gap-2">
         {selected.state === "answered" && <Button type="button" variant="outline" size="sm" disabled={pending} aria-busy={command.isPending} onClick={() => command.mutate({ id: selected.id, action: "build" })}>{t($ => $.build_candidate)}</Button>}
         {canCancel && <Button type="button" variant="outline" size="sm" disabled={pending} aria-busy={command.isPending} onClick={() => command.mutate({ id: selected.id, action: "cancel" })}><Square className="size-3.5" />{t($ => $.cancel_extraction)}</Button>}
@@ -98,11 +99,15 @@ function AnswerForm({ extraction, pending, onSubmit }: { extraction: OntologyExt
   const { t } = useT("ontology");
   const card = extraction.cards[0]!;
   const [reason, setReason] = useState("");
-  const [answer, setAnswer] = useState("{}");
+  const humanReview = card.kind === "human_review";
+  const template = card.expect.default;
+  const [answer, setAnswer] = useState(() => humanReview && template && typeof template === "object" && !Array.isArray(template) ? JSON.stringify(template, null, 2) : "{}");
+  const [confirmed, setConfirmed] = useState(false);
   const [evidence, setEvidence] = useState<string[]>([]);
   const [invalid, setInvalid] = useState(false);
   return <form className="grid min-w-0 grid-cols-1 gap-2 rounded-md border p-3" onSubmit={event => {
     event.preventDefault();
+    if (humanReview && !confirmed) return;
     try {
       const parsed: unknown = JSON.parse(answer);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { setInvalid(true); return; }
@@ -110,15 +115,17 @@ function AnswerForm({ extraction, pending, onSubmit }: { extraction: OntologyExt
       onSubmit({ cardId: card.id, revision: card.revision, inputDigest: card.inputDigest, answer: Object.fromEntries(Object.entries(parsed)), reason, evidence });
     } catch { setInvalid(true); }
   }}>
+    {humanReview && <p className="text-caption text-muted-foreground">{t($ => $.extraction_human_review_help)}</p>}
     <p className="whitespace-pre-wrap break-words text-body">{card.prompt}</p>
     <details className="min-w-0 text-caption"><summary className="cursor-pointer">{t($ => $.extraction_answer_format)}</summary><pre className="mt-1 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(card.expect, null, 2)}</pre></details>
-    <label className="grid gap-1 text-caption">{t($ => $.structured_answer)}<textarea className="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-caption" value={answer} disabled={pending} onChange={event => setAnswer(event.target.value)} /></label>
+    <label className="grid gap-1 text-caption">{t($ => $.structured_answer)}<textarea className="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-caption" value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setConfirmed(false); }} /></label>
     <label className="grid gap-1 text-caption">{t($ => $.answer_reason)}<Input value={reason} maxLength={4000} disabled={pending} onChange={event => setReason(event.target.value)} /></label>
     <fieldset className="grid min-w-0 gap-2" disabled={pending}><legend className="mb-2 text-caption">{t($ => $.extraction_evidence)}</legend>{extraction.sources.filter(source => /^[a-f0-9]{64}$/.test(source.sha256)).map(source => {
       const ref = `${source.materialId}@${source.revision}#${source.sha256}`;
       return <label key={ref} className="flex min-w-0 items-start gap-2 text-caption"><Checkbox checked={evidence.includes(ref)} onCheckedChange={checked => setEvidence(old => checked ? [...old, ref] : old.filter(item => item !== ref))} /><span className="min-w-0 break-all">{ref}</span></label>;
     })}</fieldset>
+    {humanReview && <label className="flex min-w-0 items-start gap-2 text-caption"><Checkbox checked={confirmed} disabled={pending} onCheckedChange={value => setConfirmed(value === true)} /><span>{t($ => $.extraction_confirm_content)}</span></label>}
     {invalid && <p role="alert" className="text-caption text-destructive">{t($ => $.answer_json_error)}</p>}
-    <Button type="submit" size="sm" className="justify-self-start" disabled={!reason.trim() || !evidence.length || pending || card.inputDigest !== extraction.inputDigest} aria-busy={pending}>{pending && <Loader2 className="size-3.5 animate-spin" />}{t($ => $.submit_answer)}</Button>
+    <Button type="submit" size="sm" className="justify-self-start" disabled={!reason.trim() || !evidence.length || humanReview && !confirmed || pending || card.inputDigest !== extraction.inputDigest} aria-busy={pending}>{pending && <Loader2 className="size-3.5 animate-spin" />}{humanReview ? t($ => $.extraction_confirm_step) : t($ => $.submit_answer)}</Button>
   </form>;
 }

@@ -64,8 +64,124 @@ def prepare_vectors(workspace, config):
     return report
 
 
+def finish_preparation(workspace):
+    config = {"model": "test-semantic", "revision": "r1", "gateway_id": "b" * 64}
+    report = prepare_vectors(workspace, config)
+    job = report["embedding_request"]
+    receipt = {key: value for key, value in job.items() if key not in {"terms", "cancel"}}
+    receipt.update(state="succeeded", data=[
+        {"index": i, "embedding": [1.0, 0.8 + i * 0.001, 0.2]}
+        for i in range(len(job["terms"]))])
+    return invoke(workspace, {"action": "query", "embedding_config": config, "embedding_result": receipt})
+
+
 @unittest.skipUnless((DIST / "manifest.json").is_file(), "build the managed Nuwa component explicitly first")
 class ExtractionProtocolTests(unittest.TestCase):
+    def test_query_recovers_a_journaled_approval_after_partial_native_writes(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            finish_preparation(workspace)
+            report = invoke(workspace, {"action": "build"})
+            card = report["cards"][0]
+            answer = {"card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+                      "reason": "Reviewed the exact C1 terms.", "evidence": [SOURCE_REF],
+                      "actor_id": WORKSPACE_ID, "actor_kind": "member", "created_at": "2026-12-02T00:00:00Z",
+                      "answer": card["expect"]["default"]}
+            state_path = Path(workspace) / "extraction.json"
+            state = json.loads(state_path.read_text())
+            state["construction"]["accepted"] = answer
+            state_path.write_text(json.dumps(state))
+            # Simulate interruption after the durable journal, during a native rewrite.
+            names_path = Path(workspace) / ".workbench/names.jsonl"
+            names_path.write_text('{"partial":')
+            recovered = invoke(workspace, {"action": "query", "answer": answer})
+            self.assertEqual(recovered["answered_card_id"], card["id"])
+            self.assertEqual(recovered["stages"][6]["state"], "completed")
+            rows = [json.loads(line) for line in names_path.read_text().splitlines()]
+            self.assertTrue(rows)
+            self.assertTrue(all(row["signed_by"] == WORKSPACE_ID for row in rows))
+            decisions_path = Path(workspace) / ".workbench/decisions.json"
+            decisions = [json.loads(line) for line in decisions_path.read_text().splitlines()]
+            self.assertEqual(sum(row.get("card_id") == card["id"] for row in decisions), 1)
+
+    def test_human_review_rejects_malformed_rows_and_unknown_anchors_before_journaling(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            finish_preparation(workspace)
+            report = invoke(workspace, {"action": "build"})
+            card = report["cards"][0]
+            template = card["expect"]["default"]
+            for row in ({"name": {"unexpected": "object"}, "source": "簇:C1"},
+                        {"name": "维修工单", "source": "簇:C999999"},
+                        {"name": "维修工单", "source": "材料:MAT-MC0000000000-001#P019999"}):
+                answer = {"card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+                          "reason": "Reviewing the fixed source.", "evidence": [SOURCE_REF],
+                          "actor_id": WORKSPACE_ID, "actor_kind": "member", "created_at": "2026-12-02T00:00:00Z",
+                          "answer": {**template, "ledgers": {"names.jsonl": [row]}}}
+                refused = invoke(workspace, {"action": "answer", "answer": answer})
+                self.assertEqual(refused["error_code"], "answer_rejected", refused)
+                self.assertEqual(refused["cards"], report["cards"])
+                saved = json.loads((Path(workspace) / "extraction.json").read_text())
+                self.assertNotIn("accepted", saved["construction"])
+
+    def test_rejected_review_replays_exactly_and_cancel_is_terminal_during_construction(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            finish_preparation(workspace)
+            report = invoke(workspace, {"action": "build"})
+            card = report["cards"][0]
+            answer = {"card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+                      "reason": "The source needs correction before construction can continue.", "evidence": [SOURCE_REF],
+                      "actor_id": WORKSPACE_ID, "actor_kind": "member", "created_at": "2026-12-02T00:00:00Z",
+                      "answer": {**card["expect"]["default"], "approve": False}}
+            rejected = invoke(workspace, {"action": "answer", "answer": answer})
+            self.assertEqual(rejected["error_code"], "construction_review_rejected")
+            recovered = invoke(workspace, {"action": "query", "answer": answer})
+            self.assertEqual(recovered["answered_card_id"], card["id"], recovered)
+            self.assertEqual(recovered["state"], "blocked")
+            self.assertEqual(recovered["error_code"], "construction_review_rejected")
+            self.assertEqual(recovered["stages"][6]["state"], "blocked")
+            invoke(workspace, {"action": "cancel"})
+            for action in ("query", "submit", "build", "answer"):
+                cancelled = invoke(workspace, {"action": action, "answer": answer})
+                self.assertEqual(cancelled["state"], "cancelled")
+                self.assertEqual(cancelled["cards"], [])
+                self.assertEqual(cancelled["artifacts"], [])
+
+    def test_build_persists_real_c1_and_requires_human_confirmation(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            ready = finish_preparation(workspace)
+            self.assertEqual(ready["state"], "answered")
+            built = invoke(workspace, {"action": "build"})
+            self.assertEqual(built["state"], "waiting_for_answer")
+            self.assertEqual(built["cards"][0]["kind"], "human_review")
+            self.assertEqual(built["stages"][6], {"code": "C1", "state": "blocked"})
+            self.assertEqual([s["state"] for s in built["stages"][7:]], ["pending"] * 10)
+            recovered = invoke(workspace, {"action": "query"})
+            self.assertEqual(recovered["cards"], built["cards"])
+            self.assertEqual(recovered["artifacts"], [])
+
+    def test_construction_review_rejects_agent_and_stale_content_and_replays_human_decision(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            finish_preparation(workspace)
+            report = invoke(workspace, {"action": "build"})
+            card = report["cards"][0]
+            content = json.JSONDecoder().raw_decode(card["prompt"].split("\n", 1)[1])[0]
+            answer = {"card_id": card["id"], "revision": card["revision"], "input_digest": INPUT_DIGEST,
+                      "reason": "Reviewed the fixed source and C1 names.", "evidence": [SOURCE_REF],
+                      "actor_id": WORKSPACE_ID, "actor_kind": "task", "created_at": "2026-12-02T00:00:00Z",
+                      "answer": {"digest": card["expect"]["properties"]["digest"]["const"], "approve": True,
+                                 "ledgers": content["ledgers"], "resolutions": {}}}
+            refused = invoke(workspace, {"action": "answer", "answer": answer})
+            self.assertEqual(refused["error_code"], "answer_rejected")
+            self.assertEqual(refused["cards"], report["cards"])
+            member = {**answer, "actor_kind": "member"}
+            stale = {**member, "answer": {**member["answer"], "digest": "0" * 64}}
+            refused = invoke(workspace, {"action": "answer", "answer": stale})
+            self.assertEqual(refused["error_code"], "answer_rejected")
+            invoke(workspace, {"action": "answer", "answer": member})
+            recovered = invoke(workspace, {"action": "query", "answer": member})
+            self.assertEqual(recovered["answered_card_id"], card["id"])
+            self.assertEqual(recovered["stages"][6], {"code": "C1", "state": "completed"})
+            self.assertNotEqual(recovered["state"], "candidate_ready")
+
     def test_cancel_is_terminal_even_when_the_original_submit_is_retried(self):
         with tempfile.TemporaryDirectory() as workspace:
             invoke(workspace, {"action": "submit"})
@@ -178,8 +294,8 @@ class ExtractionProtocolTests(unittest.TestCase):
                 {"index": index, "embedding": [1.0, 0.8 + index * 0.001, 0.2]}
                 for index in range(len(job["terms"]))])
             complete = invoke(workspace, {"action": "query", "embedding_config": config, "embedding_result": receipt})
-            self.assertEqual(complete["state"], "blocked")
-            self.assertEqual(complete["error_code"], "candidate_build_not_run")
+            self.assertEqual(complete["state"], "answered")
+            self.assertEqual(complete["error_code"], "")
             self.assertEqual([s["state"] for s in complete["stages"][:6]], ["completed"] * 6)
             self.assertEqual([s["state"] for s in complete["stages"][6:]], ["pending"] * 11)
             self.assertNotIn("embedding_request", complete)

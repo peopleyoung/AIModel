@@ -1,10 +1,9 @@
 # Managed Nuwa runtime
 
-This opt-in, host-local component adapts the pinned Nuwa task ledger and C11
-writer to one fixed synthetic text and provides the durable ontology extraction
-process. It is not the standalone plugin or a general customer-material
-extraction service. The normal CLI release/build does not install or distribute
-it.
+This opt-in, host-local component provides a fixed synthetic probe and a durable
+text-snapshot extraction process using the pinned Nuwa preparation and construction
+builders. It is not the standalone plugin. The normal CLI release/build does not
+install or distribute it.
 
 ## Build and verify
 
@@ -21,7 +20,7 @@ dependencies. `jieba` is built from its pinned source archive using the hashed
 setuptools backend in `build-requirements.lock`; all other runtime dependencies
 require wheels. It never copies an upstream virtual environment or runs the
 upstream installer. `requirements.in`/`requirements.lock` deliberately cover
-text preparation, native matrix/clustering, task ledger and the C11 probe:
+text preparation, native matrix/clustering, task ledger and C1–C11 construction:
 jieba, NumPy, PyYAML and jsonschema plus their transitive dependencies. The
 upstream full requirements remain in the archive; PDF/OCR dependencies are not
 installed or validated.
@@ -37,8 +36,10 @@ signatures. Only after both reviews settle does B4 report complete. With an
 operator-configured durable embedding gateway, the adapter supplies validated
 vectors to the native B5 matrix/diagnostic and B6 clustering implementations.
 Without that gateway a nonempty noun pool blocks at `embedding_not_configured`.
-C1–C11 remain pending: no durable candidate build is supported yet. The report includes the engine version,
-metamodel, actual stage states and remaining capability gaps.
+C1–C11 run one step at a time after an explicit build request. Native semantic
+questions and content-bound member review cards block progress until answered.
+The report includes the engine version, metamodel, actual stage states and
+remaining capability gaps.
 
 Python syntax checks require no installed runtime dependencies. Default protocol
 tests skip when this component has not been explicitly built. Root frontend
@@ -58,7 +59,7 @@ then `build`. `tasks` retrieves pending cards; `report` returns capability
 metadata or the completed receipt. Build/report return nine inline artifacts
 with names, SHA-256, byte counts and contents. Repeated builds return the same
 receipt within the task session. This synthetic probe's session is temporary;
-the separate durable API below retains extraction identity and preparation.
+the separate durable API below retains extraction identity, preparation and construction.
 
 The existing official Harness supplies semantic answers through its normal
 model loop. The worker has no model/embedding credential, network access or
@@ -99,9 +100,53 @@ timeout is 20 seconds and reports expose no stderr or exception text. Immutable
 inputs, engine state and card decisions survive server restarts. Card prompts
 include the registered material type, code nature and original source/version.
 Retrieving them sends source text to the configured host model. Extracted terms
-may enter the operator-configured embedding gateway below. C1–C11 are still
-unsupported by this durable adapter, and a build request cannot bypass
-unresolved review cards or the native human signing gates.
+may enter the operator-configured embedding gateway below. A build request cannot
+bypass unresolved review cards or the native human signing gates.
+
+### Durable candidate construction
+
+After B6, `answered` means preparation is ready for an explicit `build`; no C step
+has been completed yet. The same extraction/build identity then drives the native
+C1 names, C2 objects, C3 attributes/lifecycle, C4 relations, C5 behaviors, C6 rules,
+C7 events, C8 scenes, C9 flows, C10 I/O/cases, and C11 English naming/transcription.
+Each query or answer continues the current step. No parallel model loop or
+implementation builder is invoked.
+
+Cards have `kind=semantic` or `kind=human_review`. B4 keeps its existing answer
+schema. Construction semantic answers wrap the native JSON in `{"result": ...}`;
+the expected native format is included in the schema description. Every C step
+also requires a member to review the exact native candidates and explicitly
+resolve each outstanding manual card, including a reason for anything considered
+inapplicable. `expect.default` supplies editable ledger rows, a content digest,
+`approve`, and resolution fields. Empty resolution reasons, malformed fields,
+unknown segment/cluster anchors and stale digests are rejected before journaling.
+Only allowlisted domain fields can be changed; signing fields come from the
+trusted authenticated member identity. Task credentials cannot confirm or reject
+a human review, and `actor_kind` cannot be supplied in the HTTP answer body.
+Membership and current source access are rechecked before dispatching a queued
+member answer.
+
+The worker fsyncs an accepted decision before native ledger writes, and flushes
+native ledgers before persisting the completed step. Query replays that exact
+decision after interrupted writes. Repeated accepted or rejected decisions retain
+their original identity. A rejected step stays blocked; cancel it and start from
+corrected material when a new extraction is needed. Native transcription errors
+also keep the run blocked; they do not authorize skipping a step. If a queued
+reviewer's access is revoked, an authorized member can still cancel the run.
+
+C11 requires objects, closed native task cards, valid references and no native
+transcription rejects. Only then are nine UTF-8 candidate files flushed and saved
+with SHA-256 receipts. Reconciliation verifies their bytes again; changed or
+missing artifacts block the run without returning them. Candidates remain
+unpublished: the manifest sets `human_approval`, `production_enabled`, and
+`multica_extraction.g0_approved` to false. Step confirmations are not G0 approval
+and do not authorize publication, binding or business execution.
+
+Human review schemas are limited to 64 KiB, all cards to 2 MiB, each answer to
+128 KiB, and total artifacts to 4 MiB. A card exceeding the managed limits blocks
+explicitly; split the input or review the resource limit before trying a new run.
+PDF/binary import and OCR are not supported by this text-snapshot API; installing
+an OCR library alone does not enable either capability.
 
 ### Durable embedding gateway
 
@@ -157,10 +202,11 @@ cached privately and reused after restart. Only external transport is replaced:
 native B5 similarity diagnostics, degeneracy guards, B6 clustering, material
 regime detection and semantic fingerprints remain active. No dev/fake vectors
 or automatic human signatures are introduced. Preparation completion reports
-`candidate_build_not_run` and keeps C1–C11 pending.
+`answered` and keeps C1–C11 pending until a build is requested.
 
 Design ontology stays in the read-only vendor tree. Candidate business files
-from the synthetic probe are written only in its per-task directory. The probe
+from the synthetic probe are written only in its per-task directory; durable
+candidates stay in their private extraction directory. The probe
 marks ledger rows
 `synthetic_host` solely to exercise C11, which requires confirmed rows; this is
 never human approval. Every receipt and candidate manifest says production and

@@ -15,7 +15,7 @@ import (
 )
 
 const ExtractionToolName = "multica_ontology_extraction"
-const ExtractionDescription = "Create or query durable ontology extractions from registered material snapshots; claim semantic cards, answer with the exact card revision and input_digest, reason and source evidence; build, cancel or resume the same extraction ID. Source text enters the configured host model when you claim cards; terms may enter the operator-configured durable embedding gateway. Only engine-reported stages are complete. No publication or execution authority. Workspace and task identity come from the host."
+const ExtractionDescription = "Create or query durable ontology extractions from registered material snapshots; claim semantic cards, answer with the exact card revision and input_digest, reason and source evidence; build, cancel or resume the same extraction ID. Follow each card's expect schema; construction semantic answers wrap native JSON in result. Cards with kind human_review require an authenticated member in the shared UI; task credentials cannot sign them. Source text enters the configured host model when you claim cards; terms may enter the operator-configured durable embedding gateway. Only engine-reported stages are complete. No publication or execution authority. Workspace and task identity come from the host."
 
 var ExtractionParameters = json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["submit","get","claim","answer","build","cancel","resume"]},"extraction_id":{"type":"string","format":"uuid"},"client_token":{"type":"string","format":"uuid"},"sources":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"material_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1}},"required":["material_id","revision"],"additionalProperties":false}},"card_id":{"type":"string"},"revision":{"type":"integer","minimum":1},"input_digest":{"type":"string"},"answer":{"type":"object","additionalProperties":true},"reason":{"type":"string"},"evidence":{"type":"array","items":{"type":"string"}}},"required":["action"],"additionalProperties":false}`)
 
@@ -24,6 +24,7 @@ type ExtractionStage struct {
 	State string `json:"state"`
 }
 type ExtractionCard struct {
+	Kind        string          `json:"kind,omitempty"`
 	ID          string          `json:"id"`
 	Revision    int             `json:"revision"`
 	InputDigest string          `json:"input_digest"`

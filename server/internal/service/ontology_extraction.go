@@ -23,6 +23,7 @@ import (
 
 var ErrOntologyExtractionInvalid = errors.New("invalid extraction input")
 var ErrOntologyExtractionConflict = errors.New("extraction changed")
+var ErrOntologyExtractionHumanRequired = errors.New("human extraction review required")
 
 type OntologySourceReference struct {
 	MaterialID string `json:"material_id"`
@@ -34,6 +35,7 @@ type OntologyExtractionInput struct {
 	Sources     []OntologySourceReference `json:"sources"`
 }
 type OntologyDecision struct {
+	ActorKind   string          `json:"actor_kind,omitempty"`
 	CardID      string          `json:"card_id"`
 	Revision    int             `json:"revision"`
 	InputDigest string          `json:"input_digest"`
@@ -262,6 +264,9 @@ func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.U
 		found := false
 		for _, card := range d.Cards {
 			if card.ID == answer.CardID && card.Revision == answer.Revision && card.InputDigest == answer.InputDigest {
+				if card.Kind == "human_review" && answer.ActorKind != "member" {
+					return OntologyExtraction{}, ErrOntologyExtractionHumanRequired
+				}
 				found = true
 			}
 		}
@@ -415,8 +420,21 @@ func (s *OntologyExtractionService) Tick(ctx context.Context) (int, error) {
 			return finish("blocked", "", "task_access_revoked")
 		}
 	}
+	if pending := stored.PendingAnswer; row.Operation != "cancel" && pending != nil && pending.ActorKind == "member" {
+		actor, parseErr := util.ParseUUID(pending.ActorID)
+		if parseErr != nil {
+			return finish("blocked", "", "reviewer_access_revoked")
+		}
+		reviewer, memberErr := s.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: row.WorkspaceID, UserID: actor})
+		if memberErr != nil {
+			return finish("blocked", "", "reviewer_access_revoked")
+		}
+		if _, accessErr := s.SourcesForAccess(ctx, row.WorkspaceID, refs, reviewer.Role == "owner" || reviewer.Role == "admin"); accessErr != nil {
+			return finish("blocked", "", "reviewer_access_revoked")
+		}
+	}
 	input := nuwa.ExtractionRequest{Action: row.Operation, ID: row.ID.String(), WorkspaceID: row.WorkspaceID.String(), BuildID: row.BuildID.String(), OperationID: row.OperationID.String(), InputDigest: row.InputDigest, Sources: sources}
-	if stored.PendingAnswer != nil {
+	if stored.PendingAnswer != nil && row.Operation != "cancel" {
 		input.Answer, _ = json.Marshal(stored.PendingAnswer)
 	}
 	report, err := s.Engine.Call(ctx, input)
@@ -493,6 +511,9 @@ func validExtractionReport(report nuwa.ExtractionReport, digest string) bool {
 	cards := map[string]bool{}
 	cardBytes := 0
 	for _, card := range report.Cards {
+		if card.Kind != "" && card.Kind != "semantic" && card.Kind != "human_review" {
+			return false
+		}
 		if card.ID == "" || len(card.ID) > 200 || cards[card.ID] || card.Revision < 1 || card.InputDigest != digest || len(card.Prompt) > 1<<20 || !json.Valid(card.Expect) || len(card.Expect) > 64<<10 {
 			return false
 		}

@@ -68,7 +68,7 @@
   "extraction_evidence": "출처 근거",
   "extraction_answer_format": "답변 스키마",
   "extraction_runtime_help": "관리자가 관리형 Nuwa 런타임을 빌드하고 MULTICA_NUWA_DIR와 절대 경로의 영구 디렉터리 MULTICA_ONTOLOGY_STATE_DIR(또는 MULTICA_WORKSPACES_ROOT)를 설정한 후 서버를 다시 시작해야 합니다.",
-  "extraction_embedding_help": "B5 실행 전에 관리자가 영속 작업을 지원하는 임베딩 게이트웨이를 설정하고 모델 리비전을 고정해야 합니다. 이후 후보 빌드 단계는 아직 사용할 수 없습니다.",
+  "extraction_embedding_help": "B5 전에 관리자가 영구 임베딩 게이트웨이와 고정된 모델 리비전을 설정해야 합니다.",
   "extraction_states": {
     "queued": "대기 중",
     "running": "실행 중",
@@ -85,5 +85,10 @@
     "skipped": "건너뜀"
   },
   "extraction_embedding_job": "임베딩 작업",
-  "extraction_embedding_recovery": "관리자에게 원래 임베딩 게이트웨이, 모델과 리비전을 복원하도록 요청한 뒤 추출을 재개하여 저장된 작업을 조회하세요."
+  "extraction_embedding_recovery": "관리자에게 원래 임베딩 게이트웨이, 모델과 리비전을 복원하도록 요청한 뒤 추출을 재개하여 저장된 작업을 조회하세요.",
+  "extraction_human_review_help": "인증된 구성원만 이 단계를 확인할 수 있습니다. 본체 게시나 G0 승인을 의미하지 않습니다.",
+  "extraction_confirm_content": "이 후보와 미해결 항목의 처리 근거를 확인했습니다.",
+  "extraction_confirm_step": "단계 확인",
+  "extraction_artifacts": "후보 파일",
+  "extraction_candidate_help": "추출 후보는 별도 검토와 G0 게시 승인을 거쳐야 사용할 수 있습니다."
 }
