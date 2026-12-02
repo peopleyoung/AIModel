@@ -106,3 +106,14 @@ export function trainingProcessHistoryOptions(wsId: string, id: string, before =
 export function trainingProcessReviewsOptions(wsId: string, id: string, before = "") {
  return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "reviews", id, before], queryFn: async () => {const result=await api.listTrainingProcessReviews(wsId,id,before);if(!result)throw new Error("Invalid G1 review history");return result;},enabled:!!wsId && !!id,refetchInterval:5000 });
 }
+
+export function trainingDatasetOptions(wsId: string, id: string) {
+ return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "dataset", id], queryFn: async () => { const result = await api.getTrainingDataset(wsId, id); if (!result) throw new Error("Invalid G2 dataset"); return result; }, enabled: !!wsId && !!id });
+}
+export function trainingDatasetHistoryOptions(wsId: string, id: string, before = 2147483647) {
+ return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "dataset-history", id, before], queryFn: async () => { const result = await api.listTrainingDatasetHistory(wsId, id, before); if (!result) throw new Error("Invalid G2 history"); return result; }, enabled: !!wsId && !!id });
+}
+
+export function trainingDatasetReviewsOptions(wsId: string, id: string, before: string) {
+ return queryOptions({ queryKey: [...trainingProcessKeys.all(wsId), "dataset-reviews", id, before], queryFn: async () => { const result = await api.listTrainingDatasetReviews(wsId, id, before); if (!result) throw new Error("Invalid G2 reviews"); return result; }, enabled: !!wsId && !!id && !!before });
+}

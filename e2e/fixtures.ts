@@ -130,6 +130,39 @@ export class TestApiClient {
     return {squadId:squad.id,agentId:agent.id,extractionId};
   }
 
+  async prepareReviewedTrainingDataset(ownerId: string, squadId: string, name: string) {
+    if (!this.workspaceId) throw new Error("A test workspace is required");
+    const base = `/api/workspaces/${this.workspaceId}`;
+    const json = async (path: string, body?: unknown, method = "POST") => {
+      const response = await this.authedFetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      if (!response.ok) throw new Error(`G2 fixture ${path}: ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const bindings = await json(`${base}/ontology/role-bindings`, undefined, "GET");
+    const process = await json(`${base}/training-processes`, { name, owner_id: ownerId, squad_id: squadId, binding_ids: [bindings.items[0].id], objective: { goal: "Detect defects", scope: "Synthetic repair images", success_criteria: "Recall >= 95%", evaluation_protocol: "Fixed held-out test set, evaluator v1, CPU" }, expected_revision: 0, client_token: randomUUID(), reason: "G2 acceptance fixture" });
+    const review = await json(`${base}/training-processes/${process.id}/reviews`, { expected_revision: 1, content_digest: process.content_digest, client_token: randomUUID() });
+    await json(`${base}/training-processes/${process.id}/reviews/${review.id}/decision`, { action: "approve", content_digest: review.content_digest, expected_event: 1, client_token: randomUUID(), reason: "Reviewed exact goal and evaluation protocol", confirmed: true });
+    await json(`${base}/stage-review-policies/G2`, { expected_revision: 0, reviewer_ids: [ownerId] }, "PUT");
+    const manifest = { schema: "multica-dataset-review/v1", classes: ["defect"], samples: [
+      { path: "train.bin", split: "train", state: "reviewed", annotations: [{ class: "defect", box: [0.1, 0.2, 0.3, 0.4] }] },
+      { path: "test.bin", split: "test", state: "negative", annotations: [] },
+    ] };
+    const payloads: Record<string, string> = { "train.bin": "synthetic training image", "test.bin": "synthetic held-out image", "review.json": JSON.stringify(manifest) };
+    const files = Object.entries(payloads).map(([path, value]) => ({ relative_path: path, role: path === "review.json" ? "review_manifest" : "data", size_bytes: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex"), content_type: "application/octet-stream" }));
+    const record = await json(`${base}/assets`, { kind: "dataset", name: "Reviewed repair dataset", owner_id: ownerId, version: { label: "v1", source_summary: "Synthetic manually reviewed export", metadata: { task_type: "detection", classes: ["defect"] }, files } });
+    const versionPath = `${base}/assets/${record.asset.id}/versions/${record.version.id}`;
+    const declared = await json(`${versionPath}/files`, undefined, "GET");
+    for (const file of declared.items) {
+      const upload = await json(`${versionPath}/uploads`, { client_token: randomUUID(), revision: 1, file_id: file.id });
+      await json(`${base}/asset-uploads/${upload.id}/start`, {});
+      const response = await this.authedFetch(`${base}/asset-uploads/${upload.id}/parts/1`, { method: "PUT", headers: { "Content-Type": "application/octet-stream", "X-Asset-Part-SHA256": file.sha256 }, body: payloads[file.relative_path] });
+      if (!response.ok) throw new Error(`G2 fixture upload: ${response.status} ${await response.text()}`);
+      await json(`${base}/asset-uploads/${upload.id}/complete`, {});
+    }
+    const version = await json(`${versionPath}/publish`, { revision: 1 });
+    return { processId: process.id as string, assetId: record.asset.id as string, versionId: version.id as string, manifestDigest: version.manifest_digest as string };
+  }
+
   async registerModelTestRuntime() {
     const res = await this.authedFetch("/api/daemon/register", {
       method: "POST", headers: { "X-Client-Capabilities": "deepseek-harness-v1" },

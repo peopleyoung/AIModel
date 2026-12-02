@@ -17,3 +17,5 @@ export { ontologyAssetSearchConnector } from "../api/ontology-execution-schemas"
 export type { OntologyExecutionPolicy, OntologyBehaviorMapping } from "../api/ontology-execution-schemas";
 
 export type { TrainingProcess, TrainingProcessInput, TrainingProcessReview, TrainingProcessRevision } from "../api/training-process-schemas";
+
+export type { TrainingDataset, TrainingDatasetInput, TrainingDatasetRevision, TrainingDatasetReview } from "../api/training-dataset-schemas";

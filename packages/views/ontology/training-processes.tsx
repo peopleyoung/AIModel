@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { ontologyRoleBindingsOptions, trainingProcessKeys, trainingProcessesOptions, trainingProcessOptions, trainingProcessHistoryOptions, trainingProcessReviewsOptions, type TrainingProcess, type TrainingProcessInput, type TrainingProcessReview, type TrainingProcessRevision, type StageReviewDecision } from "@multica/core/ontology";
@@ -9,14 +9,8 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useLocale, useT } from "../i18n";
 
-function useOperationToken() {
-  const operation = useRef<{ key: string; token: string } | null>(null);
-  return (body: unknown) => {
-    const key = JSON.stringify(body);
-    if (operation.current?.key !== key) operation.current = { key, token: crypto.randomUUID() };
-    return operation.current.token;
-  };
-}
+import { useOperationToken } from "./use-operation-token";
+import { TrainingDatasetPanel } from "./training-dataset";
 
 export function TrainingProcesses({ wsId }: { wsId: string }) {
   const { t } = useT("ontology");
@@ -102,7 +96,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
   return <article className="grid min-w-0 gap-3 rounded-md border p-3 text-body" aria-label={item.name}>
     <h3 className="break-words text-heading-sm">{item.name}</h3>
     <p>{t($ => $.training.stages[item.stage])} · {t($ => $.training.owner)}: {members.data?.find(member => member.user_id === item.ownerId)?.name ?? item.ownerId}</p>
-    <p role="status">{item.blockedReason ? `${t($ => $.training.waiting)}: ${trainingBlockedLabel(item.blockedReason, t)}` : item.stage === "data_preparation" ? t($ => $.training.next_data) : t($ => $.training.waiting)}</p>
+    {item.blockedReason && <p role="status">{t($ => $.training.waiting)}: {trainingBlockedLabel(item.blockedReason, t)}</p>}
     <p className="break-all text-caption">{t($ => $.training.identity)}: {item.id}</p>
     <TrainingEvidence evidence={item} />
     {item.canEdit && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" disabled={blocked} onClick={() => setEditing(value => !value)}>{t($ => $.training.edit)}</Button><Button type="button" size="sm" disabled={blocked || !item.compatible || (!!currentReview && ["pending", "approved"].includes(currentReview.state)) || ["binding_or_publication_unavailable", "owner_unavailable"].includes(item.blockedReason)} aria-busy={request.isPending} onClick={() => request.mutate()}>{t($ => $.training.request)}</Button></div>}
@@ -110,6 +104,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {request.isError && <p role="alert">{t($ => $.training.error)}</p>}
     <TrainingReviewHistory wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
     <TrainingTaskLinks wsId={wsId} process={item} disabled={blocked} onSaved={refresh} />
+    {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
 }

@@ -1,3 +1,4 @@
+import { TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
 import { TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
 import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
 import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
@@ -3087,6 +3088,35 @@ export class ApiClient {
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async getTrainingDataset(wsId: string, id: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset`);
+    const result = parseWithFallback<TrainingDataset | null>(raw, TrainingDatasetSchema, null, { endpoint: "GET G2 dataset" });
+    return result?.workspaceId === wsId && result.processId === id ? result : null;
+  }
+  async saveTrainingDataset(wsId: string, id: string, input: TrainingDatasetInput) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/revisions`, { method: "POST", body: JSON.stringify(trainingDatasetBody(input)) });
+    const result = parseWithFallback<TrainingDataset | null>(raw, TrainingDatasetSchema, null, { endpoint: "POST G2 dataset revision" });
+    return result?.workspaceId === wsId && result.processId === id ? result : null;
+  }
+  async requestTrainingDatasetReview(wsId: string, id: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
+    const result = parseWithFallback<TrainingDatasetReview | null>(raw, TrainingDatasetReviewSchema, null, { endpoint: "POST G2 review" });
+    return result?.workspaceId === wsId && result.processId === id && result.contentDigest === input.contentDigest ? result : null;
+  }
+  async decideTrainingDatasetReview(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
+    const result = parseWithFallback<TrainingDatasetReview | null>(raw, TrainingDatasetReviewSchema, null, { endpoint: "POST G2 decision" });
+    return result?.workspaceId === wsId && result.processId === id && result.id === reviewId && result.contentDigest === input.contentDigest ? result : null;
+  }
+  async listTrainingDatasetReviews(wsId: string, id: string, before = "") {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+    const result = parseWithFallback<TrainingDatasetReviews | null>(raw, TrainingDatasetReviewsSchema, null, { endpoint: "GET G2 reviews" });
+    return result?.items.every(review => review.workspaceId === wsId && review.processId === id) ? result : null;
+  }
+  async listTrainingDatasetHistory(wsId: string, id: string, before = 2147483647) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/revisions?before=${before}`);
+    return parseWithFallback<TrainingDatasetHistory | null>(raw, TrainingDatasetHistorySchema, null, { endpoint: "GET G2 dataset history" });
   }
   async listTrainingProcesses(wsId: string, before = "") {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes${before ? `?before=${encodeURIComponent(before)}` : ""}`);

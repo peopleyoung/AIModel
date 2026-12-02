@@ -4,10 +4,10 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithI18n } from "../test/i18n";
 import type { TrainingProcess, TrainingProcessReview } from "@multica/core/ontology";
 import { TrainingProcesses } from "./training-processes";
-const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn()}));
-vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link}}));
+const mocks=vi.hoisted(()=>({list:vi.fn(),bindings:vi.fn(),members:vi.fn(),squads:vi.fn(),save:vi.fn(),get:vi.fn(),history:vi.fn(),reviews:vi.fn(),decide:vi.fn(),request:vi.fn(),link:vi.fn(),dataset:vi.fn(),datasetHistory:vi.fn()}));
+vi.mock("@multica/core/api",async original=>({...await original<typeof import("@multica/core/api")>(),api:{listTrainingProcesses:mocks.list,listOntologyRoleBindings:mocks.bindings,listMembers:mocks.members,listSquads:mocks.squads,saveTrainingProcess:mocks.save,getTrainingProcess:mocks.get,listTrainingProcessHistory:mocks.history,listTrainingProcessReviews:mocks.reviews,decideTrainingProcessReview:mocks.decide,requestTrainingProcessReview:mocks.request,linkTrainingProcessTask:mocks.link,getTrainingDataset:mocks.dataset,listTrainingDatasetHistory:mocks.datasetHistory}}));
 beforeEach(()=>{
- mocks.reviews.mockResolvedValue({items:[],nextBefore:""});mocks.decide.mockRejectedValue(new Error("lost response"));mocks.list.mockResolvedValue({items:[],nextBefore:""});mocks.bindings.mockResolvedValue({items:[{id:"binding",squadId:"squad",usable:true,state:"active",agentId:"agent",consumer:{role:"Trainer",version:1}}]});mocks.members.mockResolvedValue([{user_id:"owner",name:"Business owner",email:"owner@example.test"}]);mocks.squads.mockResolvedValue([{id:"squad",name:"Training squad"}]);mocks.save.mockRejectedValue(new Error("lost response"));mocks.history.mockResolvedValue({items:[],nextBefore:0});
+ mocks.dataset.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,inputs:[],checks:[],reviews:[],state:"waiting",canEdit:false,canRequest:false,blockedReason:"g1_required"});mocks.datasetHistory.mockResolvedValue({items:[],nextBefore:0});mocks.reviews.mockResolvedValue({items:[],nextBefore:""});mocks.decide.mockRejectedValue(new Error("lost response"));mocks.list.mockResolvedValue({items:[],nextBefore:""});mocks.bindings.mockResolvedValue({items:[{id:"binding",squadId:"squad",usable:true,state:"active",agentId:"agent",consumer:{role:"Trainer",version:1}}]});mocks.members.mockResolvedValue([{user_id:"owner",name:"Business owner",email:"owner@example.test"}]);mocks.squads.mockResolvedValue([{id:"squad",name:"Training squad"}]);mocks.save.mockRejectedValue(new Error("lost response"));mocks.history.mockResolvedValue({items:[],nextBefore:0});
 });
 afterEach(()=>{cleanup();vi.resetAllMocks()});
 function mount(locale: "en" | "zh-Hans" = "en"){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});renderWithI18n(<QueryClientProvider client={client}><TrainingProcesses wsId="ws" /></QueryClientProvider>, { locale });return client;}
@@ -51,4 +51,12 @@ it("shows the fixed G1 confirmation and revision in Chinese",async()=>{
  expect(screen.getByRole("button",{name:"批准目标"})).toBeDisabled();
  expect(screen.getByRole("checkbox",{name:/我确认以上确切目标/})).toBeInTheDocument();
  expect(screen.getByRole("button",{name:"刷新流程"})).toBeInTheDocument();
+});
+
+it("uses the G2 panel for next steps after G1 instead of keeping a stale submission prompt",async()=>{
+ prepareReview({...process,stage:"data_preparation",blockedReason:""});
+ mocks.dataset.mockResolvedValue({workspaceId:"ws",processId:"process",current:null,inputs:[],checks:[],reviews:[],state:"frozen",canEdit:false,canRequest:false,blockedReason:""});
+ mount();fireEvent.click(await screen.findByRole("button",{name:/Repair training/}));
+ await screen.findByRole("heading",{name:"G2 dataset review and freeze · Frozen by G2"});
+ expect(screen.queryByText("Next: prepare data and submit it for G2 review. G1 does not authorize training.")).not.toBeInTheDocument();
 });
