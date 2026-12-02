@@ -1749,9 +1749,17 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
+					r.Get("/ontology/publications", h.ListOntologyPublicationLibrary)
+					r.Get("/stage-review-policies", h.GetStageReviewPolicies)
+					r.Put("/stage-review-policies/{checkpoint}", h.SetStageReviewPolicy)
 					r.Route("/ontology/extractions", func(r chi.Router) {
 						r.Get("/", h.ListOntologyExtractions)
 						r.Post("/", h.CreateOntologyExtraction)
+						r.Get("/{extractionId}/publication-reviews", h.ListOntologyPublicationReviews)
+						r.Post("/{extractionId}/publication-reviews", h.RequestOntologyPublication)
+						r.Post("/{extractionId}/publication-reviews/{reviewId}/decision", h.DecideOntologyPublication)
+						r.Get("/{extractionId}/versions", h.ListOntologyPublications)
+						r.Get("/{extractionId}/versions/{version}", h.GetOntologyPublication)
 						r.Get("/{extractionId}/candidate", h.GetOntologyCandidate)
 						r.Post("/{extractionId}/candidate", h.CreateOntologyCandidate)
 						r.Get("/{extractionId}/candidate/revisions", h.ListOntologyCandidateRevisions)

@@ -562,6 +562,15 @@ func (q *Queries) DeleteWorkspaceOntologyMaterials(ctx context.Context, workspac
 	return err
 }
 
+const deleteWorkspaceOntologyPublications = `-- name: DeleteWorkspaceOntologyPublications :exec
+DELETE FROM ontology_publication WHERE workspace_id=$1
+`
+
+func (q *Queries) DeleteWorkspaceOntologyPublications(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyPublications, workspaceID)
+	return err
+}
+
 const deleteWorkspacePluginData = `-- name: DeleteWorkspacePluginData :exec
 WITH installations AS MATERIALIZED (
     SELECT plugin_installation.id
@@ -656,6 +665,33 @@ DELETE FROM skill WHERE skill.workspace_id = $1
 
 func (q *Queries) DeleteWorkspaceSquadsAndSkills(ctx context.Context, workspaceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteWorkspaceSquadsAndSkills, workspaceID)
+	return err
+}
+
+const deleteWorkspaceStageReviewEvents = `-- name: DeleteWorkspaceStageReviewEvents :exec
+DELETE FROM stage_review_event WHERE workspace_id=$1
+`
+
+func (q *Queries) DeleteWorkspaceStageReviewEvents(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviewEvents, workspaceID)
+	return err
+}
+
+const deleteWorkspaceStageReviewPolicies = `-- name: DeleteWorkspaceStageReviewPolicies :exec
+DELETE FROM stage_review_policy WHERE workspace_id=$1
+`
+
+func (q *Queries) DeleteWorkspaceStageReviewPolicies(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviewPolicies, workspaceID)
+	return err
+}
+
+const deleteWorkspaceStageReviews = `-- name: DeleteWorkspaceStageReviews :exec
+DELETE FROM stage_review WHERE workspace_id=$1
+`
+
+func (q *Queries) DeleteWorkspaceStageReviews(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviews, workspaceID)
 	return err
 }
 

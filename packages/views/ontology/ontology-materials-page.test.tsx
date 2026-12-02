@@ -5,6 +5,8 @@ import { ApiError } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyMaterialsPage } from "./ontology-materials-page";
 
+vi.mock("./ontology-governance", () => ({ OntologyGovernance: () => <div data-testid="ontology-governance" /> }));
+
 const mocks = vi.hoisted(() => ({ list: vi.fn(), revision: vi.fn(), create: vi.fn(), add: vi.fn(), extractions: vi.fn(), command: vi.fn(), start: vi.fn(), workspace: "ws" }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => mocks.workspace }));
 vi.mock("@multica/core/auth", () => ({

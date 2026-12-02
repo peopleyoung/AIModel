@@ -104,4 +104,80 @@ func TestOntologyCandidateRoutesPersistReviewHistory(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].Revision != 2 || page.NextBefore != 2 {
 		t.Fatalf("history: %+v", page)
 	}
+	// Continue through the actual registered G0 routes and authentication middleware.
+	for _, table := range []string{"stage_review_event", "stage_review", "stage_review_policy", "ontology_publication"} {
+		fx.Cleanup(t, "DELETE FROM "+table+" WHERE workspace_id=$1", testWorkspaceID)
+	}
+	updated.Issues[0].State = "resolved"
+	updated.Issues[0].Resolution = "Confirmed the synthetic domain owner."
+	reviewed := service.OntologyCandidateRevisionInput{ExpectedRevision: updated.Revision, ClientToken: uuid.NewString(), Reason: "Review the native construction fixture.", Issues: updated.Issues, Reviews: []service.OntologyCandidateReview{}}
+	for _, artifact := range updated.Artifacts {
+		reviewed.Artifacts = append(reviewed.Artifacts, service.OntologyCandidateFile{Name: artifact.Name, Content: artifact.Content})
+	}
+
+	for index := range reviewed.Artifacts {
+		if reviewed.Artifacts[index].Name == "manifest.json" {
+			var manifest map[string]any
+			if err := json.Unmarshal([]byte(reviewed.Artifacts[index].Content), &manifest); err != nil {
+				t.Fatal(err)
+			}
+			metadata, ok := manifest["multica_extraction"].(map[string]any)
+			if !ok {
+				t.Fatal("missing fixture extraction metadata")
+			}
+			metadata["id"] = extraction.ID
+			metadata["build_id"] = extraction.BuildID
+			metadata["input_digest"] = extraction.InputDigest
+			raw, err := json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reviewed.Artifacts[index].Content = string(raw)
+		}
+	}
+	for _, element := range updated.Elements {
+		reviewed.Reviews = append(reviewed.Reviews, service.OntologyCandidateReview{ElementID: element.ID, ElementDigest: element.Digest, Reviewed: true, Evidence: []string{material.Material.ID + "@1#" + material.Material.SHA256}, DecisionIDs: []string{}, Reason: "Checked the fixed synthetic source."})
+	}
+	resp = authRequest(t, http.MethodPost, path+"/revisions", reviewed)
+	if resp.StatusCode != 201 {
+		t.Fatalf("ready revision: %d %s", resp.StatusCode, respBody(t, resp))
+	}
+	readJSON(t, resp, &updated)
+	if !updated.EligibleForG0 {
+		t.Fatalf("fixture not ready for G0: %+v", updated.Findings)
+	}
+	policyPath := "/api/workspaces/" + testWorkspaceID + "/stage-review-policies"
+	resp = authRequest(t, http.MethodPut, policyPath+"/G0", map[string]any{"expected_revision": 0, "reviewer_ids": []string{testUserID}})
+	if resp.StatusCode != 200 {
+		t.Fatalf("G0 policy: %d %s", resp.StatusCode, respBody(t, resp))
+	}
+	_ = resp.Body.Close()
+	publicationPath := base + "/extractions/" + extraction.ID
+	resp = authRequest(t, http.MethodPost, publicationPath+"/publication-reviews", map[string]any{"expected_revision": updated.Revision, "candidate_digest": updated.Digest, "base_version": 0, "client_token": uuid.NewString()})
+	if resp.StatusCode != 201 {
+		t.Fatalf("request G0: %d %s", resp.StatusCode, respBody(t, resp))
+	}
+	var review service.OntologyPublicationReview
+	readJSON(t, resp, &review)
+	resp = authRequest(t, http.MethodPost, publicationPath+"/publication-reviews/"+review.ID+"/decision", map[string]any{"action": "approve", "content_digest": review.ContentDigest, "expected_event": 1, "client_token": uuid.NewString(), "reason": "Reviewed exact synthetic definitions and capability limits.", "confirmed": true})
+	if resp.StatusCode != 200 {
+		t.Fatalf("decide G0: %d %s", resp.StatusCode, respBody(t, resp))
+	}
+	readJSON(t, resp, &review)
+	if review.Events[len(review.Events)-1].ActorID != testUserID || review.State != "approved" {
+		t.Fatal("G0 did not use authenticated human identity")
+	}
+	for _, suffix := range []string{"/publication-reviews", "/versions", "/versions/1"} {
+		resp = authRequest(t, http.MethodGet, publicationPath+suffix, nil)
+		if resp.StatusCode != 200 {
+			t.Fatalf("publication route %s: %d %s", suffix, resp.StatusCode, respBody(t, resp))
+		}
+		_ = resp.Body.Close()
+	}
+	resp = authRequest(t, http.MethodGet, base+"/publications", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("publication library: %d %s", resp.StatusCode, respBody(t, resp))
+	}
+	_ = resp.Body.Close()
+
 }

@@ -194,5 +194,64 @@
       "validation_limit": "Validation resource limit exceeded",
       "unknown": "Unrecognized validation finding"
     }
+  },
+  "publication": {
+    "title": "G0 publication",
+    "versions": "Published versions",
+    "version": "Published version",
+    "request": "Request G0 review",
+    "impact": "Publication shares fixed definitions with workspace members. It does not authorize source materials, business data or credentials, or execute declared behaviors, events or flows.",
+    "expiry_help": "This review and its approval expire 30 days after the request. Revisions require a new review; training with the same valid version does not.",
+    "reason": "G0 decision reason",
+    "confirm": "I reviewed this exact candidate, differences and capability limits.",
+    "waiting": "Waiting for an eligible reviewer. A workspace administrator must configure responsibility.",
+    "error": "Could not complete the operation. Your input is kept; reload and retry.",
+    "conflict": "The content, reviewer authority or decision changed. Reload before confirming again.",
+    "differences": "Semantic and behavior differences",
+    "no_differences": "No definition changes. Review the exact files and provenance before confirming.",
+    "before": "Before",
+    "after": "After",
+    "base": "Previous published version",
+    "expires": "Expires",
+    "audit": "Decision history",
+    "empty": "No published versions.",
+    "digest": "Content digest",
+    "engine": "Engine",
+    "metamodel": "Metamodel",
+    "contract": "Consumer contract",
+    "publisher": "Published by",
+    "sources": "Fixed source references",
+    "source_access": "Source access is checked separately. These references do not provide source text.",
+    "responsibilities": "Stage review responsibility",
+    "responsibilities_help": "Select eligible workspace members for each checkpoint. The same person may cover multiple checkpoints.",
+    "save_reviewers": "Save reviewers",
+    "no_reviewers": "No eligible reviewer assigned.",
+    "readonly": "Read-only reviewer configuration.",
+    "files": "Source files",
+    "library": "Published ontology library",
+    "reviewers": "Reviewers",
+    "refresh_library": "Refresh library",
+    "states": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "returned": "Returned",
+      "rejected": "Rejected",
+      "revoked": "Revoked",
+      "expired": "Expired",
+      "invalidated": "Invalidated",
+      "unknown": "Unknown"
+    },
+    "actions": {
+      "approve": "Approve and publish",
+      "return": "Return for revision",
+      "reject": "Reject",
+      "revoke": "Revoke approval"
+    },
+    "change_kinds": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed",
+      "unknown": "Unknown change"
+    }
   }
 }

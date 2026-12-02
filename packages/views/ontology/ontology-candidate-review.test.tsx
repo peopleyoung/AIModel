@@ -7,6 +7,8 @@ import type { SupportedLocale } from "@multica/core/i18n";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyCandidateReview } from "./ontology-candidate-review";
 
+vi.mock("./ontology-publication-panel", () => ({ OntologyPublicationPanel: () => <div data-testid="publication-panel" /> }));
+
 const mocks = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), revise: vi.fn(), history: vi.fn(), source: vi.fn() }));
 vi.mock("@multica/core/api", async original => ({
   ...await original<typeof import("@multica/core/api")>(),

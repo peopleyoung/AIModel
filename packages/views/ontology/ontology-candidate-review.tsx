@@ -9,6 +9,8 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
 
+import { OntologyPublicationPanel } from "./ontology-publication-panel";
+
 const fileKeys = { "m1-object-model.yaml": "objects", "m2-behavior-model.yaml": "behaviors", "m3-rule-model.yaml": "rules", "me-event-model.yaml": "events", "m4-scene-model.yaml": "scenes", "m6-flow-model.yaml": "flows", "io-model.yaml": "io", "cases.yaml": "cases", "manifest.json": "manifest" } as const;
 const findingCodes = ["invalid_name", "duplicate_name", "invalid_schema", "invalid_reference", "missing_reference", "invalid_file", "missing_file", "object_required", "invalid_manifest", "authority_claim", "review_required", "review_stale", "reason_required", "evidence_missing", "invalid_evidence", "unknown_element", "unresolved_issue", "validation_limit"] as const;
 const controls = ["source_access", "revision_match", "validation_gate"] as const;
@@ -45,6 +47,7 @@ function CandidateReviewSession({ wsId, extractionId }: { wsId: string; extracti
     {query.isPending ? <p role="status">{t($ => $.loading)}</p> : query.isError || !query.data ? <p role="alert">{t($ => $.candidate.error)}</p> : query.data.candidate ? <CandidateEditor key={`${query.data.candidate.revision}:${revision ?? "latest"}:${reloadVersion}`} candidate={query.data.candidate} historical={revision !== undefined} hasDraft={hasDraft} onDirty={() => setHasDraft(true)} onSaved={receive} onReload={reload} /> : <Button className="justify-self-start" type="button" size="sm" disabled={start.isPending} aria-busy={start.isPending} onClick={() => start.mutate()}>{t($ => $.candidate.start)}</Button>}
     {start.isError && <p role="alert" className="text-caption text-destructive">{t($ => $.candidate.error)}</p>}
     {query.isError && <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={reload}>{t($ => $.candidate.reload)}</Button>}
+    {query.data?.candidate && <OntologyPublicationPanel key={extractionId} wsId={wsId} extractionId={extractionId} candidate={query.data.candidate} disabled={hasDraft || revision !== undefined} />}
     {query.data?.candidate && <section aria-label={t($ => $.candidate.history)} className="grid min-w-0 gap-2 text-caption">
       <h4 className="font-medium">{t($ => $.candidate.history)}</h4>
       {hasDraft && <p className="text-muted-foreground">{t($ => $.candidate.history_draft)}</p>}

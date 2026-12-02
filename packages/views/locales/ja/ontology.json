@@ -194,5 +194,64 @@
       "validation_limit": "検証リソースの上限超過",
       "unknown": "不明な検証結果"
     }
+  },
+  "publication": {
+    "title": "G0 審査と公開",
+    "versions": "公開済みバージョン",
+    "version": "公開済みバージョン",
+    "request": "G0 審査を申請",
+    "impact": "公開すると固定された定義をワークスペースで共有します。元資料、業務データ、認証情報への権限は付与せず、宣言された動作、イベント、フローも実行しません。",
+    "expiry_help": "この審査と承認は申請から 30 日後に失効します。改訂には再審査が必要ですが、同じ有効バージョンでの学習に G0 の再承認は不要です。",
+    "reason": "G0 判断の理由",
+    "confirm": "この候補、差分、機能の制約を確認しました。",
+    "waiting": "適格な審査者を待機中です。管理者が担当者を設定してください。",
+    "error": "操作を完了できませんでした。入力は保持されています。再読み込みして再試行してください。",
+    "conflict": "内容、審査権限、判断が変更されました。再読み込み後に確認してください。",
+    "differences": "意味と動作の差分",
+    "no_differences": "定義の変更はありません。確認前に正確なファイルと根拠を確認してください。",
+    "before": "変更前",
+    "after": "変更後",
+    "base": "以前の公開バージョン",
+    "expires": "有効期限",
+    "audit": "判断履歴",
+    "empty": "公開済みバージョンはありません。",
+    "digest": "内容ダイジェスト",
+    "engine": "エンジン",
+    "metamodel": "メタモデル",
+    "contract": "利用契約",
+    "publisher": "公開者",
+    "sources": "固定された資料参照",
+    "source_access": "資料へのアクセス権は別途確認されます。参照から資料本文にはアクセスできません。",
+    "responsibilities": "段階別審査の担当",
+    "responsibilities_help": "各チェックポイントの適格なメンバーを選択します。同じ人が複数を担当できます。",
+    "save_reviewers": "審査者を保存",
+    "no_reviewers": "適格な審査者が未設定です。",
+    "readonly": "審査者設定は読み取り専用です。",
+    "files": "ソースファイル",
+    "library": "公開本体ライブラリ",
+    "reviewers": "審査者",
+    "refresh_library": "ライブラリを更新",
+    "states": {
+      "pending": "審査待ち",
+      "approved": "承認済み",
+      "returned": "差し戻し",
+      "rejected": "却下",
+      "revoked": "取消済み",
+      "expired": "期限切れ",
+      "invalidated": "無効",
+      "unknown": "不明"
+    },
+    "actions": {
+      "approve": "承認して公開",
+      "return": "修正のため差し戻す",
+      "reject": "却下",
+      "revoke": "承認を取り消す"
+    },
+    "change_kinds": {
+      "added": "追加",
+      "changed": "変更",
+      "removed": "削除",
+      "unknown": "不明な変更"
+    }
   }
 }

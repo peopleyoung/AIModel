@@ -7,3 +7,6 @@ export type {
   OntologySourceMaterialInput,
   OntologySourceMaterialRevision,
 } from "../api/ontology-schemas";
+
+export { stageCheckpoints } from "../api/ontology-publication-schemas";
+export type { StageReviewPolicy, StageReviewDecision, OntologyPublicationReview, OntologyPublication, OntologyPublicationRequest } from "../api/ontology-publication-schemas";

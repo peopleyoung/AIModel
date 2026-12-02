@@ -1,3 +1,4 @@
+import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
@@ -3179,6 +3180,45 @@ export class ApiClient {
     if (before) params.set("before", String(before));
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions?${params}`);
     return parseWithFallback<OntologyCandidateHistory | null>(raw, OntologyCandidateHistorySchema, null, { endpoint: "GET ontology candidate revisions" });
+  }
+  async listOntologyPublicationLibrary(wsId: string, before = "") {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/publications${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+    const result = parseWithFallback<OntologyPublicationLibrary | null>(raw, OntologyPublicationLibrarySchema, null, { endpoint: "GET ontology publication library" });
+    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
+  }
+  async getStageReviewPolicies(wsId: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/stage-review-policies`);
+    return parseWithFallback<StageReviewPolicies | null>(raw, StageReviewPoliciesSchema, null, { endpoint: "GET stage review policies" });
+  }
+  async setStageReviewPolicy(wsId: string, checkpoint: StageReviewPolicy["checkpoint"], expectedRevision: number, reviewerIds: string[]) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/stage-review-policies/${checkpoint}`, { method: "PUT", body: JSON.stringify({ expected_revision: expectedRevision, reviewer_ids: reviewerIds }) });
+    const result = parseWithFallback<StageReviewPolicy | null>(raw, StageReviewPolicySchema, null, { endpoint: "PUT stage review policy" });
+    return result?.checkpoint === checkpoint ? result : null;
+  }
+  async requestOntologyPublication(wsId: string, id: string, input: OntologyPublicationRequest) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, candidate_digest: input.candidateDigest, base_version: input.baseVersion, client_token: input.clientToken }) });
+    const result = parseWithFallback<OntologyPublicationReview | null>(raw, OntologyPublicationReviewSchema, null, { endpoint: "POST ontology publication review" });
+    return result?.workspaceId === wsId && result.extractionId === id ? result : null;
+  }
+  async decideOntologyPublication(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
+    const result = parseWithFallback<OntologyPublicationReview | null>(raw, OntologyPublicationReviewSchema, null, { endpoint: "POST ontology publication decision" });
+    return result?.workspaceId === wsId && result.extractionId === id && result.id === reviewId ? result : null;
+  }
+  async listOntologyPublicationReviews(wsId: string, id: string, before = "") {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+    const result = parseWithFallback<OntologyPublicationReviews | null>(raw, OntologyPublicationReviewsSchema, null, { endpoint: "GET ontology publication reviews" });
+    return result?.items.every(item => item.workspaceId === wsId && item.extractionId === id) ? result : null;
+  }
+  async listOntologyPublications(wsId: string, id: string, before = 0) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/versions${before ? `?before=${before}` : ""}`);
+    const result = parseWithFallback<OntologyPublications | null>(raw, OntologyPublicationsSchema, null, { endpoint: "GET ontology publications" });
+    return result?.items.every(item => item.workspaceId === wsId && item.extractionId === id) ? result : null;
+  }
+  async getOntologyPublication(wsId: string, id: string, version: number) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/versions/${version}`);
+    const result = parseWithFallback<OntologyPublication | null>(raw, OntologyPublicationSchema, null, { endpoint: "GET ontology publication" });
+    return result?.workspaceId === wsId && result.extractionId === id && result.version === version ? result : null;
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({

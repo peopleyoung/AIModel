@@ -194,5 +194,64 @@
       "validation_limit": "超出校验资源限制",
       "unknown": "未知校验结果"
     }
+  },
+  "publication": {
+    "title": "G0 审核与发布",
+    "versions": "已发布版本",
+    "version": "已发布版本",
+    "request": "申请 G0 审核",
+    "impact": "发布会向工作区成员共享固定的业务定义；不会授予原始材料、业务数据或凭据访问权限，也不会执行所声明的行为、事件或流程。",
+    "expiry_help": "审核申请及其批准均在申请后 30 天过期。修订须重新审核；使用同一有效版本训练无需重复 G0。",
+    "reason": "G0 审核理由",
+    "confirm": "我已审阅此确切候选、差异及能力边界。",
+    "waiting": "正在等待合格审核人，请工作区管理员配置审核责任。",
+    "error": "操作未完成，输入已保留。请重新加载后重试。",
+    "conflict": "内容、审核资格或结论已变化，请重新加载后再次确认。",
+    "differences": "语义与行为差异",
+    "no_differences": "业务定义未变化，请核对确切文件及版本依据后确认。",
+    "before": "变更前",
+    "after": "变更后",
+    "base": "此前发布版本",
+    "expires": "过期时间",
+    "audit": "审核历史",
+    "empty": "尚无已发布版本。",
+    "digest": "内容摘要",
+    "engine": "引擎",
+    "metamodel": "元模型",
+    "contract": "消费契约",
+    "publisher": "发布人",
+    "sources": "固定来源引用",
+    "source_access": "原始材料另行校验权限；这些引用不提供材料正文。",
+    "responsibilities": "阶段审核责任",
+    "responsibilities_help": "为各检查点选择有资格的工作区成员，同一人员可兼任多个检查点。",
+    "save_reviewers": "保存审核人",
+    "no_reviewers": "尚未配置合格审核人。",
+    "readonly": "当前仅可查看审核人配置。",
+    "files": "来源文件",
+    "library": "已发布本体库",
+    "reviewers": "审核人",
+    "refresh_library": "刷新本体库",
+    "states": {
+      "pending": "待审核",
+      "approved": "已通过",
+      "returned": "已退回",
+      "rejected": "已拒绝",
+      "revoked": "已撤销",
+      "expired": "已过期",
+      "invalidated": "已失效",
+      "unknown": "未知"
+    },
+    "actions": {
+      "approve": "通过并发布",
+      "return": "退回修订",
+      "reject": "拒绝",
+      "revoke": "撤销批准"
+    },
+    "change_kinds": {
+      "added": "新增",
+      "changed": "修改",
+      "removed": "移除",
+      "unknown": "未知变更"
+    }
   }
 }

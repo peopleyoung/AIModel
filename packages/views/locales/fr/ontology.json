@@ -194,5 +194,64 @@
       "validation_limit": "Limite de validation dépassée",
       "unknown": "Résultat de validation inconnu"
     }
+  },
+  "publication": {
+    "title": "Publication G0",
+    "versions": "Versions publiées",
+    "version": "Version publiée",
+    "request": "Demander une revue G0",
+    "impact": "La publication partage des définitions fixes avec les membres. Elle n’autorise ni les sources, ni les données, ni les identifiants, et n’exécute aucun comportement, événement ou flux déclaré.",
+    "expiry_help": "Cette revue et son approbation expirent 30 jours après la demande. Une révision exige une nouvelle revue ; un entraînement avec la même version valide n’en exige pas.",
+    "reason": "Motif de la décision G0",
+    "confirm": "J’ai examiné ce candidat précis, les différences et les limites fonctionnelles.",
+    "waiting": "En attente d’un réviseur admissible. Un administrateur doit attribuer la responsabilité.",
+    "error": "L’opération a échoué. Votre saisie est conservée ; rechargez et réessayez.",
+    "conflict": "Le contenu, les droits ou la décision ont changé. Rechargez avant de confirmer.",
+    "differences": "Différences sémantiques et comportementales",
+    "no_differences": "Aucune définition modifiée. Vérifiez les fichiers précis et leur provenance avant de confirmer.",
+    "before": "Avant",
+    "after": "Après",
+    "base": "Version publiée précédente",
+    "expires": "Expiration",
+    "audit": "Historique des décisions",
+    "empty": "Aucune version publiée.",
+    "digest": "Empreinte du contenu",
+    "engine": "Moteur",
+    "metamodel": "Métamodèle",
+    "contract": "Contrat de consommation",
+    "publisher": "Publié par",
+    "sources": "Références des sources fixes",
+    "source_access": "L’accès aux sources est vérifié séparément. Ces références ne donnent pas accès au texte.",
+    "responsibilities": "Responsables des revues",
+    "responsibilities_help": "Sélectionnez des membres admissibles par point de contrôle. Une personne peut en couvrir plusieurs.",
+    "save_reviewers": "Enregistrer les réviseurs",
+    "no_reviewers": "Aucun réviseur admissible.",
+    "readonly": "Configuration des réviseurs en lecture seule.",
+    "files": "Fichiers sources",
+    "library": "Bibliothèque des ontologies publiées",
+    "reviewers": "Réviseurs",
+    "refresh_library": "Actualiser la bibliothèque",
+    "states": {
+      "pending": "En attente",
+      "approved": "Approuvé",
+      "returned": "Renvoyé",
+      "rejected": "Refusé",
+      "revoked": "Révoqué",
+      "expired": "Expiré",
+      "invalidated": "Invalidé",
+      "unknown": "Inconnu"
+    },
+    "actions": {
+      "approve": "Approuver et publier",
+      "return": "Renvoyer pour révision",
+      "reject": "Refuser",
+      "revoke": "Révoquer l’approbation"
+    },
+    "change_kinds": {
+      "added": "Ajouté",
+      "changed": "Modifié",
+      "removed": "Supprimé",
+      "unknown": "Modification inconnue"
+    }
   }
 }

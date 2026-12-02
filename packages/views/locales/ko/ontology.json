@@ -194,5 +194,64 @@
       "validation_limit": "검증 리소스 한도 초과",
       "unknown": "알 수 없는 검증 결과"
     }
+  },
+  "publication": {
+    "title": "G0 검토 및 게시",
+    "versions": "게시된 버전",
+    "version": "게시된 버전",
+    "request": "G0 검토 요청",
+    "impact": "게시하면 고정된 정의를 작업공간에 공유합니다. 원본 자료, 업무 데이터, 자격 증명에 대한 권한을 부여하거나 선언된 동작, 이벤트, 흐름을 실행하지 않습니다.",
+    "expiry_help": "이 검토와 승인은 요청 후 30일이 지나면 만료됩니다. 수정에는 새 검토가 필요하지만 동일한 유효 버전으로 학습할 때 G0를 반복할 필요는 없습니다.",
+    "reason": "G0 판단 사유",
+    "confirm": "이 후보의 정확한 내용, 차이 및 기능 한계를 검토했습니다.",
+    "waiting": "자격을 갖춘 검토자를 기다리고 있습니다. 관리자가 담당자를 지정해야 합니다.",
+    "error": "작업을 완료하지 못했습니다. 입력은 유지됩니다. 새로 고친 후 다시 시도하세요.",
+    "conflict": "내용, 검토 권한 또는 판단이 변경되었습니다. 새로 고친 후 확인하세요.",
+    "differences": "의미 및 동작 차이",
+    "no_differences": "정의 변경이 없습니다. 확인하기 전에 정확한 파일과 근거를 검토하세요.",
+    "before": "변경 전",
+    "after": "변경 후",
+    "base": "이전 게시 버전",
+    "expires": "만료",
+    "audit": "판단 기록",
+    "empty": "게시된 버전이 없습니다.",
+    "digest": "내용 다이제스트",
+    "engine": "엔진",
+    "metamodel": "메타모델",
+    "contract": "소비 계약",
+    "publisher": "게시자",
+    "sources": "고정된 자료 참조",
+    "source_access": "자료 접근 권한은 별도로 확인합니다. 이 참조는 원문을 제공하지 않습니다.",
+    "responsibilities": "단계 검토 담당",
+    "responsibilities_help": "체크포인트별로 자격을 갖춘 구성원을 선택하세요. 한 사람이 여러 단계를 담당할 수 있습니다.",
+    "save_reviewers": "검토자 저장",
+    "no_reviewers": "지정된 적격 검토자가 없습니다.",
+    "readonly": "검토자 설정은 읽기 전용입니다.",
+    "files": "원본 파일",
+    "library": "게시된 본체 라이브러리",
+    "reviewers": "검토자",
+    "refresh_library": "라이브러리 새로 고침",
+    "states": {
+      "pending": "검토 대기",
+      "approved": "승인됨",
+      "returned": "반환됨",
+      "rejected": "거부됨",
+      "revoked": "철회됨",
+      "expired": "만료됨",
+      "invalidated": "무효화됨",
+      "unknown": "알 수 없음"
+    },
+    "actions": {
+      "approve": "승인 및 게시",
+      "return": "수정 요청",
+      "reject": "거부",
+      "revoke": "승인 철회"
+    },
+    "change_kinds": {
+      "added": "추가",
+      "changed": "변경",
+      "removed": "삭제",
+      "unknown": "알 수 없는 변경"
+    }
   }
 }

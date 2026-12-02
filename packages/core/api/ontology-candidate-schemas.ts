@@ -13,6 +13,12 @@ const issue = z.object({
   state: z.enum(["open", "resolved", "unknown"]).catch("unknown"), description: z.string(), resolution: z.string().default(""),
 }).transform(v => ({ id: v.id, elementId: v.element_id, kind: v.kind, state: v.state, description: v.description, resolution: v.resolution }));
 
+export const OntologyCandidateElementSchema = z.object({
+    id: z.string(), file: z.string(), section: z.string(), name: z.string(), label: z.string().default(""), digest,
+    data: z.record(z.string(), z.unknown()), relations: z.array(z.object({ path: z.string(), target: z.string() })).default([]),
+    capability: z.enum(["definition", "guidance", "unimplemented", "unknown"]).catch("unknown"), connector: z.string().default(""), capability_gap: z.string().default(""),
+  }).transform(v => ({ id: v.id, file: v.file, section: v.section, name: v.name, label: v.label, digest: v.digest, data: v.data, relations: v.relations, capability: v.capability, connector: v.connector, capabilityGap: v.capability_gap }));
+
 export const OntologyCandidateSchema = z.object({
   ...summarySchema.shape,
   extraction_id: z.string().uuid(), workspace_id: z.string().uuid(), build_id: z.string().uuid(), input_digest: digest,
@@ -20,11 +26,7 @@ export const OntologyCandidateSchema = z.object({
   sources: z.array(z.object({ material_id: z.string().uuid(), revision: z.number().int().positive(), sha256: digest })),
   decisions: z.array(z.object({ card_id: z.string(), revision: z.number().int().positive(), reason: z.string(), evidence: z.array(z.string()), actor_id: z.string().uuid(), created_at: z.string() })).default([]),
   artifacts: z.array(z.object({ name: z.string(), content: z.string(), sha256: digest })), reviews: z.array(review), issues: z.array(issue),
-  elements: z.array(z.object({
-    id: z.string(), file: z.string(), section: z.string(), name: z.string(), label: z.string().default(""), digest,
-    data: z.record(z.string(), z.unknown()), relations: z.array(z.object({ path: z.string(), target: z.string() })).default([]),
-    capability: z.enum(["definition", "guidance", "unimplemented", "unknown"]).catch("unknown"), connector: z.string().default(""), capability_gap: z.string().default(""),
-  }).transform(v => ({ id: v.id, file: v.file, section: v.section, name: v.name, label: v.label, digest: v.digest, data: v.data, relations: v.relations, capability: v.capability, connector: v.connector, capabilityGap: v.capability_gap }))),
+  elements: z.array(OntologyCandidateElementSchema),
   findings: z.array(z.object({ code: z.string(), file: z.string(), path: z.string(), element_id: z.string(), reference: z.string() }).transform(v => ({ code: v.code, file: v.file, path: v.path, elementId: v.element_id, reference: v.reference }))),
   validation_state: z.enum(["valid", "blocked", "unknown"]).catch("unknown"), eligible_for_g0: z.boolean().default(false),
   g0_approved: z.boolean().default(false), published: z.boolean().default(false), execution_enabled: z.boolean().default(false), enforced_constraints: z.array(z.string()).default([]),

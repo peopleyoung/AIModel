@@ -20,6 +20,10 @@ const (
 // teardown. Adding a table requires an explicit ownership decision here; the
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
+	"stage_review_event":                 workspaceDelete,
+	"stage_review":                       workspaceDelete,
+	"stage_review_policy":                workspaceDelete,
+	"ontology_publication":               workspaceDelete,
 	"ontology_extraction":                workspaceDelete,
 	"ontology_candidate_revision":        workspaceDelete,
 	"ontology_source_material":           workspaceDelete,

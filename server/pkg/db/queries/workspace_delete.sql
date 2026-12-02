@@ -734,3 +734,15 @@ deleted_share_links AS (
 )
 DELETE FROM workspace_invitation
 WHERE workspace_invitation.workspace_id = $1;
+
+-- name: DeleteWorkspaceStageReviewEvents :exec
+DELETE FROM stage_review_event WHERE workspace_id=$1;
+
+-- name: DeleteWorkspaceStageReviews :exec
+DELETE FROM stage_review WHERE workspace_id=$1;
+
+-- name: DeleteWorkspaceStageReviewPolicies :exec
+DELETE FROM stage_review_policy WHERE workspace_id=$1;
+
+-- name: DeleteWorkspaceOntologyPublications :exec
+DELETE FROM ontology_publication WHERE workspace_id=$1;

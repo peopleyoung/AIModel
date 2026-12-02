@@ -1464,6 +1464,17 @@ type OntologyExtraction struct {
 	BuildID     pgtype.UUID        `json:"build_id"`
 }
 
+type OntologyPublication struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ExtractionID    pgtype.UUID        `json:"extraction_id"`
+	Version         int32              `json:"version"`
+	ReviewID        pgtype.UUID        `json:"review_id"`
+	CandidateDigest string             `json:"candidate_digest"`
+	Document        []byte             `json:"document"`
+	PublishedBy     pgtype.UUID        `json:"published_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type OntologySourceMaterial struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -1826,6 +1837,47 @@ type SquadMember struct {
 	MemberID   pgtype.UUID        `json:"member_id"`
 	Role       string             `json:"role"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type StageReview struct {
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ID                pgtype.UUID        `json:"id"`
+	OperationID       pgtype.UUID        `json:"operation_id"`
+	Checkpoint        string             `json:"checkpoint"`
+	SubjectType       string             `json:"subject_type"`
+	SubjectID         pgtype.UUID        `json:"subject_id"`
+	Action            string             `json:"action"`
+	ContentDigest     string             `json:"content_digest"`
+	OntologyVersion   string             `json:"ontology_version"`
+	ConnectorVersions []byte             `json:"connector_versions"`
+	TargetState       string             `json:"target_state"`
+	Scope             []byte             `json:"scope"`
+	PolicyRevision    int32              `json:"policy_revision"`
+	RequestedBy       pgtype.UUID        `json:"requested_by"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	Document          []byte             `json:"document"`
+}
+
+type StageReviewEvent struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ReviewID    pgtype.UUID        `json:"review_id"`
+	Sequence    int32              `json:"sequence"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Origin      string             `json:"origin"`
+	State       string             `json:"state"`
+	Reason      string             `json:"reason"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type StageReviewPolicy struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Checkpoint  string             `json:"checkpoint"`
+	Revision    int32              `json:"revision"`
+	ReviewerIds []pgtype.UUID      `json:"reviewer_ids"`
+	ChangedBy   pgtype.UUID        `json:"changed_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type SysCronExecution struct {
