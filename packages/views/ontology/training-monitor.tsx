@@ -82,9 +82,13 @@ function MonitorThresholds({ data, busy, save }: {
   data: TrainingMonitoring; busy: boolean; save: (input: TrainingMonitorInput) => void;
 }) {
   const { t } = useT("ontology");
-  const [draft, setDraft] = useState(() => Object.fromEntries(trainingMonitorKinds.map(kind => [
-    kind, { alert: data.rules[kind]?.alert.toString() ?? "", recover: data.rules[kind]?.recover.toString() ?? "" },
-  ])));
+  const [draft, setDraft] = useState(() => {
+    const fields = (kind: TrainingMonitorKind) => ({
+      alert: data.rules[kind]?.alert.toString() ?? "",
+      recover: data.rules[kind]?.recover.toString() ?? "",
+    });
+    return { health: fields("health"), resources: fields("resources"), drift: fields("drift"), quality: fields("quality") };
+  });
   const rules: TrainingMonitorInput["rules"] = {};
   let valid = true;
   for (const kind of trainingMonitorKinds) {
