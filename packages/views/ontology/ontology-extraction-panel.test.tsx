@@ -5,10 +5,10 @@ import type { OntologyExtraction, OntologySourceMaterial } from "@multica/core/o
 import { renderWithI18n } from "../test/i18n";
 import { OntologyExtractionPanel } from "./ontology-extraction-panel";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), start: vi.fn(), command: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), start: vi.fn(), command: vi.fn(), candidate: vi.fn(), history: vi.fn() }));
 vi.mock("@multica/core/api", async importOriginal => ({
   ...await importOriginal<typeof import("@multica/core/api")>(),
-  api: { listOntologyExtractions: mocks.list, createOntologyExtraction: mocks.start, commandOntologyExtraction: mocks.command },
+  api: { listOntologyExtractions: mocks.list, createOntologyExtraction: mocks.start, commandOntologyExtraction: mocks.command, getOntologyCandidate: mocks.candidate, listOntologyCandidateRevisions: mocks.history },
 }));
 
 const material: OntologySourceMaterial = {
@@ -33,6 +33,8 @@ function mount() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.list.mockResolvedValue([]);
+  mocks.candidate.mockResolvedValue({ candidate: null });
+  mocks.history.mockResolvedValue({ items: [], nextBefore: 0 });
   mocks.start.mockRejectedValue(new Error("lost response"));
   mocks.command.mockResolvedValue(extraction);
 });

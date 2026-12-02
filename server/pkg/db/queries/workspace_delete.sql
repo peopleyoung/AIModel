@@ -533,6 +533,9 @@ DELETE FROM ontology_source_material AS material WHERE material.workspace_id = $
 -- name: DeleteWorkspaceOntologyExtractions :exec
 DELETE FROM ontology_extraction WHERE workspace_id = $1;
 
+-- name: DeleteWorkspaceOntologyCandidateRevisions :exec
+DELETE FROM ontology_candidate_revision WHERE workspace_id = $1;
+
 -- name: DeleteWorkspaceChatMessages :exec
 DELETE FROM chat_message
 WHERE chat_session_id IN (

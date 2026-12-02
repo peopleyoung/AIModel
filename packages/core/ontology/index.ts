@@ -1,4 +1,6 @@
 export * from "./queries";
+export { ontologyCandidateFiles } from "../api/ontology-candidate-schemas";
+export type { OntologyCandidate, OntologyCandidateReview, OntologyCandidateIssue, OntologyCandidateRevisionInput } from "../api/ontology-candidate-schemas";
 export type { OntologyExtraction, OntologyExtractionAnswer, OntologyExtractionSourceInput } from "../api/ontology-extraction-schemas";
 export type {
   OntologySourceMaterial,

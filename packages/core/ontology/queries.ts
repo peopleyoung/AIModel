@@ -3,6 +3,8 @@ import { api } from "../api";
 
 export const ontologyKeys = {
   all: (wsId: string) => ["ontology", wsId] as const,
+  candidate: (wsId: string, id: string, revision = 0) => ["ontology", wsId, "candidate", id, revision] as const,
+  candidateHistory: (wsId: string, id: string, before = 0) => ["ontology", wsId, "candidate-history", id, before] as const,
   materials: (wsId: string, cursor = "") => ["ontology", wsId, "materials", cursor] as const,
   revision: (wsId: string, materialId: string, revision: number) =>
     ["ontology", wsId, "materials", materialId, "revisions", revision] as const,
@@ -32,4 +34,20 @@ export function ontologyExtractionsOptions(wsId: string) {
     refetchInterval: query => query.state.data?.some(item =>
       ["queued", "running", "waiting_for_answer", "cancel_requested"].includes(item.state)) ? 3000 : false,
   });
+}
+
+export function ontologyCandidateOptions(wsId: string, id: string, revision?: number) {
+  return queryOptions({ queryKey: ontologyKeys.candidate(wsId, id, revision), queryFn: async () => {
+    const result = await api.getOntologyCandidate(wsId, id, revision);
+    if (!result) throw new Error("Invalid candidate response");
+    return result;
+  }, enabled: !!wsId && !!id });
+}
+
+export function ontologyCandidateHistoryOptions(wsId: string, id: string, before?: number) {
+  return queryOptions({ queryKey: ontologyKeys.candidateHistory(wsId, id, before), queryFn: async () => {
+    const result = await api.listOntologyCandidateRevisions(wsId, id, before);
+    if (!result) throw new Error("Invalid candidate history");
+    return result;
+  }, enabled: !!wsId && !!id });
 }

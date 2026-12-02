@@ -2,6 +2,7 @@ import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrai
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
 import { OntologyExtractionListSchema, OntologyExtractionSchema, type OntologyExtraction, type OntologyExtractionSourceInput, type OntologyExtractionAnswer } from "./ontology-extraction-schemas";
+import { OntologyCandidateSchema, OntologyCandidateEnvelopeSchema, OntologyCandidateHistorySchema, type OntologyCandidate, type OntologyCandidateEnvelope, type OntologyCandidateHistory, type OntologyCandidateRevisionInput } from "./ontology-candidate-schemas";
 import { OntologySourceMaterialPageSchema, OntologySourceMaterialResponseSchema, OntologySourceMaterialRevisionSchema, OntologySourceMaterialWithRevisionSchema, type OntologySourceMaterialInput, type OntologySourceMaterial, type OntologySourceMaterialRevision } from "./ontology-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
@@ -3151,6 +3152,33 @@ export class ApiClient {
     const body = answer ? { card_id: answer.cardId, revision: answer.revision, input_digest: answer.inputDigest, answer: answer.answer, reason: answer.reason, evidence: answer.evidence } : {};
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) });
     return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: `${action.toUpperCase()} ontology extraction` });
+  }
+  async getOntologyCandidate(wsId: string, id: string, revision?: number): Promise<OntologyCandidateEnvelope | null> {
+    const suffix = revision ? `/revisions/${revision}` : "";
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate${suffix}`);
+    const parsed = parseWithFallback<OntologyCandidateEnvelope | null>(raw, OntologyCandidateEnvelopeSchema, null, { endpoint: "GET ontology candidate" });
+    if (parsed?.candidate && (parsed.candidate.workspaceId !== wsId || parsed.candidate.extractionId !== id || revision && parsed.candidate.revision !== revision)) return null;
+    return parsed;
+  }
+  async createOntologyCandidate(wsId: string, id: string): Promise<OntologyCandidate | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate`, { method: "POST", body: "{}" });
+    const parsed = parseWithFallback<OntologyCandidate | null>(raw, OntologyCandidateSchema, null, { endpoint: "POST ontology candidate" });
+    return parsed?.workspaceId === wsId && parsed.extractionId === id ? parsed : null;
+  }
+  async reviseOntologyCandidate(wsId: string, id: string, input: OntologyCandidateRevisionInput): Promise<OntologyCandidate | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions`, { method: "POST", body: JSON.stringify({
+      expected_revision: input.expectedRevision, client_token: input.clientToken, reason: input.reason, artifacts: input.artifacts,
+      reviews: input.reviews.map(r => ({ element_id: r.elementId, element_digest: r.elementDigest, reviewed: r.reviewed, evidence: r.evidence, decision_ids: r.decisionIds, reason: r.reason })),
+      issues: input.issues.map(i => ({ id: i.id, element_id: i.elementId, kind: i.kind, state: i.state, description: i.description, resolution: i.resolution })),
+    }) });
+    const parsed = parseWithFallback<OntologyCandidate | null>(raw, OntologyCandidateSchema, null, { endpoint: "POST ontology candidate revision" });
+    return parsed?.workspaceId === wsId && parsed.extractionId === id ? parsed : null;
+  }
+  async listOntologyCandidateRevisions(wsId: string, id: string, before?: number): Promise<OntologyCandidateHistory | null> {
+    const params = new URLSearchParams({ limit: "25" });
+    if (before) params.set("before", String(before));
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions?${params}`);
+    return parseWithFallback<OntologyCandidateHistory | null>(raw, OntologyCandidateHistorySchema, null, { endpoint: "GET ontology candidate revisions" });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({

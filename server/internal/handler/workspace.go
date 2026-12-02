@@ -1231,6 +1231,10 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			run:  func() error { return qtx.DeleteWorkspaceLeafData(ctx, requester.WorkspaceID) },
 		},
 		{
+			name: "delete ontology candidate revisions",
+			run:  func() error { return qtx.DeleteWorkspaceOntologyCandidateRevisions(ctx, requester.WorkspaceID) },
+		},
+		{
 			name: "delete ontology extractions",
 			run:  func() error { return qtx.DeleteWorkspaceOntologyExtractions(ctx, requester.WorkspaceID) },
 		},

@@ -1752,6 +1752,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Route("/ontology/extractions", func(r chi.Router) {
 						r.Get("/", h.ListOntologyExtractions)
 						r.Post("/", h.CreateOntologyExtraction)
+						r.Get("/{extractionId}/candidate", h.GetOntologyCandidate)
+						r.Post("/{extractionId}/candidate", h.CreateOntologyCandidate)
+						r.Get("/{extractionId}/candidate/revisions", h.ListOntologyCandidateRevisions)
+						r.Post("/{extractionId}/candidate/revisions", h.ReviseOntologyCandidate)
+						r.Get("/{extractionId}/candidate/revisions/{revision}", h.GetOntologyCandidate)
 						r.Get("/{extractionId}", h.GetOntologyExtraction)
 						r.Post("/{extractionId}/{action}", h.OntologyExtractionCommand)
 					})

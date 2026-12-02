@@ -1434,6 +1434,18 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OntologyCandidateRevision struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ExtractionID pgtype.UUID        `json:"extraction_id"`
+	Revision     int32              `json:"revision"`
+	ClientToken  pgtype.UUID        `json:"client_token"`
+	CreatedBy    pgtype.UUID        `json:"created_by"`
+	Reason       string             `json:"reason"`
+	Digest       string             `json:"digest"`
+	Document     []byte             `json:"document"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type OntologyExtraction struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

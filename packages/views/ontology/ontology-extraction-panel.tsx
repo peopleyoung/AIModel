@@ -11,6 +11,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
+import { OntologyCandidateReview } from "./ontology-candidate-review";
 
 const stateKeys = ["queued", "running", "waiting_for_answer", "answered", "candidate_ready", "blocked", "failed", "cancel_requested", "cancelled", "unknown", "pending", "completed", "skipped"] as const;
 function stateLabel(state: string, t: TFunction<"ontology">) {
@@ -84,6 +85,7 @@ function WorkspaceExtraction({ wsId, materials, canMaintain }: Props) {
       {(selected.errorCode || selected.gaps.length > 0) && <details className="min-w-0 text-caption"><summary className="cursor-pointer">{t($ => $.extraction_diagnostics)}</summary><pre className="mt-1 overflow-auto whitespace-pre-wrap break-all">{[selected.errorCode, ...selected.gaps].filter(Boolean).join("\n")}</pre></details>}
       {selected.cards[0] && selected.cards[0].kind !== "unknown" && selected.state === "waiting_for_answer" && <AnswerForm key={`${selected.id}:${selected.cards[0].id}:${selected.cards[0].revision}:${selected.cards[0].inputDigest}`} extraction={selected} pending={pending} onSubmit={input => command.mutate({ id: selected.id, action: "answer", input })} />}
       {selected.artifacts.length > 0 && <section aria-label={t($ => $.extraction_artifacts)} className="grid min-w-0 gap-2 text-caption"><p className="text-muted-foreground">{t($ => $.extraction_candidate_help)}</p>{selected.artifacts.map(artifact => <details key={artifact.name} className="min-w-0"><summary className="cursor-pointer break-all">{artifact.name}</summary><p className="break-all text-muted-foreground">{t($ => $.sha256)}: {artifact.sha256}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all">{artifact.content}</pre></details>)}</section>}
+      {selected.state === "candidate_ready" && <OntologyCandidateReview wsId={wsId} extractionId={selected.id} />}
       <div className="flex flex-wrap gap-2">
         {selected.state === "answered" && <Button type="button" variant="outline" size="sm" disabled={pending} aria-busy={command.isPending} onClick={() => command.mutate({ id: selected.id, action: "build" })}>{t($ => $.build_candidate)}</Button>}
         {canCancel && <Button type="button" variant="outline" size="sm" disabled={pending} aria-busy={command.isPending} onClick={() => command.mutate({ id: selected.id, action: "cancel" })}><Square className="size-3.5" />{t($ => $.cancel_extraction)}</Button>}
