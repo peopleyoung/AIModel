@@ -42,9 +42,10 @@ describe("training API contract", () => {
       initiating_task_id: id, initiating_operation_id: id, binding_id: id, binding_revision: 1,
       ontology_digest: digest, behavior_id: "behavior", connector_version: "multica.training.submit/v1",
       resources: { cpus: 2, memory_mib: 2048, gpus: 0 }, stop_conditions: "Stop after two epochs." };
-    const response = { workspace_id: id, process_id: id, items: [{ ...run, state: "future", process_context: processContext, external_job_id: "job" }], next_cursor: "next" };
+    const response = { workspace_id: id, process_id: id, items: [{ ...run, state: "future", process_context: processContext, external_job_id: "job",
+      executor_state: "future-executor-state", executor_observed_at: run.created_at }], next_cursor: "next" };
     const fetch = respond(response);
-    await expect(api.listProcessTrainingRuns(id, id, "before")).resolves.toMatchObject({ items: [{ state: "unknown", externalJobId: "job",
+    await expect(api.listProcessTrainingRuns(id, id, "before")).resolves.toMatchObject({ items: [{ state: "unknown", externalJobId: "job", executorState: "unknown", executorObservedAt: run.created_at,
       processContext: { processId: id, planDigest: digest, g3ApproverId: id, inputApproverId: id } }], nextCursor: "next" });
     expect(String(fetch.mock.calls[0]?.[0])).toContain(`/workspaces/${id}/training-processes/${id}/runs`);
     respond({ ...response, workspace_id: other });
@@ -80,5 +81,7 @@ describe("training API contract", () => {
     const cancel = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));vi.stubGlobal("fetch", cancel);
     await api.cancelAssetTraining(id, id);
     expect(cancel).toHaveBeenCalledWith(expect.stringContaining(`/asset-training/runs/${id}/cancel`), expect.objectContaining({ method: "POST" }));
+    await api.reconcileProcessTrainingRun(id, id);
+    expect(cancel).toHaveBeenCalledWith(expect.stringContaining(`/asset-training/runs/${id}/reconcile`), expect.objectContaining({ method: "POST" }));
   });
 });

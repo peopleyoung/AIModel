@@ -134,6 +134,21 @@
   "commit_import": "Confirm and import",
   "resumable_imports": "Your resumable imports",
   "training": {
+    "recovery": {
+      "result_unknown": "The executor outcome is pending verification.",
+      "result_changed": "The latest executor response differs from the recorded terminal result.",
+      "too_late": "The job finished before cancellation could be confirmed.",
+      "protocol_error": "The executor returned an invalid status or job ID.",
+      "authority_lost": "Training approval or input authorization is no longer valid.",
+      "timeout": "The approved time limit expired.",
+      "input_integrity": "The materialized inputs differ from their approved manifest.",
+      "output_integrity": "The output files failed integrity verification.",
+      "input_unavailable": "The managed input files are currently unavailable.",
+      "output_unavailable": "The executor outputs are currently unavailable.",
+      "observed": "Last verified executor state: {{state}} · {{time}}",
+      "check": "Check executor again",
+      "check_queued": "Executor check queued"
+    },
     "process_runs": "Process training runs",
     "no_process_runs": "No training has been submitted for this process.",
     "submission_intent": "Submission intent ID",

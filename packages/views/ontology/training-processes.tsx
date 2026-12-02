@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { useAuthStore } from "@multica/core/auth";
 import { ontologyRoleBindingsOptions, processTrainingRunsOptions, trainingProcessKeys, trainingProcessesOptions, trainingProcessOptions, trainingProcessHistoryOptions, trainingProcessReviewsOptions, type TrainingProcess, type TrainingProcessInput, type TrainingProcessReview, type TrainingProcessRevision, type StageReviewDecision } from "@multica/core/ontology";
 import { memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
@@ -84,6 +85,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
   const [editing, setEditing] = useState(false);
   const process = useQuery(trainingProcessOptions(wsId, id));
   const members = useQuery(memberListOptions(wsId));
+  const userId = useAuthStore(s => s.user?.id);
   const refresh = () => { void client.invalidateQueries({ queryKey: trainingProcessKeys.all(wsId) }); };
   const request = useMutation({ mutationFn: async () => {
     if (!process.data) throw new Error("Missing training process");
@@ -94,6 +96,7 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
   if (process.isPending) return <p role="status">{t($ => $.loading)}</p>;
   if (process.isError) return <div role="alert"><p>{t($ => $.training.error)}</p><Button variant="outline" size="sm" onClick={() => { void process.refetch(); }}>{t($ => $.retry)}</Button></div>;
   const item = process.data;
+  const role = members.data?.find(member => member.user_id === userId)?.role;
   const currentReview = item.reviews.find(review => review.contentDigest === item.contentDigest);
   const blocked = process.isFetching || process.isError || request.isPending;
   return <article className="grid min-w-0 gap-3 rounded-md border p-3 text-body" aria-label={item.name}>
@@ -110,12 +113,12 @@ function TrainingProcessDetail({ wsId, id }: { wsId: string; id: string }) {
     {item.compatible && item.stage !== "unknown" && <TrainingDatasetPanel wsId={wsId} processId={id} process={item} />}
     {item.compatible && item.stage !== "unknown" && <TrainingAuthorizationPanel wsId={wsId} processId={id} />}
     {item.compatible && item.stage === "data_preparation" && <TrainingPlanPanel wsId={wsId} processId={id} />}
-    {item.compatible && item.stage !== "unknown" && <ProcessTrainingRuns wsId={wsId} processId={id} />}
+    {item.compatible && item.stage !== "unknown" && <ProcessTrainingRuns wsId={wsId} processId={id} userId={userId} admin={role === "owner" || role === "admin"} />}
     <TrainingHistory wsId={wsId} id={id} />
   </article>;
 }
 
-function ProcessTrainingRuns({ wsId, processId }: { wsId: string; processId: string }) {
+function ProcessTrainingRuns({ wsId, processId, userId, admin }: { wsId: string; processId: string; userId?: string; admin: boolean }) {
   const { t } = useT("assets");
   const { t: tOntology } = useT("ontology");
   const [cursors, setCursors] = useState([""]);
@@ -126,7 +129,7 @@ function ProcessTrainingRuns({ wsId, processId }: { wsId: string; processId: str
     {runs.isPending && <p role="status">{t($ => $.loading)}</p>}
     {runs.isError && <p role="alert">{t($ => $.error)} <Button type="button" size="sm" variant="outline" onClick={() => { void runs.refetch(); }}>{t($ => $.retry)}</Button></p>}
     {runs.isSuccess && runs.data.items.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.training.no_process_runs)}</p>}
-    {runs.data?.items.map(run => <TrainingRunCard key={run.id} run={run} />)}
+    {runs.data?.items.map(run => <TrainingRunCard key={run.id} run={run} canCancel={!runs.isError && (admin || run.actorId === userId)} />)}
     {(cursors.length > 1 || next) && <div className="flex gap-2">
       <Button type="button" size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(value => value.slice(0, -1))}>{tOntology($ => $.previous_page)}</Button>
       <Button type="button" size="sm" variant="outline" disabled={!next} onClick={() => { if (next) setCursors(value => [...value, next]); }}>{tOntology($ => $.next_page)}</Button>

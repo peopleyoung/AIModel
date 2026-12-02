@@ -52,23 +52,25 @@ type TrainingInput struct {
 	Files          []TrainingInputFile `json:"files,omitempty"`
 }
 type TrainingRun struct {
-	ProcessContext    *ProcessTrainingRunContext `json:"process_context,omitempty"`
-	ExternalJobID     string                     `json:"external_job_id,omitempty"`
-	ID                pgtype.UUID                `json:"id"`
-	ActorID           pgtype.UUID                `json:"actor_id"`
-	RunnerID          string                     `json:"runner_id"`
-	State             string                     `json:"state"`
-	SpecDigest        string                     `json:"spec_digest"`
-	ConfigSHA256      string                     `json:"config_sha256"`
-	CodeSHA256        string                     `json:"code_sha256"`
-	EnvironmentSHA256 string                     `json:"environment_sha256"`
-	Inputs            []TrainingInput            `json:"inputs"`
-	OutputAssetID     pgtype.UUID                `json:"output_asset_id"`
-	OutputVersionID   pgtype.UUID                `json:"output_version_id"`
-	ErrorCode         string                     `json:"error_code"`
-	CancelReason      string                     `json:"cancel_reason"`
-	CreatedAt         pgtype.Timestamptz         `json:"created_at"`
-	FinishedAt        pgtype.Timestamptz         `json:"finished_at"`
+	ProcessContext     *ProcessTrainingRunContext `json:"process_context,omitempty"`
+	ExternalJobID      string                     `json:"external_job_id,omitempty"`
+	ExecutorState      string                     `json:"executor_state,omitempty"`
+	ExecutorObservedAt *pgtype.Timestamptz        `json:"executor_observed_at,omitempty"`
+	ID                 pgtype.UUID                `json:"id"`
+	ActorID            pgtype.UUID                `json:"actor_id"`
+	RunnerID           string                     `json:"runner_id"`
+	State              string                     `json:"state"`
+	SpecDigest         string                     `json:"spec_digest"`
+	ConfigSHA256       string                     `json:"config_sha256"`
+	CodeSHA256         string                     `json:"code_sha256"`
+	EnvironmentSHA256  string                     `json:"environment_sha256"`
+	Inputs             []TrainingInput            `json:"inputs"`
+	OutputAssetID      pgtype.UUID                `json:"output_asset_id"`
+	OutputVersionID    pgtype.UUID                `json:"output_version_id"`
+	ErrorCode          string                     `json:"error_code"`
+	CancelReason       string                     `json:"cancel_reason"`
+	CreatedAt          pgtype.Timestamptz         `json:"created_at"`
+	FinishedAt         pgtype.Timestamptz         `json:"finished_at"`
 }
 type AssetTrainingService struct {
 	Queries              *db.Queries
@@ -103,6 +105,10 @@ func TrainingRunDTO(row db.AssetTrainingRun) TrainingRun {
 		if json.Unmarshal(row.ProcessContext, &process) == nil && process.ProcessID == row.ProcessID.String() {
 			out.ProcessContext = &process
 			out.ExternalJobID = row.JobID
+			out.ExecutorState = row.ExecutorState
+			if row.ExecutorObservedAt.Valid {
+				out.ExecutorObservedAt = &row.ExecutorObservedAt
+			}
 		}
 	}
 	if len(row.OutputDeclaration) > 0 && (!row.ProcessID.Valid || row.State == "succeeded") {
@@ -358,10 +364,29 @@ func (s *AssetTrainingService) Cancel(ctx context.Context, ws, id, actor pgtype.
 		if run.ActorID != actor && member.Role != "admin" && member.Role != "owner" {
 			return ErrAssetConflict
 		}
-		if run.State == "succeeded" || run.State == "failed" || run.State == "cancelled" {
+		if run.State == "succeeded" || run.State == "failed" || run.State == "cancelled" || run.State == "cancelling" {
 			return nil
 		}
 		_, err = q.CancelAssetTrainingRun(ctx, db.CancelAssetTrainingRunParams{WorkspaceID: ws, ID: id, CancelReason: "user_requested"})
+		return err
+	})
+}
+
+func (s *AssetTrainingService) ReconcileProcessRunSoon(ctx context.Context, ws, id, actor pgtype.UUID) error {
+	return s.transaction(ctx, ws, actor, func(q *db.Queries, member db.Member) error {
+		run, err := q.LockAssetTrainingRun(ctx, db.LockAssetTrainingRunParams{WorkspaceID: ws, ID: id})
+		if err != nil {
+			return err
+		}
+		if !run.ProcessID.Valid {
+			return pgx.ErrNoRows
+		}
+		if run.ActorID != actor && member.Role != "admin" && member.Role != "owner" {
+			return ErrAssetConflict
+		}
+		if _, err = q.ReconcileProcessTrainingRunSoon(ctx, db.ReconcileProcessTrainingRunSoonParams{WorkspaceID: ws, ID: id}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrAssetConflict
+		}
 		return err
 	})
 }

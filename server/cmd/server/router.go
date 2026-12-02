@@ -1813,6 +1813,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/asset-training/runs", h.SubmitAssetTraining)
 					r.Get("/asset-training/runs/{runId}", h.GetAssetTraining)
 					r.Post("/asset-training/runs/{runId}/cancel", h.CancelAssetTraining)
+					r.Post("/asset-training/runs/{runId}/reconcile", h.ReconcileProcessTrainingRun)
 					r.Get("/asset-uploads", h.ListAssetUploads)
 					r.Route("/asset-uploads/{uploadId}", func(r chi.Router) {
 						r.Get("/", h.GetAssetUpload)

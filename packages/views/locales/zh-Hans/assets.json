@@ -134,6 +134,21 @@
   "commit_import": "确认并导入",
   "resumable_imports": "可继续的导入",
   "training": {
+    "recovery": {
+      "result_unknown": "执行器结果待核实。",
+      "result_changed": "执行器本次返回的结果与已记录的终态不一致。",
+      "too_late": "作业在确认取消前已经结束。",
+      "protocol_error": "执行器返回了无效的状态或作业 ID。",
+      "authority_lost": "训练审批或输入授权已失效。",
+      "timeout": "已超过获批时限。",
+      "input_integrity": "物化后的输入与获批清单不一致。",
+      "output_integrity": "输出文件未通过完整性校验。",
+      "input_unavailable": "暂时无法读取托管的输入文件。",
+      "output_unavailable": "暂时无法获取执行器产物。",
+      "observed": "执行器最后核实状态：{{state}} · {{time}}",
+      "check": "重新核查执行器",
+      "check_queued": "已安排执行器核查"
+    },
     "process_runs": "流程训练运行",
     "no_process_runs": "此流程尚未提交训练。",
     "submission_intent": "提交意图 ID",

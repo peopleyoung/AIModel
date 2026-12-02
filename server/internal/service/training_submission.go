@@ -45,7 +45,12 @@ type TrainingSubmissionBasis struct {
 	} `json:"parameters"`
 }
 
-func (s *OntologyBehaviorService) TrainingSubmissionBasis(ctx context.Context, ws pgtype.UUID, hash string) (*TrainingSubmissionBasis, error) {
+type TrainingExecutionView struct {
+	Submission *TrainingSubmissionBasis `json:"training_submission,omitempty"`
+	RecentRuns []TrainingRun            `json:"training_runs"`
+}
+
+func (s *OntologyBehaviorService) TrainingExecutionView(ctx context.Context, ws pgtype.UUID, hash string) (*TrainingExecutionView, error) {
 	tx, q, task, run, err := s.withRun(ctx, ws, hash)
 	if err != nil {
 		return nil, err
@@ -61,9 +66,17 @@ func (s *OntologyBehaviorService) TrainingSubmissionBasis(ctx context.Context, w
 	if err != nil {
 		return nil, ErrAssetConflict
 	}
+	rows, err := q.ListProcessTrainingRuns(ctx, db.ListProcessTrainingRunsParams{WorkspaceID: ws, ProcessID: process, PageLimit: 5})
+	if err != nil {
+		return nil, err
+	}
+	view := &TrainingExecutionView{RecentRuns: make([]TrainingRun, 0, len(rows))}
+	for _, row := range rows {
+		view.RecentRuns = append(view.RecentRuns, TrainingRunDTO(row))
+	}
 	plan, auth, review, err := s.Training.processTrainingEvidence(ctx, q, ws, process, task.AccountableUserID, task.AgentID, "")
-	if errors.Is(err, ErrAssetConflict) {
-		return nil, nil
+	if errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrOntologyExtractionConflict) {
+		return view, tx.Commit(ctx)
 	}
 	if err != nil {
 		return nil, err
@@ -71,7 +84,8 @@ func (s *OntologyBehaviorService) TrainingSubmissionBasis(ctx context.Context, w
 	out := &TrainingSubmissionBasis{Intent: OntologyWriteIntent{Action: "submit_approved_training", SubjectID: process.String(),
 		ExpectedState: "approved", ExpectedRevision: int64(plan.Current.Revision), TargetState: "queued", ReviewID: review.ID}}
 	out.Parameters.PlanDigest, out.Parameters.ScopeDigest = plan.Current.ContentDigest, auth.ScopeDigest
-	return out, tx.Commit(ctx)
+	view.Submission = out
+	return view, tx.Commit(ctx)
 }
 
 func (s *AssetTrainingService) processDatasets(q *db.Queries) *TrainingDatasetService {

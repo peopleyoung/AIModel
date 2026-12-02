@@ -7,7 +7,7 @@ import { NavigationProvider, type NavigationAdapter } from "../navigation";
 import { renderWithI18n } from "../test/i18n";
 import { AssetTrainingPanel } from "./asset-training";
 
-const mocks = vi.hoisted(() => ({ caps: vi.fn(), approval: vi.fn(), runs: vi.fn(), authorize: vi.fn(), submit: vi.fn(), cancel: vi.fn(), assets: vi.fn(), evaluations: vi.fn() }));
+const mocks = vi.hoisted(() => ({ caps: vi.fn(), approval: vi.fn(), runs: vi.fn(), authorize: vi.fn(), submit: vi.fn(), cancel: vi.fn(), reconcile: vi.fn(), assets: vi.fn(), evaluations: vi.fn() }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", async importOriginal => {
   const original = await importOriginal<typeof import("@multica/core/paths")>();
@@ -16,6 +16,7 @@ vi.mock("@multica/core/paths", async importOriginal => {
 vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/api")>(), api: {
   getAssetTrainingCapabilities: mocks.caps, getAssetTrainingApproval: mocks.approval, listAssetTrainingRuns: mocks.runs,
   setAssetTrainingApproval: mocks.authorize, submitAssetTraining: mocks.submit, cancelAssetTraining: mocks.cancel,
+  reconcileProcessTrainingRun: mocks.reconcile,
   listAssets: mocks.assets, getAssetEvaluations: mocks.evaluations,
 } }));
 const digest = "a".repeat(64);
@@ -92,5 +93,26 @@ describe("shared training UI", () => {
     expect(await screen.findByRole("link", { name: "Open candidate model" })).toHaveAttribute("href", "/ml/assets/candidate?version=model-v");
     expect(screen.queryByRole("button", { name: "Cancel training" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Fixed input and execution digests"));expect(screen.getByText("Configuration SHA-256")).toBeVisible();
+  });
+  it("checks the same uncertain job without making cancellation appear complete", async () => {
+    const processContext: NonNullable<AssetTrainingRun["processContext"]> = {
+      processId: "process", planDigest: digest, planReviewId: "review", g3ApproverId: "owner",
+      inputApprovalId: "approval", inputApproverId: "owner", inputScopeDigest: digest,
+      initiatingAgentId: "agent", initiatingTaskId: "task", initiatingOperationId: "intent",
+      bindingId: "binding", bindingRevision: 1, ontologyDigest: digest, behaviorId: "train",
+      connectorVersion: "multica.training.submit/v1", resources: { cpus: 2, memoryMiB: 2048, gpus: 0 },
+      stopConditions: "Stop after two epochs.",
+    };
+    mocks.runs.mockResolvedValue({ items: [{ ...run, processContext, state: "cancelling", errorCode: "executor_result_unknown",
+      externalJobId: "remote-job", executorState: "running", executorObservedAt: run.createdAt }], nextCursor: "" });
+    mocks.reconcile.mockResolvedValue(undefined);
+    mount();
+    expect(await screen.findByText("The executor outcome is pending verification.")).toBeVisible();
+    expect(screen.getByText(/Last verified executor state: Running/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Check executor again" }));
+    expect(await screen.findByText("Executor check queued")).toBeVisible();
+    expect(mocks.reconcile).toHaveBeenCalledWith("ws", "run");
+    expect(screen.getByText(/Awaiting cancellation acknowledgement/)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open candidate model" })).not.toBeInTheDocument();
   });
 });

@@ -134,6 +134,21 @@
   "commit_import": "확인 후 가져오기",
   "resumable_imports": "계속할 수 있는 가져오기",
   "training": {
+    "recovery": {
+      "result_unknown": "실행기 결과를 확인 중입니다.",
+      "result_changed": "실행기의 최신 응답이 기록된 최종 결과와 일치하지 않습니다.",
+      "too_late": "취소를 확인하기 전에 작업이 종료되었습니다.",
+      "protocol_error": "실행기가 잘못된 상태 또는 작업 ID를 반환했습니다.",
+      "authority_lost": "학습 승인 또는 입력 권한이 만료되었습니다.",
+      "timeout": "승인된 시간 한도를 초과했습니다.",
+      "input_integrity": "준비된 입력이 승인된 매니페스트와 일치하지 않습니다.",
+      "output_integrity": "출력 파일의 무결성 검증에 실패했습니다.",
+      "input_unavailable": "현재 관리되는 입력 파일을 가져올 수 없습니다.",
+      "output_unavailable": "현재 실행기 출력을 가져올 수 없습니다.",
+      "observed": "마지막으로 확인된 실행기 상태: {{state}} · {{time}}",
+      "check": "실행기 다시 확인",
+      "check_queued": "실행기 확인이 예약되었습니다"
+    },
     "process_runs": "프로세스 학습 실행",
     "no_process_runs": "이 프로세스에 제출된 학습이 없습니다.",
     "submission_intent": "제출 의도 ID",

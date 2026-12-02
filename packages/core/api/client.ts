@@ -3519,6 +3519,9 @@ export class ApiClient {
   async cancelAssetTraining(wsId: string, runId: string): Promise<void> {
     await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
   }
+  async reconcileProcessTrainingRun(wsId: string, runId: string): Promise<void> {
+    await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}/reconcile`, { method: "POST" });
+  }
   async getAssetEvaluations(wsId: string, assetId: string, versionId: string): Promise<AssetEvaluations> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/evaluations`);
     const out = parseWithFallback<AssetEvaluations | null>(raw, AssetEvaluationsSchema, null, { endpoint: "GET asset evaluations" });

@@ -112,11 +112,11 @@ func (h *Handler) GetTaskOntologyRoleConsumer(w http.ResponseWriter, r *http.Req
 		writeError(w, 409, "role binding or published version unavailable")
 		return
 	}
-	var submission *service.TrainingSubmissionBasis
+	var training *service.TrainingExecutionView
 	if run.TrainingProcess != nil && run.Execution != nil && slices.ContainsFunc(run.Execution.Behaviors, func(behavior ontologyexec.Behavior) bool {
 		return behavior.Executable && behavior.ConnectorVersion == ontologyexec.TrainingSubmission
 	}) {
-		submission, err = h.ontologyBehaviors().TrainingSubmissionBasis(r.Context(), ws, auth.HashToken(token))
+		training, err = h.ontologyBehaviors().TrainingExecutionView(r.Context(), ws, auth.HashToken(token))
 		if err != nil {
 			ontologyBehaviorError(w, err)
 			return
@@ -124,8 +124,8 @@ func (h *Handler) GetTaskOntologyRoleConsumer(w http.ResponseWriter, r *http.Req
 	}
 	writeJSON(w, 200, struct {
 		*service.OntologyRunBinding
-		Submission *service.TrainingSubmissionBasis `json:"training_submission,omitempty"`
-	}{run, submission})
+		*service.TrainingExecutionView
+	}{run, training})
 }
 
 func (h *Handler) appendOntologyClaim(r *http.Request, task db.AgentTaskQueue, runtime db.AgentRuntime, resp *AgentTaskResponse, useRefs bool) error {

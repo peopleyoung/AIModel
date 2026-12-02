@@ -5,6 +5,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "@multica/core/api";
 import { assetKeys, assetTrainingCapabilitiesOptions, assetTrainingApprovalOptions, type AssetDetail, type AssetRecord, type AssetTrainingCapabilities, type AssetTrainingRun, type AssetTrainingSpec } from "@multica/core/assets";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { trainingProcessKeys } from "@multica/core/ontology";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -12,7 +13,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@multica/ui/components/ui/dialog";
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@multica/ui/components/ui/alert-dialog";
 import { AppLink } from "../navigation";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { AssetField, AssetSelect, useAssetError } from "./asset-controls";
 
 const activeStates = new Set(["queued", "preparing", "running", "collecting", "cancelling"]);
@@ -168,12 +169,32 @@ function VersionPicker({ kind, title, value, onChange }: { kind: "dataset" | "mo
 export function TrainingRunCard({ run, canCancel = false }: { run: AssetTrainingRun; canCancel?: boolean }) {
   const { t } = useT("assets");
   const { t: tOntology } = useT("ontology");
+  const locale = useLocale();
   const paths = useWorkspacePaths();
   const context = run.processContext;
   const labels: Record<string, string> = { queued: t($ => $.training.queued), preparing: t($ => $.training.preparing), running: t($ => $.training.running), collecting: t($ => $.training.collecting), cancelling: t($ => $.training.cancelling), succeeded: t($ => $.training.succeeded), failed: t($ => $.training.failed), cancelled: t($ => $.training.cancelled), unknown: t($ => $.unknown) };
   const roles: Record<string, string> = { dataset: t($ => $.dataset), base_model: t($ => $.base_model), evaluation: t($ => $.training.evaluation) };
+  const reasons = {
+    executor_result_unknown: t($ => $.training.recovery.result_unknown),
+    terminal_result_changed: t($ => $.training.recovery.result_changed),
+    cancellation_too_late: t($ => $.training.recovery.too_late),
+    executor_protocol: t($ => $.training.recovery.protocol_error),
+    authorization_lost: t($ => $.training.recovery.authority_lost),
+    timeout: t($ => $.training.recovery.timeout),
+    input_integrity: t($ => $.training.recovery.input_integrity),
+    output_integrity: t($ => $.training.recovery.output_integrity),
+    input_unavailable: t($ => $.training.recovery.input_unavailable),
+    output_unavailable: t($ => $.training.recovery.output_unavailable),
+  };
+  const reason = Object.entries(reasons).find(([code]) => code === run.errorCode)?.[1];
+  const active = activeStates.has(run.state);
+  const stateLabel = run.state === "running" && run.executorState === "queued" ? labels.queued : labels[run.state];
+  const canCheck = !!context && run.state !== "queued" && !!run.errorCode;
   return <article className="space-y-3 rounded-lg border p-3 text-body">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{run.runnerId} · {labels[run.state]}</h3><time className="text-caption text-muted-foreground" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{run.runnerId} · {stateLabel}</h3><time className="text-caption text-muted-foreground" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString(locale)}</time></div>
+    {context && run.executorState && run.executorObservedAt && <p className="text-caption text-muted-foreground">
+      {t($ => $.training.recovery.observed, { state: labels[run.executorState], time: new Date(run.executorObservedAt).toLocaleString(locale) })}
+    </p>}
     <ul className="space-y-1">{run.inputs.map(input => <li key={input.role}><AppLink className="break-all underline" href={paths.assetDetail(input.assetId, input.versionId)}>{roles[input.role] ?? t($ => $.unknown)} · {input.versionId}</AppLink></li>)}</ul>
     {run.outputAssetId && run.outputVersionId && (!context || run.state === "succeeded") && <AppLink className="inline-block underline" href={paths.assetDetail(run.outputAssetId, run.outputVersionId)}>{t($ => $.training.candidate)}</AppLink>}
     <details><summary className="cursor-pointer text-caption">{t($ => $.training.provenance)}</summary><dl className="mt-2 space-y-2 break-all font-mono text-caption">{[
@@ -194,17 +215,43 @@ export function TrainingRunCard({ run, canCancel = false }: { run: AssetTraining
         [tOntology($ => $.plan.stop), context.stopConditions],
       ] : []),
     ].map(([title, value], index) => value && <div key={`${title}-${index}`}><dt>{title}</dt><dd>{value}</dd></div>)}</dl></details>
-    {run.errorCode && <p className="text-caption text-muted-foreground">{t($ => $.training.run_error)}</p>}
-    {canCancel && activeStates.has(run.state) && run.state !== "cancelling" && <TrainingCancelDialog runId={run.id} />}
+    {run.errorCode && !["user_requested", "workspace_deleted", "cancellation_pending"].includes(run.errorCode) &&
+      <p className="text-caption text-muted-foreground">{reason ?? t($ => $.training.run_error)}</p>}
+    {canCancel && active && (run.state !== "cancelling" || canCheck) && <div className="flex flex-wrap items-center gap-2">
+      {run.state !== "cancelling" && <TrainingCancelDialog runId={run.id} />}
+      {canCheck && <TrainingReconcileButton runId={run.id} />}
+    </div>}
   </article>;
 }
+
+function useRefreshTrainingRuns(wsId: string) {
+  const client = useQueryClient();
+  return () => Promise.all([
+    client.invalidateQueries({ queryKey: assetKeys.all(wsId) }),
+    client.invalidateQueries({ queryKey: [...trainingProcessKeys.all(wsId), "runs"] }),
+  ]);
+}
+
+function TrainingReconcileButton({ runId }: { runId: string }) {
+  const { t } = useT("assets");
+  const wsId = useWorkspaceId();
+  const refresh = useRefreshTrainingRuns(wsId);
+  const errorLabel = useAssetError();
+  const check = useMutation({ mutationFn: () => api.reconcileProcessTrainingRun(wsId, runId), onSuccess: refresh });
+  return <>
+    <Button size="sm" variant="outline" disabled={check.isPending} aria-busy={check.isPending} onClick={() => check.mutate()}>{t($ => $.training.recovery.check)}</Button>
+    {check.isSuccess && <p role="status" className="text-caption">{t($ => $.training.recovery.check_queued)}</p>}
+    {check.isError && <p role="alert" className="text-caption">{errorLabel(check.error)}</p>}
+  </>;
+}
+
 function TrainingCancelDialog({ runId }: { runId: string }) {
   const { t } = useT("assets");
   const wsId = useWorkspaceId();
-  const client = useQueryClient();
+  const refresh = useRefreshTrainingRuns(wsId);
   const [open, setOpen] = useState(false);
   const errorLabel = useAssetError();
-  const cancel = useMutation({ mutationFn: () => api.cancelAssetTraining(wsId, runId), onSuccess: async () => { await client.invalidateQueries({ queryKey: assetKeys.all(wsId) }); setOpen(false); } });
+  const cancel = useMutation({ mutationFn: () => api.cancelAssetTraining(wsId, runId), onSuccess: async () => { setOpen(false); await refresh(); } });
   return <AlertDialog open={open} onOpenChange={v => { if (!cancel.isPending) setOpen(v); }}>
     <AlertDialogTrigger render={<Button size="sm" variant="outline" />}>{t($ => $.training.cancel)}</AlertDialogTrigger>
     <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t($ => $.training.cancel)}</AlertDialogTitle><AlertDialogDescription>{t($ => $.training.cancel_help)}</AlertDialogDescription></AlertDialogHeader>

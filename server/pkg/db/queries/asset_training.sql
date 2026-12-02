@@ -68,6 +68,7 @@ WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND state=$4 AND lease_until>
 -- name: SaveAssetTrainingProgress :one
 UPDATE asset_training_run SET state=sqlc.arg(next_state),job_id=sqlc.arg(job_id),
  result=sqlc.narg(result),output_declaration=sqlc.narg(output_declaration),
+ executor_state=sqlc.arg(executor_state),executor_observed_at=sqlc.narg(executor_observed_at),
  error_code=sqlc.arg(error_code),poll_at=now()+interval '10 seconds',
  finished_at=CASE WHEN sqlc.arg(next_state)::text IN ('succeeded','failed','cancelled') THEN now() ELSE NULL END,
  lease_token=NULL,lease_until=NULL,updated_at=now()
@@ -84,7 +85,18 @@ WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND sta
 
 -- name: CancelAssetTrainingRun :one
 UPDATE asset_training_run SET state='cancelling',cancel_reason=$3,poll_at=now(),updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting','cancelling') RETURNING *;
+WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting') RETURNING *;
+
+-- name: RequestLeasedTrainingCancellation :one
+UPDATE asset_training_run SET state='cancelling',cancel_reason=sqlc.arg(reason),error_code=sqlc.arg(reason),
+ poll_at=now()+interval '10 seconds',lease_token=NULL,lease_until=NULL,updated_at=now()
+WHERE workspace_id=sqlc.arg(workspace_id) AND id=sqlc.arg(id) AND lease_token=sqlc.arg(lease_token)
+AND lease_until>now() AND state=sqlc.arg(expected_state) RETURNING id;
+
+-- name: ReconcileProcessTrainingRunSoon :one
+UPDATE asset_training_run SET poll_at=now()
+WHERE workspace_id=$1 AND id=$2 AND process_id IS NOT NULL
+AND state IN ('preparing','running','collecting','cancelling') RETURNING id;
 
 -- name: ListAssetEvaluations :many
 SELECT * FROM asset_evaluation WHERE workspace_id=$1 AND model_version_id=$2 ORDER BY created_at,id LIMIT 100;

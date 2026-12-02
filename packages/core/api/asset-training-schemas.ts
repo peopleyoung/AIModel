@@ -40,6 +40,8 @@ export const AssetTrainingRunSchema = z.object({
   output_asset_id: optionalID, output_version_id: optionalID,
   process_context: ProcessContextSchema.optional().catch(undefined),
   external_job_id: z.string().min(1).max(200).optional().catch(undefined),
+  executor_state: z.enum(["queued", "running", "succeeded", "failed", "cancelled", "unknown"]).catch("unknown").optional(),
+  executor_observed_at: timestamp.optional().catch(undefined),
   error_code: z.string().default(""), cancel_reason: z.string().default(""), created_at: timestamp,
   finished_at: timestamp.nullable().default(null),
 }).transform(v => ({ id: v.id, actorId: v.actor_id, runnerId: v.runner_id, state: v.state, specDigest: v.spec_digest,
@@ -47,7 +49,8 @@ export const AssetTrainingRunSchema = z.object({
   inputs: v.inputs.map(i => ({ role: i.role, assetId: i.asset_id, versionId: i.version_id, manifestDigest: i.manifest_digest, approvalId: i.approval_id })),
   outputAssetId: v.output_asset_id, outputVersionId: v.output_version_id, errorCode: v.error_code, cancelReason: v.cancel_reason,
   createdAt: v.created_at, finishedAt: v.finished_at,
-  ...(v.process_context ? { processContext: v.process_context, externalJobId: v.external_job_id } : {}) }));
+  ...(v.process_context ? { processContext: v.process_context, externalJobId: v.external_job_id,
+    executorState: v.executor_state, executorObservedAt: v.executor_observed_at } : {}) }));
 export const ProcessTrainingRunsSchema = z.object({
   workspace_id: id, process_id: id, items: z.array(AssetTrainingRunSchema).max(100),
   next_cursor: z.string().default(""),

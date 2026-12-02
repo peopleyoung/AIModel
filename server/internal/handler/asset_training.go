@@ -134,6 +134,22 @@ func (h *Handler) CancelAssetTraining(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+func (h *Handler) ReconcileProcessTrainingRun(w http.ResponseWriter, r *http.Request) {
+	ws, actor, ok := h.assetAccess(w, r, true, false)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "runId"), "run_id")
+	if !ok {
+		return
+	}
+	if err := h.assetTraining().ReconcileProcessRunSoon(r.Context(), ws, id, actor); err != nil {
+		assetAPIError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 func (h *Handler) AssetTrainingApproval(w http.ResponseWriter, r *http.Request) {
 	write := r.Method == "POST"
 	ws, actor, ok := h.assetAccess(w, r, write, write)

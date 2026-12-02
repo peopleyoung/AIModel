@@ -52,7 +52,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 		tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
 	}
 	if task.Ontology != nil {
-		tools = []map[string]any{descriptor("multica_get_role_view", "Read fixed role definitions, executable mappings, connector contracts and block reasons for this claim.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}
+		tools = []map[string]any{descriptor("multica_get_role_view", "Read fixed role definitions, executable mappings, connector contracts and block reasons for this claim. For a mapped training role, also read the current approved submission and recent runs for the linked process.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}
 		tools = append(tools, harnessBehaviorTools()...)
 	}
 	if task.Preannotation != nil {

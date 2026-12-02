@@ -16,7 +16,7 @@ import (
 )
 
 func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
-	for _, scenario := range []string{"recover", "revoked", "bad_manifest"} {
+	for _, scenario := range []string{"recover", "revoked", "revoked_active", "bad_manifest", "cancel_race", "fenced"} {
 		t.Run(scenario, func(t *testing.T) {
 			scope, process := trainingDatasetReadyProcess(t, ontologyexec.TrainingSubmission)
 			id := process["id"].(string)
@@ -27,7 +27,7 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 			frozen := testutil.Call(t, testHandler.SaveTrainingDataset, scope.request("POST", "/", scope.owner, dataset, params...)).Want(201).Map()
 			decideDataset(t, scope, process, requestDatasetReview(t, scope, process, frozen), scope.owner, "approve", 1, 200)
 
-			runner := &fakeTrainingExecutor{lostEnsure: true, complete: true}
+			runner := &fakeTrainingExecutor{lostEnsure: scenario == "recover", complete: scenario == "recover"}
 			descriptor := runner.Descriptor()
 			svc := &service.AssetTrainingService{Queries: testHandler.Queries, TxStarter: testHandler.TxStarter,
 				Transfers: testHandler.AssetTransfers, Executors: map[string]trainingexec.Executor{descriptor.ID: runner},
@@ -141,18 +141,78 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
 				testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
 				step("cancelling")
+			case "revoked_active":
+				step("running")
+				authorize["action"], authorize["client_token"] = "revoke", uuid.NewString()
+				testutil.Call(t, testHandler.SetTrainingInputAuthorization, scope.request("POST", "/", scope.owner, authorize, params...)).Want(200)
+				if pending := step("cancelling"); pending.CancelReason != "authorization_lost" || pending.ExecutorState != "running" {
+					t.Fatalf("revocation did not retain the verified active job: %+v", pending)
+				}
+				runner.pendingCancel = true
+				if pending := step("cancelling"); pending.ExecutorState != "running" {
+					t.Fatalf("active executor was shown as stopped: %+v", pending)
+				}
+				runner.pendingCancel = false
+				if terminal := step("failed"); terminal.ExecutorState != "cancelled" || terminal.OutputVersionID.Valid {
+					t.Fatalf("confirmed cancellation did not preserve the result: %+v", terminal)
+				}
 			case "bad_manifest":
 				dbfx.Exec(t, "UPDATE asset_version SET manifest_digest=$2 WHERE id=$1", record.Version.ID.String(), descriptor.CodeSHA256)
 				step("cancelling")
-			default:
+			case "cancel_race":
+				step("running")
+				testutil.Call(t, testHandler.CancelAssetTraining, scope.request("POST", "/", scope.member, nil, "runId", run.ID.String())).Want(409)
+				testutil.Call(t, testHandler.CancelAssetTraining, scope.request("POST", "/", scope.owner, nil, "runId", run.ID.String())).Want(204)
+				runner.cancelReports, runner.statusUnavailable = "succeeded", true
+				waiting := step("cancelling")
+				if waiting.ErrorCode != "executor_result_unknown" || waiting.OutputVersionID.Valid || waiting.ExecutorState != "running" {
+					t.Fatalf("unverified cancellation reported a result: %+v", waiting)
+				}
+				runParams := []string{"runId", run.ID.String()}
+				testutil.Call(t, testHandler.ReconcileProcessTrainingRun, scope.request("POST", "/", scope.member, nil, runParams...)).Want(409)
+				testutil.Call(t, testHandler.ReconcileProcessTrainingRun, other.request("POST", "/", other.owner, nil, runParams...)).Want(404)
+				testutil.Call(t, testHandler.ReconcileProcessTrainingRun, scope.request("POST", "/", scope.owner, nil, runParams...)).Want(204)
+				runner.statusUnavailable, runner.complete = false, true
+				terminal := step("failed")
+				if terminal.ErrorCode != "cancellation_too_late" || terminal.OutputVersionID.Valid || terminal.ExecutorState != "succeeded" || terminal.ExecutorObservedAt == nil {
+					t.Fatalf("completed external job was reported as cancelled or yielded a candidate: %+v", terminal)
+				}
+				testutil.Call(t, testHandler.ReconcileProcessTrainingRun, scope.request("POST", "/", scope.owner, nil, runParams...)).Want(409)
+			case "fenced":
+				step("running")
+				runner.afterCall = func(req trainingexec.Request, response trainingexec.Response) trainingexec.Response {
+					runner.afterCall = nil
+					dbfx.Exec(t, "UPDATE asset_training_run SET lease_until=now()-interval '1 second' WHERE id=$1", req.RunID)
+					step("running")
+					response.JobID = "late-worker-returned-wrong-job"
+					return response
+				}
+				observed := step("running")
+				if observed.ExternalJobID != "test-job-"+run.ID.String() {
+					t.Fatalf("stale worker changed the observed job identity: %+v", observed)
+				}
+			case "recover":
 				step("preparing") // ensure is accepted by the adapter, then the response is lost.
 				restarted := *svc
 				svc = &restarted
 				step("collecting")
+				runner.afterCall = func(_ trainingexec.Request, response trainingexec.Response) trainingexec.Response {
+					runner.afterCall = nil
+					response.Outputs = []trainingexec.Output{{Path: "different.bin", Role: "weights"}}
+					return response
+				}
+				if waiting := step("collecting"); waiting.ErrorCode != "terminal_result_changed" || waiting.OutputVersionID.Valid {
+					t.Fatalf("collection accepted a changed terminal declaration: %+v", waiting)
+				}
 				observed := step("succeeded")
-				if len(runner.requests) != 2 || runner.requests[0].Operation != "ensure" || runner.requests[1].Operation != "status" ||
-					runner.requests[1].RunID != run.ID.String() || observed.ExternalJobID != "test-job-"+run.ID.String() {
-					t.Fatalf("executor calls did not recover the original identity: %+v", runner.requests)
+				if len(runner.requests) < 2 || runner.requests[0].Operation != "ensure" || observed.ExternalJobID != "test-job-"+run.ID.String() ||
+					observed.ExecutorState != "succeeded" || observed.ExecutorObservedAt == nil {
+					t.Fatalf("did not recover the verified job: %+v", observed)
+				}
+				for _, request := range runner.requests[1:] {
+					if request.Operation != "status" || request.RunID != run.ID.String() {
+						t.Fatalf("recovery changed the original job identity: %+v", request)
+					}
 				}
 				ensure := runner.requests[0]
 				if ensure.Resources == nil || *ensure.Resources != plan.Resources || ensure.StopConditions != plan.StopConditions ||
@@ -172,8 +232,23 @@ func TestTrainingProcessSubmissionThroughClaim(t *testing.T) {
 				if replay.Training == nil || replay.Training.OutputVersionID != observed.OutputVersionID {
 					t.Fatal("operation lookup did not return the current candidate")
 				}
+				dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+				next := dbfx.Task(t, agent, map[string]any{"runtime_id": runtime, "issue_id": issue, "squad_id": process["squad_id"],
+					"accountable_user_id": scope.owner, "originator_user_id": scope.owner})
+				claim = newDaemonTokenRequest("POST", "/", nil, scope.ws, runtimeDaemonID(t, runtime))
+				claim.Header.Set("X-Client-Capabilities", "deepseek-harness-v1,ontology-behaviors-v1")
+				testutil.Call(t, testHandler.ClaimTaskByRuntime, testutil.WithURLParams(claim, "runtimeId", runtime)).Want(200).JSON(&claimed)
+				if claimed.Task == nil || claimed.Task.ID != next {
+					t.Fatal("continuation task could not acquire its process claim")
+				}
+				task = next
+				var view service.TrainingExecutionView
+				testutil.Call(t, testHandler.GetTaskOntologyRoleConsumer, taskRequest(scope, "GET", nil)).Want(200).JSON(&view)
+				if len(view.RecentRuns) != 1 || view.RecentRuns[0].ID != run.ID || view.RecentRuns[0].OutputVersionID != observed.OutputVersionID {
+					t.Fatalf("continuation task could not locate the existing candidate: %+v", view.RecentRuns)
+				}
 			}
-			if scenario != "recover" && len(runner.requests) != 0 {
+			if (scenario == "revoked" || scenario == "bad_manifest") && len(runner.requests) != 0 {
 				t.Fatal("executor was called with invalid authority or input")
 			}
 		})
