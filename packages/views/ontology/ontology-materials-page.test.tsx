@@ -5,24 +5,7 @@ import { ApiError } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyMaterialsPage } from "./ontology-materials-page";
 
-import { NavigationProvider, type NavigationAdapter } from "../navigation";
-
-vi.mock("@multica/core/paths", async (importOriginal) => {
-  const paths = await importOriginal<typeof import("@multica/core/paths")>();
-  return { ...paths, useWorkspacePaths: () => paths.paths.workspace("test") };
-});
-
-const navigation: NavigationAdapter = {
-  push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/test/ontology",
-  searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path,
-};
-
-vi.mock("./training-processes", () => ({ TrainingProcesses: () => <div data-testid="training-processes" /> }));
-vi.mock("./ontology-role-bindings", () => ({ OntologyRoleBindings: () => <div data-testid="ontology-role-bindings" /> }));
-
-vi.mock("./ontology-governance", () => ({ OntologyGovernance: () => <div data-testid="ontology-governance" /> }));
-
-const mocks = vi.hoisted(() => ({ list: vi.fn(), revision: vi.fn(), create: vi.fn(), add: vi.fn(), extractions: vi.fn(), command: vi.fn(), start: vi.fn(), workspace: "ws" }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), revision: vi.fn(), create: vi.fn(), add: vi.fn(), workspace: "ws" }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => mocks.workspace }));
 vi.mock("@multica/core/auth", () => ({
   useAuthStore: Object.assign((selector: (s: { user: { id: string } }) => unknown) => selector({ user: { id: "owner" } }), { getState: () => ({ user: { id: "owner" } }) }),
@@ -34,9 +17,6 @@ vi.mock("@multica/core/api", async importOriginal => ({
     getOntologySourceMaterialRevision: mocks.revision,
     createOntologySourceMaterial: mocks.create,
     addOntologySourceMaterialRevision: mocks.add,
-    listOntologyExtractions: mocks.extractions,
-    createOntologyExtraction: mocks.start,
-    commandOntologyExtraction: mocks.command,
     listMembers: vi.fn(async () => [{ user_id: "owner", role: "owner" }]),
   },
 }));
@@ -53,7 +33,7 @@ const snapshot = {
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const result = renderWithI18n(<QueryClientProvider client={client}><NavigationProvider value={navigation}><OntologyMaterialsPage /></NavigationProvider></QueryClientProvider>);
+  const result = renderWithI18n(<QueryClientProvider client={client}><OntologyMaterialsPage /></QueryClientProvider>);
   return { ...result, client };
 }
 
@@ -61,9 +41,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.workspace = "ws";
   mocks.list.mockResolvedValue({ items: [material], nextCursor: "" });
-  mocks.extractions.mockResolvedValue([]);
-  mocks.start.mockResolvedValue(null);
-  mocks.command.mockResolvedValue(null);
   mocks.revision.mockImplementation(async (_ws: string, _id: string, revision: number) => ({ ...snapshot, revision, content: revision === 1 ? "Earlier procedure." : snapshot.content }));
 });
 afterEach(cleanup);

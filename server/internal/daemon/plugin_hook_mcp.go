@@ -49,7 +49,6 @@ type pluginHookMCPSet struct {
 	server   *http.Server
 	listener net.Listener
 	once     sync.Once
-	cleanup  func()
 }
 
 func (set *pluginHookMCPSet) Close() {
@@ -57,9 +56,6 @@ func (set *pluginHookMCPSet) Close() {
 		return
 	}
 	set.once.Do(func() {
-		if set.cleanup != nil {
-			set.cleanup()
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if set.server != nil {

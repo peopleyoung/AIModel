@@ -2339,31 +2339,6 @@ func (s *TaskService) SendDirectChatMessage(
 	uploaderType string,
 	uploaderID pgtype.UUID,
 ) (*DirectChatSendResult, error) {
-	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, OntologyChatStart{})
-}
-
-func (s *TaskService) SendOntologyChatMessage(
-	ctx context.Context,
-	session db.ChatSession,
-	agent db.Agent,
-	content string,
-	attachmentIDs []pgtype.UUID,
-	start OntologyChatStart,
-) (*DirectChatSendResult, error) {
-	return s.sendDirectChatMessage(ctx, session, agent, session.CreatorID, content, attachmentIDs, "member", session.CreatorID, start)
-}
-
-func (s *TaskService) sendDirectChatMessage(
-	ctx context.Context,
-	session db.ChatSession,
-	agent db.Agent,
-	initiatorUserID pgtype.UUID,
-	content string,
-	attachmentIDs []pgtype.UUID,
-	uploaderType string,
-	uploaderID pgtype.UUID,
-	ontology OntologyChatStart,
-) (*DirectChatSendResult, error) {
 	// Build the per-task Composio overlay before the transaction — it can do
 	// network I/O and must not run with a DB transaction open.
 	overlay := s.buildRuntimeMCPOverlay(ctx, initiatorUserID, agent)
@@ -2409,16 +2384,6 @@ func (s *TaskService) sendDirectChatMessage(
 		}
 		if !carrier.RuntimeID.Valid {
 			return ErrChatTaskAgentNoRuntime
-		}
-
-		if currentSession.OntologyMode {
-			runtime, err := qtx.GetAgentRuntime(ctx, carrier.RuntimeID)
-			if err != nil {
-				return fmt.Errorf("load ontology chat runtime: %w", err)
-			}
-			if runtime.Provider != "native" {
-				return ErrOntologyChatRuntime
-			}
 		}
 
 		// The database status of every newly-created task is "queued" until a
@@ -2540,12 +2505,6 @@ func (s *TaskService) sendDirectChatMessage(
 						}
 					}
 				}
-			}
-		}
-
-		if currentSession.OntologyMode {
-			if err := ontology.attach(ctx, qtx, currentSession, attachmentIDs, out.BoundAttachmentIDs); err != nil {
-				return err
 			}
 		}
 
@@ -4279,27 +4238,6 @@ func (s *TaskService) StartTaskForClaim(ctx context.Context, claim db.LockAgentT
 	task, err := qtx.LockAgentTaskStartClaim(ctx, claim)
 	if err != nil {
 		return nil, fmt.Errorf("lock task start claim: %w", err)
-	}
-
-	roleSquad, err := ontologyTaskSquad(task)
-	if err != nil {
-		return nil, fmt.Errorf("ontology context unavailable: %w", pgx.ErrNoRows)
-	}
-	if roleSquad.Valid {
-		runtime, err := qtx.GetAgentRuntime(ctx, task.RuntimeID)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := qtx.LockStageReviewWorkspace(ctx, runtime.WorkspaceID); err != nil {
-			return nil, err
-		}
-		bindings := &OntologyBindingService{Queries: qtx, TxStarter: s.TxStarter}
-		if _, err := bindings.resolveRun(ctx, qtx, runtime.WorkspaceID, runtime.OwnerID, task, false); err != nil {
-			if OntologyBindingUnavailable(err) {
-				return nil, fmt.Errorf("ontology role unavailable: %w", pgx.ErrNoRows)
-			}
-			return nil, err
-		}
 	}
 	replay := task.Status == "running"
 	if !replay {
@@ -8178,18 +8116,4 @@ func agentToMap(a db.Agent) map[string]any {
 		"archived_at":          util.TimestampToPtr(a.ArchivedAt),
 		"archived_by":          util.UUIDToPtr(a.ArchivedBy),
 	}
-}
-
-// WaitTrainingProcessClaim preserves the exact unstarted run while G1 waits.
-// Existing deferred-task promotion retries it without a notification loop or
-// preventing another queued run on the same runtime from being considered.
-func (s *TaskService) WaitTrainingProcessClaim(ctx context.Context, task db.AgentTaskQueue) error {
-	waiting, err := s.Queries.WaitTrainingProcessClaim(ctx, db.WaitTrainingProcessClaimParams{ID: task.ID, RuntimeID: task.RuntimeID, DispatchedAt: task.DispatchedAt})
-	if err != nil {
-		return err
-	}
-	s.forgetTaskReclaim(waiting)
-	s.ReconcileAgentStatus(ctx, waiting.AgentID)
-	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, waiting)
-	return nil
 }

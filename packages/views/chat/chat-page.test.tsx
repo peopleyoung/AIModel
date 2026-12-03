@@ -3,18 +3,17 @@
 import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
 import enChat from "../locales/en/chat.json";
-import enOntology from "../locales/en/ontology.json";
 import {
   NavigationProvider,
   type NavigationAdapter,
 } from "../navigation";
 
-const TEST_RESOURCES = { en: { common: enCommon, chat: enChat, ontology: enOntology } };
+const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
 
 // These tests target the page-level URL wiring (`?agent=` / `?session=`), so
 // the conversation internals are stubbed and the controller is replaced with
@@ -50,20 +49,6 @@ vi.mock("./components/chat-empty-state", () => ({
 }));
 vi.mock("./components/new-chat-button", () => ({
   NewChatButton: () => <div>new-chat-button</div>,
-  AgentPicker: ({ agents, trigger, onSelect }: {
-    agents: Agent[];
-    trigger: React.ReactNode;
-    onSelect: (agent: Agent) => void;
-  }) => <button type="button" onClick={() => agents[0] && onSelect(agents[0])}>{trigger}</button>,
-}));
-const createChatSession = vi.hoisted(() => vi.fn());
-vi.mock("@multica/core/api", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@multica/core/api")>(),
-  api: { createChatSession },
-}));
-vi.mock("@multica/core/hooks", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@multica/core/hooks")>(),
-  useWorkspaceId: () => "ws-1",
 }));
 vi.mock("./components/offline-banner", () => ({
   OfflineBanner: () => null,
@@ -120,7 +105,6 @@ const storeListeners = vi.hoisted(() => new Set<() => void>());
 const availableAgentsRef = vi.hoisted(() => ({ current: [] as Agent[] }));
 const agentsSettledRef = vi.hoisted(() => ({ current: true }));
 const mockStartNewChat = vi.hoisted(() => vi.fn());
-const mockSelectSession = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 const mockSetActiveSession = vi.hoisted(() =>
   vi.fn((id: string | null) => {
@@ -184,7 +168,7 @@ vi.mock("./components/use-chat-controller", async () => {
       handleUploadFile: vi.fn(),
       handleNewChat: vi.fn(),
       handleStartNewChat: mockStartNewChat,
-      handleSelectSession: mockSelectSession,
+      handleSelectSession: vi.fn(),
       advanceSelectionAfterArchive: vi.fn(),
       archiveSession: vi.fn(),
       setActiveSession: mockSetActiveSession,
@@ -511,18 +495,4 @@ describe("ChatPage responsive layout", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("chat-input")).toBeInTheDocument();
   });
-});
-
-it("starts clarification for the extraction linked from Business Ontology", async () => {
-  availableAgentsRef.current = [agent];
-  createChatSession.mockResolvedValue({ id: "ontology-chat", agent_id: agent.id, ontology_mode: true });
-  mockSelectSession.mockImplementationOnce((session: { id: string }) => mockSetActiveSession(session.id));
-  const { replace } = renderPage("ontology=existing-extraction");
-  fireEvent.click(screen.getByRole("button", { name: "Clarify ontology" }));
-  await waitFor(() => expect(createChatSession).toHaveBeenCalledWith(expect.objectContaining({
-    agent_id: agent.id,
-    ontology_mode: true,
-    ontology_extraction_id: "existing-extraction",
-  })));
-  await waitFor(() => expect(replace).toHaveBeenCalledWith("/acme/chat?session=ontology-chat"));
 });

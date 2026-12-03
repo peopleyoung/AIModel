@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/assetstore"
 	"github.com/multica-ai/multica/server/internal/trainingexec"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -74,14 +73,17 @@ func (s *AssetTrainingService) TickRunner(ctx context.Context, id string) (int, 
 	return processed, nil
 }
 func (s *AssetTrainingService) saveTraining(ctx context.Context, q *db.Queries, run db.AssetTrainingRun, next, code string) error {
-	_, err := q.SaveAssetTrainingProgress(ctx, db.SaveAssetTrainingProgressParams{WorkspaceID: run.WorkspaceID, ID: run.ID, LeaseToken: run.LeaseToken, ExpectedState: run.State, NextState: next, JobID: run.JobID, Result: run.Result, OutputDeclaration: run.OutputDeclaration, ErrorCode: code, ExecutorState: run.ExecutorState, ExecutorObservedAt: run.ExecutorObservedAt})
+	_, err := q.SaveAssetTrainingProgress(ctx, db.SaveAssetTrainingProgressParams{WorkspaceID: run.WorkspaceID, ID: run.ID, LeaseToken: run.LeaseToken, ExpectedState: run.State, NextState: next, JobID: run.JobID, Result: run.Result, OutputDeclaration: run.OutputDeclaration, ErrorCode: code})
 	return err
 }
 func (s *AssetTrainingService) requestTrainingCancellation(ctx context.Context, run db.AssetTrainingRun, reason string) error {
-	_, err := s.Queries.RequestLeasedTrainingCancellation(ctx, db.RequestLeasedTrainingCancellationParams{
-		WorkspaceID: run.WorkspaceID, ID: run.ID, LeaseToken: run.LeaseToken, ExpectedState: run.State, Reason: reason,
-	})
-	return err
+	if _, err := s.Queries.CancelAssetTrainingRun(ctx, db.CancelAssetTrainingRunParams{WorkspaceID: run.WorkspaceID, ID: run.ID, CancelReason: reason}); err != nil {
+		return err
+	}
+	// Release only this worker's lease. Its old state can no longer commit.
+	run.State = "cancelling"
+	run.CancelReason = reason
+	return s.saveTraining(ctx, s.Queries, run, "cancelling", reason)
 }
 func (s *AssetTrainingService) trainingLease(ctx context.Context, run db.AssetTrainingRun) (context.Context, func()) {
 	op, cancel := context.WithCancel(ctx)
@@ -117,25 +119,13 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	}
 	work := filepath.Join(s.Root, run.ID.String())
 	request := trainingexec.Request{Version: 1, RunID: run.ID.String(), SpecDigest: run.SpecDigest, JobID: run.JobID, WorkDirectory: work, OutputDirectory: filepath.Join(work, "outputs"), Spec: run.Spec}
-	request.PlanDigest = run.PlanDigest.String
-	if run.ProcessID.Valid && run.State != "cancelling" {
-		var fixed ProcessTrainingRunContext
-		if json.Unmarshal(run.ProcessContext, &fixed) != nil {
-			return s.requestTrainingCancellation(ctx, run, "invalid_snapshot")
-		}
-		request.Resources = &fixed.Resources
-		request.StopConditions = fixed.StopConditions
-	}
 	if run.State == "cancelling" {
-		if run.ProcessID.Valid {
-			return s.reconcileProcessTrainingCancellation(ctx, run, executor, request)
-		}
 		request.Operation = "cancel"
 		response, err := executor.Call(ctx, request)
 		if err != nil {
 			return s.saveTraining(ctx, s.Queries, run, "cancelling", "executor_unavailable")
 		}
-		if !matchingTrainingJob(run, response) {
+		if trainingexec.ValidateResponse(response) != nil || (run.JobID != "" && response.JobID != run.JobID) {
 			return s.saveTraining(ctx, s.Queries, run, "cancelling", "executor_protocol")
 		}
 		if response.State != "cancelled" && response.State != "succeeded" && response.State != "failed" {
@@ -160,7 +150,7 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) || errors.Is(err, ErrOntologyExtractionConflict) {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) {
 			return s.requestTrainingCancellation(ctx, run, "authorization_lost")
 		}
 		return err
@@ -175,19 +165,6 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	case "queued":
 		return s.saveTraining(ctx, s.Queries, run, "preparing", "")
 	case "preparing":
-		if run.ProcessID.Valid && run.DispatchAttempted {
-			if err = trainingOutputDirectory(work); err != nil {
-				return s.saveTraining(ctx, s.Queries, run, "preparing", "output_unavailable")
-			}
-			request.Operation = "status"
-			response, lookupErr := executor.Call(ctx, request)
-			if lookupErr != nil {
-				return s.saveTraining(ctx, s.Queries, run, "preparing", "executor_result_unknown")
-			}
-			if !trainingexec.StatusAbsent(request, response) {
-				return s.applyTrainingResponse(ctx, run, response)
-			}
-		}
 		if err = s.materializeTraining(ctx, run, inputs); err != nil {
 			if errors.Is(err, assetstore.ErrIntegrity) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetInvalid) {
 				return s.requestTrainingCancellation(ctx, run, "input_integrity")
@@ -206,16 +183,12 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 				return ErrAssetConflict
 			}
 			_, err = s.currentTrainingInputs(ctx, q, run)
-			if err == nil && run.ProcessID.Valid {
-				_, err = q.MarkProcessTrainingDispatch(ctx, db.MarkProcessTrainingDispatchParams{WorkspaceID: run.WorkspaceID, ID: run.ID, LeaseToken: run.LeaseToken})
-				lostLease = errors.Is(err, pgx.ErrNoRows)
-			}
 			return err
 		}); err != nil {
 			if lostLease {
 				return nil
 			}
-			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) || errors.Is(err, ErrOntologyExtractionConflict) {
+			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrAssetConflict) || errors.Is(err, ErrAssetStorageDisabled) {
 				return s.requestTrainingCancellation(ctx, run, "authorization_lost")
 			}
 			return err
@@ -223,38 +196,21 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 		request.Operation = "ensure"
 	case "running":
 		request.Operation = "status"
-		if run.ProcessID.Valid {
-			if err = trainingOutputDirectory(work); err != nil {
-				return s.saveTraining(ctx, s.Queries, run, run.State, "output_unavailable")
-			}
-		}
 	case "collecting":
-		if run.ProcessID.Valid {
-			if err = trainingOutputDirectory(work); err != nil {
-				return s.saveTraining(ctx, s.Queries, run, run.State, "output_unavailable")
-			}
-			request.Operation = "status"
-			response, lookupErr := executor.Call(ctx, request)
-			if lookupErr != nil {
-				return s.saveTraining(ctx, s.Queries, run, run.State, "executor_result_unknown")
-			}
-			var prior trainingexec.Response
-			if json.Unmarshal(run.Result, &prior) != nil || !matchingTrainingJob(run, response) || !bytes.Equal(trainingJSON(prior), trainingJSON(response)) {
-				return s.saveTraining(ctx, s.Queries, run, run.State, "terminal_result_changed")
-			}
-			observeTrainingJob(&run, response)
-		}
 		err = s.collectTraining(ctx, run, spec, inputs)
 		if err == nil {
 			return nil
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			if run.ProcessID.Valid {
-				return s.saveTraining(ctx, s.Queries, run, run.State, "output_unavailable")
-			}
 			// Execution cache is disposable. A persistent adapter must be able to
 			// stage the same terminal outputs after node cache loss.
-			if err = trainingOutputDirectory(work); err != nil {
+			root, e := trainingRoot(work)
+			if e != nil {
+				return s.saveTraining(ctx, s.Queries, run, "collecting", "output_unavailable")
+			}
+			e = root.MkdirAll("outputs", 0700)
+			root.Close()
+			if e != nil {
 				return s.saveTraining(ctx, s.Queries, run, "collecting", "output_unavailable")
 			}
 			request.Operation = "status"
@@ -275,28 +231,14 @@ func (s *AssetTrainingService) reconcileTraining(parent context.Context, run db.
 	default:
 		return ErrAssetInvalid
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	response, err := executor.Call(ctx, request)
 	if err != nil {
-		if run.ProcessID.Valid {
-			return s.saveTraining(ctx, s.Queries, run, run.State, "executor_result_unknown")
-		}
 		return s.saveTraining(ctx, s.Queries, run, run.State, "executor_unavailable")
 	}
-	return s.applyTrainingResponse(ctx, run, response)
-}
-
-func (s *AssetTrainingService) applyTrainingResponse(ctx context.Context, run db.AssetTrainingRun, response trainingexec.Response) error {
-	if !matchingTrainingJob(run, response) {
+	if trainingexec.ValidateResponse(response) != nil || (run.JobID != "" && response.JobID != run.JobID) {
 		return s.requestTrainingCancellation(ctx, run, "executor_protocol")
 	}
-	if run.ProcessID.Valid {
-		observeTrainingJob(&run, response)
-	} else {
-		run.JobID = response.JobID
-	}
+	run.JobID = response.JobID
 	run.Result = trainingJSON(response)
 	next := "running"
 	switch response.State {
@@ -308,55 +250,6 @@ func (s *AssetTrainingService) applyTrainingResponse(ctx context.Context, run db
 		next = "cancelled"
 	}
 	return s.saveTraining(ctx, s.Queries, run, next, "")
-}
-
-func matchingTrainingJob(run db.AssetTrainingRun, response trainingexec.Response) bool {
-	return trainingexec.ValidateResponse(response) == nil && (run.JobID == "" || response.JobID == run.JobID)
-}
-
-func observeTrainingJob(run *db.AssetTrainingRun, response trainingexec.Response) {
-	run.JobID = response.JobID
-	run.ExecutorState = response.State
-	run.ExecutorObservedAt = pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
-}
-
-func (s *AssetTrainingService) reconcileProcessTrainingCancellation(ctx context.Context, run db.AssetTrainingRun, executor trainingexec.Executor, request trainingexec.Request) error {
-	request.Operation = "cancel"
-	response, err := executor.Call(ctx, request)
-	if err != nil {
-		return s.saveTraining(ctx, s.Queries, run, run.State, "executor_result_unknown")
-	}
-	if !matchingTrainingJob(run, response) {
-		return s.saveTraining(ctx, s.Queries, run, run.State, "executor_protocol")
-	}
-	if run.ExecutorState == "succeeded" && response.State != "succeeded" {
-		return s.saveTraining(ctx, s.Queries, run, run.State, "terminal_result_changed")
-	}
-	terminal, code := "failed", run.CancelReason
-	switch response.State {
-	case "cancelled":
-		if run.CancelReason == "user_requested" || run.CancelReason == "workspace_deleted" {
-			terminal = "cancelled"
-		}
-	case "succeeded", "failed":
-		request.Operation, request.JobID = "status", response.JobID
-		if err = trainingOutputDirectory(request.WorkDirectory); err != nil {
-			return s.saveTraining(ctx, s.Queries, run, run.State, "output_unavailable")
-		}
-		status, err := executor.Call(ctx, request)
-		if err != nil || !matchingTrainingJob(run, status) || status.JobID != response.JobID || status.State != response.State {
-			return s.saveTraining(ctx, s.Queries, run, run.State, "executor_result_unknown")
-		}
-		code = "cancellation_too_late"
-	default:
-		observeTrainingJob(&run, response)
-		return s.saveTraining(ctx, s.Queries, run, run.State, "cancellation_pending")
-	}
-	observeTrainingJob(&run, response)
-	if err := s.saveTraining(ctx, s.Queries, run, terminal, code); err != nil {
-		return err
-	}
-	return s.Queries.PruneDeletedWorkspaceTrainingRun(ctx, run.ID)
 }
 
 func trainingRoot(dir string) (*os.Root, error) {
@@ -374,15 +267,6 @@ func trainingRoot(dir string) (*os.Root, error) {
 		return nil, ErrAssetInvalid
 	}
 	return os.OpenRoot(dir)
-}
-
-func trainingOutputDirectory(work string) error {
-	root, err := trainingRoot(work)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return root.MkdirAll("outputs", 0700)
 }
 func trainingSource(root *os.Root, name string) (*os.File, error) {
 	if name == "." || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\:\x00") || name == ".." || name == "" {

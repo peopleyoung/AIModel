@@ -27,18 +27,6 @@ type Descriptor struct {
 	CodeSHA256        string `json:"code_sha256"`
 	EnvironmentSHA256 string `json:"environment_sha256"`
 }
-type Resources struct {
-	CPUs      int `json:"cpus"`
-	MemoryMiB int `json:"memory_mib"`
-	GPUs      int `json:"gpus"`
-}
-
-func (limit Resources) Allows(budget Resources) bool {
-	return budget.CPUs > 0 && budget.CPUs <= limit.CPUs &&
-		budget.MemoryMiB > 0 && budget.MemoryMiB <= limit.MemoryMiB &&
-		budget.GPUs >= 0 && budget.GPUs <= limit.GPUs
-}
-
 type Input struct {
 	Role           string `json:"role"`
 	Directory      string `json:"directory"`
@@ -54,9 +42,6 @@ type Request struct {
 	OutputDirectory string          `json:"output_directory"`
 	Spec            json.RawMessage `json:"spec"`
 	Inputs          []Input         `json:"inputs"`
-	Resources       *Resources      `json:"resources,omitempty"`
-	StopConditions  string          `json:"stop_conditions,omitempty"`
-	PlanDigest      string          `json:"plan_digest,omitempty"`
 }
 type Output struct {
 	Path string `json:"path"`
@@ -143,13 +128,6 @@ func ValidateResponse(response Response) error {
 	return nil
 }
 
-// StatusAbsent is an authoritative lookup by run ID before a job ID is known.
-// Adapters must return an error if they cannot establish absence.
-func StatusAbsent(request Request, response Response) bool {
-	return request.Operation == "status" && request.JobID == "" && response.Version == 1 &&
-		response.State == "not_found" && response.JobID == "" && len(response.Outputs) == 0 && response.Evaluation == nil
-}
-
 type boundedOutput struct {
 	data     []byte
 	overflow bool
@@ -202,7 +180,7 @@ func (c *Command) Call(ctx context.Context, request Request) (Response, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return response, ErrProtocol
 	}
-	if err = ValidateResponse(response); err != nil && !StatusAbsent(request, response) {
+	if err = ValidateResponse(response); err != nil {
 		return response, err
 	}
 	return response, nil

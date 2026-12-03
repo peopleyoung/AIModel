@@ -3139,7 +3139,6 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 		}
 		resp.ChatSessionID = uuidToString(cs.ID)
-		resp.OntologyExtractionID = uuidToString(cs.OntologyExtractionID)
 		resp.ThreadName = cs.Title
 		// Legacy compatibility: agent creation no longer creates intro chats,
 		// but historical is_agent_intro sessions can still be resumed. Such a
@@ -3627,20 +3626,6 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 	}
 
-	if err := h.appendOntologyClaim(r, *task, runtime, &resp, useSkillRefs); err != nil {
-		if errors.Is(err, service.ErrTrainingProcessWaiting) {
-			if requeueErr := h.TaskService.WaitTrainingProcessClaim(r.Context(), *task); requeueErr != nil {
-				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "training_process_wait_failed", status: http.StatusInternalServerError, message: "failed to preserve waiting training process run"}
-			}
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "waiting_training_process_review", settled: true}
-		}
-		if service.OntologyBindingUnavailable(err) {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
-				"The squad role binding or its fixed published ontology is missing, revoked or incompatible. Ask a workspace administrator to repair the binding.", taskfailure.ReasonInvalidTaskIdentity, "ontology_binding_unavailable", http.StatusConflict, "ontology role binding unavailable")
-		}
-		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSourceLoad(r.Context(), task, err, "ontology role binding", "")
-	}
-
 	// Workspace-level Context (workspace.context DB column) — the per-workspace
 	// system prompt that workspace owners set in Settings → General. Inject it
 	// into the brief regardless of task kind (issue / chat / autopilot /
@@ -4084,31 +4069,11 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 		wanted = append(wanted, service.AgentSkillBundleRef{ID: ref.ID, Source: ref.Source})
 	}
 
-	ontologyBundles := map[string]service.AgentSkillData{}
-	regular := make([]service.AgentSkillBundleRef, 0, len(wanted))
-	for _, ref := range wanted {
-		if ref.Source == skillbundle.SourceOntology {
-			runtime, err := h.Queries.GetAgentRuntime(r.Context(), task.RuntimeID)
-			if err != nil {
-				writeError(w, 500, "failed to load role runtime")
-				return
-			}
-			run, err := h.ontologyBindings().ResolveRun(r.Context(), runtime.WorkspaceID, runtime.OwnerID, task, false)
-			if err != nil || run == nil {
-				writeError(w, 409, "role binding or published version unavailable")
-				return
-			}
-			skill := run.Skill()
-			ontologyBundles[service.AgentSkillBundleKey(skill.Source, skill.ID)] = skill
-		} else {
-			regular = append(regular, ref)
-		}
-	}
 	// Load ONLY what was asked for. The daemon resolves one skill per request,
 	// so serving these out of the agent's full bundle set meant reading and
 	// hashing every skill the agent has, once per request, to return one of
 	// them — quadratic in skill count across a cold dispatch.
-	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), task.AgentID, regular)
+	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), task.AgentID, wanted)
 	if err != nil {
 		// 5xx, not a partial answer: the daemon's resolve retry can recover a
 		// transient read, and a bundle assembled from a failed read would pass
@@ -4119,9 +4084,6 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	for key, bundle := range ontologyBundles {
-		allowed[key] = bundle
-	}
 	resolved := make([]service.AgentSkillData, 0, len(req.Skills))
 	for _, ref := range req.Skills {
 		bundle, ok := allowed[service.AgentSkillBundleKey(ref.Source, ref.ID)]
@@ -4129,7 +4091,7 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusNotFound, "skill bundle not found")
 			return
 		}
-		if (ref.Source == skillbundle.SourcePlugin || ref.Source == skillbundle.SourceOntology) && bundle.Hash != ref.Hash {
+		if ref.Source == skillbundle.SourcePlugin && bundle.Hash != ref.Hash {
 			writeError(w, http.StatusConflict, "pinned plugin skill bundle hash mismatch")
 			return
 		}

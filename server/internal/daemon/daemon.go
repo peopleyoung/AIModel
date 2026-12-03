@@ -4107,7 +4107,7 @@ func (d *Daemon) resolveSkillBundle(ctx context.Context, task *Task, ref SkillRe
 	}
 	bundleRef := skillRefFromBundle(bundle)
 	validationRef := bundleRef
-	if ref.Source == skillbundle.SourcePlugin || ref.Source == skillbundle.SourceOntology {
+	if ref.Source == skillbundle.SourcePlugin {
 		validationRef = ref
 	}
 	if !validateSkillBundle(validationRef, bundle) {
@@ -4558,11 +4558,6 @@ type taskModelSelection struct {
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	if provider != "native" {
 		return TaskResult{}, fmt.Errorf("native daemon refuses external runtime %q", provider)
-	}
-	var isolationErr error
-	task, isolationErr = isolateOntologyTask(task)
-	if isolationErr != nil {
-		return TaskResult{}, isolationErr
 	}
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)

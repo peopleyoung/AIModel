@@ -18,7 +18,3 @@ export function assetTrainingCapabilitiesOptions(wsId: string) {
 export function assetTrainingApprovalOptions(wsId: string, assetId: string, versionId: string) {
   return queryOptions({ queryKey: [...assetKeys.detail(wsId, assetId, versionId), "training-approval"], queryFn: () => api.getAssetTrainingApproval(wsId, assetId, versionId), enabled: !!wsId && !!assetId && !!versionId });
 }
-
-export function assetVersionsOptions(wsId: string, id: string, cursor = "") {
- return queryOptions({ queryKey: [...assetKeys.all(wsId), "versions", id, cursor], queryFn: () => api.listAssetVersions(wsId, id, cursor), enabled: !!wsId && !!id });
-}

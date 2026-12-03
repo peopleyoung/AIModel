@@ -532,24 +532,6 @@ func (q *Queries) DeleteWorkspaceLeafData(ctx context.Context, workspaceID pgtyp
 	return err
 }
 
-const deleteWorkspaceOntologyCandidateRevisions = `-- name: DeleteWorkspaceOntologyCandidateRevisions :exec
-DELETE FROM ontology_candidate_revision WHERE workspace_id = $1
-`
-
-func (q *Queries) DeleteWorkspaceOntologyCandidateRevisions(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyCandidateRevisions, workspaceID)
-	return err
-}
-
-const deleteWorkspaceOntologyExtractions = `-- name: DeleteWorkspaceOntologyExtractions :exec
-DELETE FROM ontology_extraction WHERE workspace_id = $1
-`
-
-func (q *Queries) DeleteWorkspaceOntologyExtractions(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyExtractions, workspaceID)
-	return err
-}
-
 const deleteWorkspaceOntologyMaterials = `-- name: DeleteWorkspaceOntologyMaterials :exec
 WITH deleted_revisions AS (
     DELETE FROM ontology_source_material_revision AS revision WHERE revision.workspace_id = $1
@@ -559,15 +541,6 @@ DELETE FROM ontology_source_material AS material WHERE material.workspace_id = $
 
 func (q *Queries) DeleteWorkspaceOntologyMaterials(ctx context.Context, workspaceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyMaterials, workspaceID)
-	return err
-}
-
-const deleteWorkspaceOntologyPublications = `-- name: DeleteWorkspaceOntologyPublications :exec
-DELETE FROM ontology_publication WHERE workspace_id=$1
-`
-
-func (q *Queries) DeleteWorkspaceOntologyPublications(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceOntologyPublications, workspaceID)
 	return err
 }
 
@@ -665,33 +638,6 @@ DELETE FROM skill WHERE skill.workspace_id = $1
 
 func (q *Queries) DeleteWorkspaceSquadsAndSkills(ctx context.Context, workspaceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteWorkspaceSquadsAndSkills, workspaceID)
-	return err
-}
-
-const deleteWorkspaceStageReviewEvents = `-- name: DeleteWorkspaceStageReviewEvents :exec
-DELETE FROM stage_review_event WHERE workspace_id=$1
-`
-
-func (q *Queries) DeleteWorkspaceStageReviewEvents(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviewEvents, workspaceID)
-	return err
-}
-
-const deleteWorkspaceStageReviewPolicies = `-- name: DeleteWorkspaceStageReviewPolicies :exec
-DELETE FROM stage_review_policy WHERE workspace_id=$1
-`
-
-func (q *Queries) DeleteWorkspaceStageReviewPolicies(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviewPolicies, workspaceID)
-	return err
-}
-
-const deleteWorkspaceStageReviews = `-- name: DeleteWorkspaceStageReviews :exec
-DELETE FROM stage_review WHERE workspace_id=$1
-`
-
-func (q *Queries) DeleteWorkspaceStageReviews(ctx context.Context, workspaceID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteWorkspaceStageReviews, workspaceID)
 	return err
 }
 

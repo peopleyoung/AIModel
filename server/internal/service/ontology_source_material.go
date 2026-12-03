@@ -136,22 +136,6 @@ func normalizeOntologySourceMaterialInput(input OntologySourceMaterialInput) (On
 }
 
 func (s *OntologySourceMaterialService) Create(ctx context.Context, workspaceID, actorID pgtype.UUID, input OntologySourceMaterialInput) (OntologySourceMaterial, OntologySourceMaterialRevision, error) {
-	tx, err := s.TxStarter.Begin(ctx)
-	if err != nil {
-		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, fmt.Errorf("begin ontology material transaction: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	material, revision, err := s.createInTx(ctx, s.Queries.WithTx(tx), workspaceID, actorID, input)
-	if err != nil {
-		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, fmt.Errorf("commit ontology material: %w", err)
-	}
-	return material, revision, nil
-}
-
-func (s *OntologySourceMaterialService) createInTx(ctx context.Context, queries *db.Queries, workspaceID, actorID pgtype.UUID, input OntologySourceMaterialInput) (OntologySourceMaterial, OntologySourceMaterialRevision, error) {
 	if input.ExpectedRevision != 0 {
 		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, ErrOntologySourceMaterialInvalid
 	}
@@ -159,6 +143,12 @@ func (s *OntologySourceMaterialService) createInTx(ctx context.Context, queries 
 	if err != nil {
 		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, err
 	}
+	tx, err := s.TxStarter.Begin(ctx)
+	if err != nil {
+		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, fmt.Errorf("begin ontology material transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	queries := s.Queries.WithTx(tx)
 	material, err := queries.CreateOntologySourceMaterial(ctx, db.CreateOntologySourceMaterialParams{
 		ID: dbid.NewV7(), WorkspaceID: workspaceID, CreatedBy: actorID,
 	})
@@ -176,6 +166,9 @@ func (s *OntologySourceMaterialService) createInTx(ctx context.Context, queries 
 			return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, fmt.Errorf("set initial ontology material revision: %w", err)
 		}
 		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, errors.New("initial ontology material revision changed")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return OntologySourceMaterial{}, OntologySourceMaterialRevision{}, fmt.Errorf("commit ontology material: %w", err)
 	}
 	material.LatestRevision = 1
 	return ontologySourceMaterialDTO(material, revision), ontologySourceMaterialRevisionDTO(revision), nil

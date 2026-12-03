@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +35,6 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
-	"github.com/multica-ai/multica/server/pkg/nuwa"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/redis/go-redis/v9"
 )
@@ -723,40 +721,6 @@ func main() {
 		os.Exit(1)
 	}
 	h.AssetTraining = trainingService
-	ontologyRoot := strings.TrimSpace(os.Getenv("MULTICA_ONTOLOGY_STATE_DIR"))
-	if ontologyRoot == "" {
-		if workspacesRoot := strings.TrimSpace(os.Getenv("MULTICA_WORKSPACES_ROOT")); workspacesRoot != "" {
-			ontologyRoot = filepath.Join(workspacesRoot, "ontology-extractions")
-		}
-	}
-	if !filepath.IsAbs(ontologyRoot) {
-		ontologyRoot = ""
-	}
-	ontologyExtractions := &service.OntologyExtractionService{Queries: h.Queries, TxStarter: pool}
-	nuwaDistribution := strings.TrimSpace(os.Getenv("MULTICA_NUWA_DIR"))
-	if ontologyRoot != "" && nuwaDistribution != "" {
-		engine, engineErr := nuwa.NewExtractionProcess(nuwaDistribution, ontologyRoot)
-		if engineErr != nil {
-			slog.Warn("disable ontology extraction: managed Nuwa runtime is unavailable", "error", engineErr)
-		} else {
-			embeddingConfig := nuwa.EmbeddingGatewayConfig{
-				URL: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_URL"), Model: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_MODEL"),
-				Revision: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_REVISION"), APIKey: os.Getenv("MULTICA_ONTOLOGY_EMBEDDING_API_KEY"),
-			}
-			if embeddingConfig != (nuwa.EmbeddingGatewayConfig{}) {
-				gateway, embeddingErr := nuwa.NewEmbeddingGateway(embeddingConfig)
-				if embeddingErr != nil {
-					slog.Error("invalid ontology embedding gateway configuration", "error", embeddingErr)
-					os.Exit(1)
-				}
-				engine.EmbeddingGateway = gateway
-			}
-			ontologyExtractions.Engine = engine
-		}
-	} else {
-		slog.Warn("disable ontology extraction: managed Nuwa distribution or persistent state root is not configured")
-	}
-	h.OntologyExtractions = ontologyExtractions
 	trainingService.OnChanged = func(workspaceID, assetID string) {
 		h.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: workspaceID, ActorType: "system", Payload: map[string]any{"asset_id": assetID}})
 	}
@@ -827,7 +791,6 @@ func main() {
 	// instead of a slot in the runtime sweep tick.
 	go runSourceContextSweeper(sweepCtx, taskSvc)
 	go heartbeatScheduler.Run(sweepCtx)
-	go h.RunTrainingMonitoring(sweepCtx)
 	go runAutopilotFailureMonitor(autopilotCtx, queries, bus, envFailureMonitorConfig())
 	if autopilotSvc.QuotaEnabled() {
 		go runAutopilotQuotaReconciler(autopilotCtx, autopilotSvc)
@@ -896,10 +859,6 @@ func main() {
 			slog.Error("register asset training job", "error", err)
 			os.Exit(1)
 		}
-	}
-	if err := schedulerMgr.Register(scheduler.OntologyExtractionJob(h)); err != nil {
-		slog.Error("register ontology extraction job", "error", err)
-		os.Exit(1)
 	}
 	if h.AssetTransfers != nil {
 		if err := schedulerMgr.Register(scheduler.AssetCleanupJob(h.AssetTransfers)); err != nil {

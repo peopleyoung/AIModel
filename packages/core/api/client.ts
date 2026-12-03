@@ -1,34 +1,6 @@
-import {
-  TrainingFeedbackSchema, TrainingFeedbackListSchema, type TrainingFeedback, type TrainingFeedbackList,
-  type TrainingFeedbackInput, type TrainingFeedbackIterationInput,
-} from "./training-feedback-schemas";
-import {
-  TrainingRollbackSchema, TrainingRollbacksSchema, type TrainingRollbackDecision, type TrainingRollback, type TrainingRollbacks,
-} from "./training-rollback-schemas";
-import { TrainingMonitoringSchema, type TrainingMonitorInput, type TrainingMonitoring } from "./training-monitor-schemas";
-import {
-  TrainingDeploymentSchema, TrainingDeploymentsSchema, TrainingReleasePauseSchema, type TrainingDeployment, type TrainingDeploymentInput, type TrainingDeployments,
-  type TrainingReleasePause, type TrainingReleasePauseInput,
-} from "./training-deployment-schemas";
-import {
-  TrainingReleaseSchema, TrainingReleaseRevisionSchema, TrainingReleaseReviewSchema, trainingReleaseBody,
-  type TrainingRelease, type TrainingReleaseInput, type TrainingReleaseRevision, type TrainingReleaseReview,
-} from "./training-release-schemas";
-import { TrainingMigrationPreviewSchema, trainingMigrationBody, type TrainingMigrationPreview, type TrainingMigrationRequest, type TrainingMigrationConfirmation } from "./training-migration-schemas";
-import { TrainingIterationSchema, TrainingIterationHistorySchema, type TrainingIteration, type TrainingIterationHistory, type TrainingIterationInput } from "./training-iteration-schemas";
-import { TrainingHandoffSchema, TrainingHandoffsSchema, type TrainingHandoff, type TrainingHandoffs, type TrainingHandoffInput, type TrainingHandoffDecision } from "./training-handoff-schemas";
-import { TrainingAcceptanceReviewSchema, TrainingEvaluationEvidenceSchema, TrainingRunAcceptanceSchema, type TrainingAcceptanceReview, type TrainingEvaluationEvidence, type TrainingRunAcceptance, type TrainingEvaluationInput } from "./training-acceptance-schemas";
-import { TrainingPlanSchema, TrainingPlanReviewSchema, trainingPlanBody, type TrainingPlanInput, type TrainingPlan, type TrainingPlanReview } from "./training-plan-schemas";
-import { TrainingAuthorizationSchema, type TrainingAuthorization, type TrainingAuthorizationInput } from "./training-authorization-schemas";
-import { PreannotationReviewSchema, type PreannotationReview, TrainingDatasetSchema, TrainingDatasetReviewSchema, TrainingDatasetHistorySchema, TrainingDatasetReviewsSchema, type TrainingDatasetReviews, trainingDatasetBody, type TrainingDatasetInput, type TrainingDataset, type TrainingDatasetReview, type TrainingDatasetHistory } from "./training-dataset-schemas";
-import { TrainingMigrationResultSchema, type TrainingMigrationResult, TrainingProcessReviewsSchema, type TrainingProcessReviews, TrainingProcessSchema, TrainingProcessesSchema, TrainingProcessReviewSchema, TrainingProcessHistorySchema, trainingProcessBody, type TrainingProcessInput, type TrainingProcess, type TrainingProcesses, type TrainingProcessReview, type TrainingProcessHistory } from "./training-process-schemas";
-import { OntologyRoleBindingsSchema, OntologyRoleBindingSchema, OntologyRolePreviewSchema, ontologyRoleBindingBody, type OntologyRoleBindingInput, type OntologyRoleBindings, type OntologyRoleBinding, type OntologyRolePreview } from "./ontology-binding-schemas";
-import { OntologyPublicationLibrarySchema, type OntologyPublicationLibrary, StageReviewPoliciesSchema, StageReviewPolicySchema, OntologyPublicationSchema, OntologyPublicationsSchema, OntologyPublicationReviewSchema, OntologyPublicationReviewsSchema, type OntologyPublication, type OntologyPublicationReview, type OntologyPublicationReviews, type OntologyPublications, type StageReviewPolicies, type StageReviewPolicy, type StageReviewDecision, type OntologyPublicationRequest } from "./ontology-publication-schemas";
-import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, ProcessTrainingRunsSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
+import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
-import { OntologyExtractionListSchema, OntologyExtractionSchema, type OntologyExtraction, type OntologyExtractionSourceInput, type OntologyExtractionAnswer } from "./ontology-extraction-schemas";
-import { OntologyCandidateSchema, OntologyCandidateEnvelopeSchema, OntologyCandidateHistorySchema, type OntologyCandidate, type OntologyCandidateEnvelope, type OntologyCandidateHistory, type OntologyCandidateRevisionInput } from "./ontology-candidate-schemas";
 import { OntologySourceMaterialPageSchema, OntologySourceMaterialResponseSchema, OntologySourceMaterialRevisionSchema, OntologySourceMaterialWithRevisionSchema, type OntologySourceMaterialInput, type OntologySourceMaterial, type OntologySourceMaterialRevision } from "./ontology-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
@@ -40,7 +12,7 @@ import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import type { CreatePreannotationInput, PreannotationProgress } from "../types/preannotation";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
-import { PreannotationExportSchema, PreannotationProgressSchema } from "./schemas";
+import { PreannotationProgressSchema } from "./schemas";
 import type { InboxFilters } from "../inbox/filter-store";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { configStore } from "../config";
@@ -133,7 +105,6 @@ import type {
   TaskMessagePayload,
   Attachment,
   ChatSession,
-  CreateChatSessionInput,
   ChatPinnedAgent,
   ChatMessage,
   ChatMessagesPage,
@@ -1401,7 +1372,7 @@ export class ApiClient {
     return parsed;
   }
 
-  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"|"verify-delivery"):Promise<PreannotationProgress>{
+  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"):Promise<PreannotationProgress>{
     const raw=await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/${action}`,{method:"POST"});
     const parsed=parseWithFallback<PreannotationProgress|null>(raw,PreannotationProgressSchema,null,{endpoint:"POST /api/issues/:id/preannotation/:id/:action"});
     if(!parsed)throw new Error("Could not update preannotation workflow");
@@ -3112,472 +3083,6 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
   }
-  async exportPreannotationDelivery(issueId: string, workflowId: string) {
-    const path = `/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/export-delivery`;
-    const raw = await this.fetch<unknown>(path, { method: "POST" });
-    const result = parseWithFallback(raw, PreannotationExportSchema, null, { endpoint: "POST preannotation export" });
-    if (!result) throw new Error("Invalid preannotation export");
-    return result;
-  }
-
-  async syncPreannotationReview(wsId: string, processId: string, workflowId: string) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/dataset/preannotation/${encodeURIComponent(workflowId)}/sync`;
-    const raw = await this.fetch<unknown>(path, { method: "POST" });
-    const result = parseWithFallback<PreannotationReview | null>(raw, PreannotationReviewSchema, null, { endpoint: "POST G2 preannotation sync" });
-    if (!result || result.workflowId !== workflowId) throw new Error("Invalid preannotation revision");
-    return result;
-  }
-
-  async listProcessTrainingRuns(wsId: string, processId: string, cursor = ""): Promise<AssetPage<AssetTrainingRun>> {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/runs`;
-    const raw = await this.fetch<unknown>(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
-    const result = parseWithFallback<({ workspaceId: string; processId: string } & AssetPage<AssetTrainingRun>) | null>(
-      raw, ProcessTrainingRunsSchema, null, { endpoint: "GET process training runs" },
-    );
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid process training runs");
-    return { items: result.items, nextCursor: result.nextCursor };
-  }
-
-  async previewTrainingMigration(wsId: string, processId: string, input: TrainingMigrationRequest) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/migration/preview`;
-    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify(trainingMigrationBody(input)) });
-    const result = parseWithFallback<TrainingMigrationPreview | null>(raw, TrainingMigrationPreviewSchema, null, { endpoint: "POST training migration preview" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.revision !== input.expectedRevision ||
-        result.target.version !== input.targetVersion || result.target.contentDigest !== input.targetDigest) throw new Error("Invalid training migration preview");
-    return result;
-  }
-
-  async confirmTrainingMigration(wsId: string, processId: string, input: TrainingMigrationConfirmation) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/migration/confirmation`;
-    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({
-      ...trainingMigrationBody(input), preview_digest: input.previewDigest, client_token: input.clientToken, reason: input.reason, confirmed: true,
-    }) });
-    const result = parseWithFallback<TrainingMigrationResult | null>(raw, TrainingMigrationResultSchema, null, { endpoint: "POST training migration confirmation" });
-    if (!result || result.process.workspaceId !== wsId || result.process.id !== processId ||
-        result.receipt.operationId !== input.clientToken || result.receipt.previewDigest !== input.previewDigest ||
-        result.receipt.target.version !== input.targetVersion || result.receipt.target.contentDigest !== input.targetDigest ||
-        result.receipt.sourceRevision !== input.expectedRevision || result.process.revision < input.expectedRevision + 1) {
-      throw new Error("Invalid training migration receipt");
-    }
-    return result;
-  }
-
-  async listTrainingIterations(wsId: string, processId: string, before = "") {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/iterations`;
-    const raw = await this.fetch<unknown>(before ? `${path}?before=${encodeURIComponent(before)}` : path);
-    const result = parseWithFallback<TrainingIterationHistory | null>(raw, TrainingIterationHistorySchema, null, { endpoint: "GET training iterations" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training iteration history");
-    return result;
-  }
-
-  async proposeTrainingIteration(wsId: string, processId: string, runId: string, reviewId: string, input: TrainingIterationInput) {
-    const path = `${this.trainingAcceptancePath(wsId, processId, runId)}/reviews/${encodeURIComponent(reviewId)}/iterations`;
-    const raw = await this.fetch<unknown>(path, {
-      method: "POST",
-      body: JSON.stringify({
-        client_token: input.clientToken, return_event: input.returnEvent, evidence_digest: input.evidenceDigest,
-        name: input.name, areas: input.areas, rationale: input.rationale,
-        objective: input.objective && { goal: input.objective.goal, scope: input.objective.scope,
-          success_criteria: input.objective.successCriteria, evaluation_protocol: input.objective.evaluationProtocol },
-        test_revision: input.testRevision && { dataset: { version_id: input.testRevision.dataset.versionId,
-          manifest_digest: input.testRevision.dataset.manifestDigest }, split: input.testRevision.split, source: input.testRevision.source },
-      }),
-    });
-    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST training iteration" });
-    if (!result || result.processId !== processId || result.reviewId !== reviewId || result.evidence.trainingRunId !== runId ||
-        result.evidenceDigest !== input.evidenceDigest || result.returnEvent.sequence !== input.returnEvent) throw new Error("Invalid training iteration");
-    return result;
-  }
-
-  async confirmTrainingIteration(wsId: string, processId: string, id: string, input: { proposalDigest: string; clientToken: string }) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/iterations/${encodeURIComponent(id)}/confirmation`;
-    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({
-      proposal_digest: input.proposalDigest, client_token: input.clientToken, confirmed: true,
-    }) });
-    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST training iteration confirmation" });
-    if (!result?.successorId || result.id !== id || result.processId !== processId || result.proposalDigest !== input.proposalDigest) {
-      throw new Error("Invalid training iteration confirmation");
-    }
-    return result;
-  }
-
-  private trainingHandoffPath(wsId: string, processId: string) {
-    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/handoffs`;
-  }
-
-  async listTrainingHandoffs(wsId: string, processId: string, before = "") {
-    const path = this.trainingHandoffPath(wsId, processId);
-    const raw = await this.fetch<unknown>(before ? `${path}?before=${encodeURIComponent(before)}` : path);
-    const result = parseWithFallback<TrainingHandoffs | null>(raw, TrainingHandoffsSchema, null, { endpoint: "GET training handoffs" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training handoff history");
-    return result;
-  }
-
-  async createTrainingHandoff(wsId: string, processId: string, input: TrainingHandoffInput) {
-    const raw = await this.fetch<unknown>(this.trainingHandoffPath(wsId, processId), {
-      method: "POST", body: JSON.stringify({ task_id: input.taskId, source_task_id: input.sourceTaskId,
-        expected_revision: input.expectedRevision, next_work: input.nextWork, client_token: input.clientToken }),
-    });
-    const result = parseWithFallback<TrainingHandoff | null>(raw, TrainingHandoffSchema, null, { endpoint: "POST training handoff" });
-    if (!result || result.processId !== processId || result.taskId !== input.taskId) throw new Error("Invalid training handoff");
-    return result;
-  }
-
-  async decideTrainingHandoff(wsId: string, processId: string, id: string, input: TrainingHandoffDecision) {
-    const raw = await this.fetch<unknown>(`${this.trainingHandoffPath(wsId, processId)}/${encodeURIComponent(id)}/decision`, {
-      method: "POST", body: JSON.stringify({ action: input.action, reason: input.reason, client_token: input.clientToken }),
-    });
-    const result = parseWithFallback<TrainingHandoff | null>(raw, TrainingHandoffSchema, null, { endpoint: "POST training handoff decision" });
-    if (!result || result.processId !== processId || result.id !== id) throw new Error("Invalid training handoff decision");
-    return result;
-  }
-
-  private trainingReleasePath(wsId: string, processId: string) {
-    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/release`;
-  }
-
-  async trainingRelease(wsId: string, processId: string) {
-    const raw = await this.fetch<unknown>(this.trainingReleasePath(wsId, processId));
-    const result = parseWithFallback<TrainingRelease | null>(raw, TrainingReleaseSchema, null, { endpoint: "GET training release" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training release");
-    return result;
-  }
-
-  async saveTrainingRelease(wsId: string, processId: string, input: TrainingReleaseInput) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/revisions`, {
-      method: "POST", body: JSON.stringify(trainingReleaseBody(input)),
-    });
-    const result = parseWithFallback<TrainingReleaseRevision | null>(raw, TrainingReleaseRevisionSchema, null, { endpoint: "POST training release" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.revision !== input.expectedRevision + 1 ||
-        result.runId !== input.runId || result.acceptanceReviewId !== input.acceptanceReviewId ||
-        JSON.stringify(trainingReleaseBody(input).spec) !== JSON.stringify(trainingReleaseBody({ ...input, spec: result.spec }).spec)) throw new Error("Invalid training release revision");
-    return result;
-  }
-
-  async requestTrainingRelease(wsId: string, processId: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/reviews`, {
-      method: "POST",
-      body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }),
-    });
-    const result = parseWithFallback<TrainingReleaseReview | null>(raw, TrainingReleaseReviewSchema, null, { endpoint: "POST G5 review" });
-    if (!result || result.evidence.workspaceId !== wsId || result.evidence.processId !== processId ||
-        result.evidence.revision !== input.expectedRevision || result.evidence.contentDigest !== input.contentDigest) throw new Error("Invalid G5 review");
-    return result;
-  }
-
-  async decideTrainingRelease(wsId: string, processId: string, reviewId: string, input: StageReviewDecision) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/reviews/${encodeURIComponent(reviewId)}/decision`, {
-      method: "POST",
-      body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent,
-        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
-    });
-    const result = parseWithFallback<TrainingReleaseReview | null>(raw, TrainingReleaseReviewSchema, null, { endpoint: "POST G5 decision" });
-    if (!result || result.id !== reviewId || result.evidence.workspaceId !== wsId || result.evidence.processId !== processId ||
-        result.evidence.contentDigest !== input.contentDigest ||
-        result.events[input.expectedEvent]?.operationId !== input.clientToken) throw new Error("Invalid G5 decision");
-    return result;
-  }
-
-  async listTrainingDeployments(wsId: string, processId: string) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments`);
-    const result = parseWithFallback<TrainingDeployments | null>(raw, TrainingDeploymentsSchema, null, { endpoint: "GET training deployments" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training deployments");
-    return result;
-  }
-
-  private async writeTrainingDeployment(wsId: string, processId: string, previousId: string, input: TrainingDeploymentInput) {
-    const suffix = previousId ? `/${encodeURIComponent(previousId)}/advance` : "";
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments${suffix}`, {
-      method: "POST",
-      body: JSON.stringify({ release_id: input.releaseId, content_digest: input.contentDigest, review_id: input.reviewId,
-        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
-    });
-    const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment" });
-    if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.plan.id !== input.releaseId ||
-        result.plan.contentDigest !== input.contentDigest || result.reviewId !== input.reviewId || result.operationId !== input.clientToken ||
-        result.previousDeploymentId !== previousId) {
-      throw new Error("Invalid training deployment");
-    }
-    return result;
-  }
-
-  submitTrainingDeployment(wsId: string, processId: string, input: TrainingDeploymentInput) {
-    return this.writeTrainingDeployment(wsId, processId, "", input);
-  }
-
-  advanceTrainingDeployment(wsId: string, processId: string, previousId: string, input: TrainingDeploymentInput) {
-    return this.writeTrainingDeployment(wsId, processId, previousId, input);
-  }
-
-  async pauseTrainingRelease(wsId: string, processId: string, deploymentId: string, input: TrainingReleasePauseInput) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/pause`, {
-      method: "POST",
-      body: JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
-    });
-    const result = parseWithFallback<TrainingReleasePause | null>(raw, TrainingReleasePauseSchema, null, { endpoint: "POST training release pause" });
-    if (!result || result.id !== input.clientToken || result.deploymentId !== deploymentId || result.source !== "manual" ||
-        result.reason !== input.reason || !result.pausedBy) throw new Error("Invalid training release pause");
-    return result;
-  }
-
-  async observeTrainingDeployment(wsId: string, processId: string, deploymentId: string) {
-    const raw = await this.fetch<unknown>(`${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/observation`, {
-      method: "POST",
-    });
-    const result = parseWithFallback<TrainingDeployment | null>(raw, TrainingDeploymentSchema, null, { endpoint: "POST training deployment observation" });
-    if (!result || result.plan.workspaceId !== wsId || result.plan.processId !== processId || result.id !== deploymentId) {
-      throw new Error("Invalid training deployment observation");
-    }
-    return result;
-  }
-
-  async trainingDeploymentMonitoring(wsId: string, processId: string, deploymentId: string, input?: TrainingMonitorInput | "observe") {
-    const path = `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/monitoring`;
-    const raw = input === "observe" ? await this.fetch<unknown>(`${path}/observations`, { method: "POST" })
-      : await this.fetch<unknown>(path, input ? {
-        method: "PUT", body: JSON.stringify({ expected_revision: input.expectedRevision, rules: input.rules }),
-      } : undefined);
-    const result = parseWithFallback<TrainingMonitoring | null>(raw, TrainingMonitoringSchema, null, { endpoint: "training deployment monitoring" });
-    if (!result || result.deploymentId !== deploymentId || result.events.some(event => event.workspaceId !== wsId || event.deploymentId !== deploymentId) ||
-        (input && input !== "observe" && result.revision !== input.expectedRevision + 1)) {
-      throw new Error("Invalid training deployment monitoring");
-    }
-    return result;
-  }
-
-  private trainingRollbackPath(wsId: string, processId: string, deploymentId: string) {
-    return `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/rollbacks`;
-  }
-
-  async listTrainingRollbacks(wsId: string, processId: string, deploymentId: string) {
-    const raw = await this.fetch<unknown>(this.trainingRollbackPath(wsId, processId, deploymentId));
-    const result = parseWithFallback<TrainingRollbacks | null>(raw, TrainingRollbacksSchema, null, { endpoint: "GET training rollbacks" });
-    if (!result || result.deploymentId !== deploymentId || result.items.some(v => v.workspaceId !== wsId || v.deploymentId !== deploymentId)) {
-      throw new Error("Invalid training rollbacks");
-    }
-    return result;
-  }
-
-  async writeTrainingRollback(wsId: string, processId: string, deploymentId: string, operation?:
-    { action: "confirm"; id: string; input: TrainingRollbackDecision } | { action: "observation"; id: string }) {
-    const suffix = operation ? `/${encodeURIComponent(operation.id)}/${operation.action}` : "";
-    const input = operation?.action === "confirm" ? operation.input : undefined;
-    const raw = await this.fetch<unknown>(this.trainingRollbackPath(wsId, processId, deploymentId) + suffix, {
-      method: "POST",
-      body: input ? JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed, content_digest: input.contentDigest }) : undefined,
-    });
-    const result = parseWithFallback<TrainingRollback | null>(raw, TrainingRollbackSchema, null, { endpoint: "POST training rollback" });
-    if (!result || result.workspaceId !== wsId || result.deploymentId !== deploymentId || (operation && result.id !== operation.id) ||
-        (!operation && result.state !== "proposed") ||
-        (input && (result.operationId !== input.clientToken || result.contentDigest !== input.contentDigest))) {
-      throw new Error("Invalid training rollback");
-    }
-    return result;
-  }
-
-  async resumeTrainingRelease(wsId: string, processId: string, deploymentId: string, pauseId: string, rollbackId: string, input: TrainingRollbackDecision) {
-    const raw = await this.fetch<unknown>(`${this.trainingRollbackPath(wsId, processId, deploymentId)}/${encodeURIComponent(rollbackId)}/resume`, {
-      method: "POST",
-      body: JSON.stringify({ client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed, content_digest: input.contentDigest }),
-    });
-    const result = parseWithFallback<TrainingReleasePause | null>(raw, TrainingReleasePauseSchema, null, { endpoint: "POST resume training release" });
-    if (!result || result.id !== pauseId || result.resumeOperationId !== input.clientToken || result.resumeReason !== input.reason ||
-        !result.resumedAt || !result.resumedBy) throw new Error("Invalid training release resumption");
-    return result;
-  }
-
-  private trainingFeedbackPath(wsId: string, processId: string, deploymentId: string, feedbackId = "") {
-    const suffix = feedbackId ? `/${encodeURIComponent(feedbackId)}` : "";
-    return `${this.trainingReleasePath(wsId, processId)}/deployments/${encodeURIComponent(deploymentId)}/feedback${suffix}`;
-  }
-
-  async listTrainingFeedback(wsId: string, processId: string, deploymentId: string, feedbackId?: string) {
-    const raw = await this.fetch<unknown>(this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId));
-    const result = parseWithFallback<TrainingFeedbackList | null>(raw, TrainingFeedbackListSchema, null, { endpoint: "GET training feedback" });
-    if (!result || result.deploymentId !== deploymentId || result.items.some(item => item.basis.deploymentId !== deploymentId ||
-      item.basis.processId !== processId || (feedbackId && item.id !== feedbackId))) throw new Error("Invalid training feedback");
-    return result;
-  }
-
-  async writeTrainingFeedback(wsId: string, processId: string, deploymentId: string, feedbackId: string, input: TrainingFeedbackInput) {
-    const action = { action: input.action, summary: input.summary, client_token: input.clientToken };
-    const body = input.action === "record" ? { ...action, kind: input.kind, material: input.material, signal_id: input.signalId } :
-      { ...action, expected_revision: input.expectedRevision, expected_digest: input.expectedDigest, confirmed: input.confirmed,
-        candidate: input.candidate ? { version_id: input.candidate.versionId, manifest_digest: input.candidate.manifestDigest } : undefined };
-    const raw = await this.fetch<unknown>(this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId), {
-      method: "POST", body: JSON.stringify(body),
-    });
-    const result = parseWithFallback<TrainingFeedback | null>(raw, TrainingFeedbackSchema, null, { endpoint: "POST training feedback" });
-    if (!result || result.basis.deploymentId !== deploymentId || result.basis.processId !== processId || result.operationId !== input.clientToken ||
-      (input.action === "record" ? result.revision !== 1 || result.state !== "recorded" :
-        result.id !== feedbackId || result.revision !== input.expectedRevision + 1 || result.state !== (input.action === "correct" ? "corrected" : "reviewed"))) {
-      throw new Error("Invalid training feedback receipt");
-    }
-    return result;
-  }
-
-  async proposeTrainingFeedbackIteration(wsId: string, processId: string, deploymentId: string, feedbackId: string, input: TrainingFeedbackIterationInput) {
-    const raw = await this.fetch<unknown>(`${this.trainingFeedbackPath(wsId, processId, deploymentId, feedbackId)}/iteration`, {
-      method: "POST", body: JSON.stringify({ client_token: input.clientToken, expected_digest: input.expectedDigest,
-        name: input.name, rationale: input.rationale, areas: input.areas }),
-    });
-    const result = parseWithFallback<TrainingIteration | null>(raw, TrainingIterationSchema, null, { endpoint: "POST feedback iteration" });
-    if (!result || result.processId !== processId || result.feedback?.id !== feedbackId || result.feedback.deploymentId !== deploymentId ||
-      result.feedback.digest !== input.expectedDigest) {
-      throw new Error("Invalid training feedback iteration");
-    }
-    return result;
-  }
-
-  private trainingAcceptancePath(wsId: string, processId: string, runId: string) {
-    return `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/runs/${encodeURIComponent(runId)}/acceptance`;
-  }
-
-  async trainingRunAcceptance(wsId: string, processId: string, runId: string) {
-    const raw = await this.fetch<unknown>(this.trainingAcceptancePath(wsId, processId, runId));
-    const result = parseWithFallback<TrainingRunAcceptance | null>(raw, TrainingRunAcceptanceSchema, null, { endpoint: "GET training acceptance" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId || result.runId !== runId) throw new Error("Invalid training acceptance");
-    return result;
-  }
-
-  async recordTrainingEvaluation(wsId: string, processId: string, runId: string, input: TrainingEvaluationInput) {
-    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/evaluations`, {
-      method: "POST",
-      body: JSON.stringify({
-        client_token: input.clientToken, status: input.status, protocol: input.protocol, code_sha256: input.codeSHA256,
-        environment_sha256: input.environmentSHA256, device: input.device, metrics: input.metrics,
-        reference: input.reference, limitations: input.limitations, errors: input.errors,
-      }),
-    });
-    const result = parseWithFallback<TrainingEvaluationEvidence | null>(raw, TrainingEvaluationEvidenceSchema, null, { endpoint: "POST training evaluation" });
-    if (!result || result.runId !== runId || result.id !== input.clientToken || result.source !== "independent_verification") throw new Error("Invalid training evaluation");
-    return result;
-  }
-
-  async requestTrainingAcceptance(wsId: string, processId: string, runId: string, input: { evaluationId: string; evidenceDigest: string; clientToken: string }) {
-    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/reviews`, {
-      method: "POST", body: JSON.stringify({ evaluation_id: input.evaluationId, evidence_digest: input.evidenceDigest, client_token: input.clientToken }),
-    });
-    const result = parseWithFallback<TrainingAcceptanceReview | null>(raw, TrainingAcceptanceReviewSchema, null, { endpoint: "POST G4 review" });
-    if (!result || result.evidence.trainingRunId !== runId || result.evidence.run.processId !== processId ||
-        result.evidence.evaluation.id !== input.evaluationId || result.evidence.evaluation.digest !== input.evidenceDigest) throw new Error("Invalid G4 review");
-    return result;
-  }
-
-  async decideTrainingAcceptance(wsId: string, processId: string, runId: string, reviewId: string, input: StageReviewDecision) {
-    const raw = await this.fetch<unknown>(`${this.trainingAcceptancePath(wsId, processId, runId)}/reviews/${encodeURIComponent(reviewId)}/decision`, {
-      method: "POST",
-      body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent,
-        client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }),
-    });
-    const result = parseWithFallback<TrainingAcceptanceReview | null>(raw, TrainingAcceptanceReviewSchema, null, { endpoint: "POST G4 decision" });
-    if (!result || result.id !== reviewId || result.contentDigest !== input.contentDigest ||
-        result.evidence.run.processId !== processId || result.evidence.trainingRunId !== runId) throw new Error("Invalid G4 decision");
-    return result;
-  }
-
-  async trainingPlan(wsId: string, processId: string, input?: TrainingPlanInput) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan`;
-    const raw = await this.fetch<unknown>(input ? `${path}/revisions` : path, input ? { method: "POST", body: JSON.stringify(trainingPlanBody(input)) } : undefined);
-    const result = parseWithFallback<TrainingPlan | null>(raw, TrainingPlanSchema, null, { endpoint: "Training plan" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training plan");
-    return result;
-  }
-
-  async requestTrainingPlanReview(wsId: string, processId: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan/reviews`;
-    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
-    const result = parseWithFallback<TrainingPlanReview | null>(raw, TrainingPlanReviewSchema, null, { endpoint: "POST G3 review" });
-    if (!result || result.contentDigest !== input.contentDigest) throw new Error("Invalid G3 review");
-    return result;
-  }
-
-  async decideTrainingPlanReview(wsId: string, processId: string, reviewId: string, input: StageReviewDecision) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/plan/reviews/${encodeURIComponent(reviewId)}/decision`;
-    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
-    const result = parseWithFallback<TrainingPlanReview | null>(raw, TrainingPlanReviewSchema, null, { endpoint: "POST G3 decision" });
-    if (!result || result.id !== reviewId || result.contentDigest !== input.contentDigest) throw new Error("Invalid G3 decision");
-    return result;
-  }
-
-  async trainingInputAuthorization(wsId: string, processId: string, input?: TrainingAuthorizationInput) {
-    const path = `/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(processId)}/input-authorization`;
-    const raw = await this.fetch<unknown>(path, input ? {
-      method: "POST", body: JSON.stringify({ scope_digest: input.scopeDigest, client_token: input.clientToken, action: input.action, reason: input.reason, confirmed: input.confirmed }),
-    } : undefined);
-    const result = parseWithFallback<TrainingAuthorization | null>(raw, TrainingAuthorizationSchema, null, { endpoint: "Training input authorization" });
-    if (!result || result.workspaceId !== wsId || result.processId !== processId) throw new Error("Invalid training authorization response");
-    return result;
-  }
-
-  async getTrainingDataset(wsId: string, id: string) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset`);
-    const result = parseWithFallback<TrainingDataset | null>(raw, TrainingDatasetSchema, null, { endpoint: "GET G2 dataset" });
-    return result?.workspaceId === wsId && result.processId === id ? result : null;
-  }
-  async saveTrainingDataset(wsId: string, id: string, input: TrainingDatasetInput) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/revisions`, { method: "POST", body: JSON.stringify(trainingDatasetBody(input)) });
-    const result = parseWithFallback<TrainingDataset | null>(raw, TrainingDatasetSchema, null, { endpoint: "POST G2 dataset revision" });
-    return result?.workspaceId === wsId && result.processId === id ? result : null;
-  }
-  async requestTrainingDatasetReview(wsId: string, id: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
-    const result = parseWithFallback<TrainingDatasetReview | null>(raw, TrainingDatasetReviewSchema, null, { endpoint: "POST G2 review" });
-    return result?.workspaceId === wsId && result.processId === id && result.contentDigest === input.contentDigest ? result : null;
-  }
-  async decideTrainingDatasetReview(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
-    const result = parseWithFallback<TrainingDatasetReview | null>(raw, TrainingDatasetReviewSchema, null, { endpoint: "POST G2 decision" });
-    return result?.workspaceId === wsId && result.processId === id && result.id === reviewId && result.contentDigest === input.contentDigest ? result : null;
-  }
-  async listTrainingDatasetReviews(wsId: string, id: string, before = "") {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-    const result = parseWithFallback<TrainingDatasetReviews | null>(raw, TrainingDatasetReviewsSchema, null, { endpoint: "GET G2 reviews" });
-    return result?.items.every(review => review.workspaceId === wsId && review.processId === id) ? result : null;
-  }
-  async listTrainingDatasetHistory(wsId: string, id: string, before = 2147483647) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/dataset/revisions?before=${before}`);
-    return parseWithFallback<TrainingDatasetHistory | null>(raw, TrainingDatasetHistorySchema, null, { endpoint: "GET G2 dataset history" });
-  }
-  async listTrainingProcesses(wsId: string, before = "") {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-    const result = parseWithFallback<TrainingProcesses | null>(raw, TrainingProcessesSchema, null, { endpoint: "GET training processes" });
-    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
-  }
-  async getTrainingProcess(wsId: string, id: string) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}`);
-    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "GET training process" });
-    return result?.workspaceId === wsId && result.id === id ? result : null;
-  }
-  async saveTrainingProcess(wsId: string, id: string | null, input: TrainingProcessInput) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes${id ? `/${encodeURIComponent(id)}/revisions` : ""}`, { method: "POST", body: JSON.stringify(trainingProcessBody(input)) });
-    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "POST training process revision" });
-    return result?.workspaceId === wsId && (!id || result.id === id) ? result : null;
-  }
-  async requestTrainingProcessReview(wsId: string, id: string, input: { expectedRevision: number; contentDigest: string; clientToken: string }) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, content_digest: input.contentDigest, client_token: input.clientToken }) });
-    const result = parseWithFallback<TrainingProcessReview | null>(raw, TrainingProcessReviewSchema, null, { endpoint: "POST G1 review" });
-    return result?.workspaceId === wsId && result.processId === id && result.contentDigest === input.contentDigest ? result : null;
-  }
-  async decideTrainingProcessReview(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
-    const result = parseWithFallback<TrainingProcessReview | null>(raw, TrainingProcessReviewSchema, null, { endpoint: "POST G1 decision" });
-    return result?.workspaceId === wsId && result.processId === id && result.id === reviewId && result.contentDigest === input.contentDigest ? result : null;
-  }
-  async listTrainingProcessReviews(wsId: string, id: string, before = "") {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-    const result = parseWithFallback<TrainingProcessReviews | null>(raw, TrainingProcessReviewsSchema, null, { endpoint:"GET G1 reviews" });
-    return result?.items.every(item => item.workspaceId === wsId && item.processId === id) ? result : null;
-  }
-  async listTrainingProcessHistory(wsId: string, id: string, before = 2147483647) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/revisions?before=${before}`);
-    return parseWithFallback<TrainingProcessHistory | null>(raw, TrainingProcessHistorySchema, null, { endpoint: "GET training process history" });
-  }
-  async linkTrainingProcessTask(wsId: string, id: string, input: { taskId: string; expectedRevision: number; clientToken: string }) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/training-processes/${encodeURIComponent(id)}/tasks`, { method: "POST", body: JSON.stringify({ task_id: input.taskId, expected_revision: input.expectedRevision, client_token: input.clientToken }) });
-    const result = parseWithFallback<TrainingProcess | null>(raw, TrainingProcessSchema, null, { endpoint: "POST training process task" });
-    return result?.workspaceId === wsId && result.id === id ? result : null;
-  }
   async listOntologySourceMaterials(wsId: string, cursor = "", limit = 50): Promise<{ items: OntologySourceMaterial[]; nextCursor: string }> {
     const params = new URLSearchParams({ limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
@@ -3628,114 +3133,6 @@ export class ApiClient {
       }),
     });
     return parseWithFallback(raw, OntologySourceMaterialWithRevisionSchema, null, { endpoint: "PUT ontology source material revision" });
-  }
-  async listOntologyExtractions(wsId: string): Promise<OntologyExtraction[]> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions`);
-    return parseWithFallback(raw, OntologyExtractionListSchema, [], { endpoint: "GET ontology extractions" });
-  }
-  async getOntologyExtraction(wsId: string, id: string): Promise<OntologyExtraction | null> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}`);
-    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "GET ontology extraction" });
-  }
-  async createOntologyExtraction(wsId: string, clientToken: string, sources: OntologyExtractionSourceInput[]): Promise<OntologyExtraction | null> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions`, { method: "POST", body: JSON.stringify({ client_token: clientToken, sources: sources.map(s => ({ material_id: s.materialId, revision: s.revision })) }) });
-    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "POST ontology extraction" });
-  }
-  async commandOntologyExtraction(wsId: string, id: string, action: "answer" | "build" | "cancel" | "resume", answer?: OntologyExtractionAnswer): Promise<OntologyExtraction | null> {
-    const body = answer ? { card_id: answer.cardId, revision: answer.revision, input_digest: answer.inputDigest, answer: answer.answer, reason: answer.reason, evidence: answer.evidence } : {};
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) });
-    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: `${action.toUpperCase()} ontology extraction` });
-  }
-  async confirmOntologyChatReview(wsId: string, id: string, proposalId: string): Promise<OntologyExtraction | null> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/confirm-review`, {
-      method: "POST",
-      body: JSON.stringify({ proposal_id: proposalId }),
-    });
-    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "POST ontology extraction confirm-review" });
-  }
-  async getOntologyCandidate(wsId: string, id: string, revision?: number): Promise<OntologyCandidateEnvelope | null> {
-    const suffix = revision ? `/revisions/${revision}` : "";
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate${suffix}`);
-    const parsed = parseWithFallback<OntologyCandidateEnvelope | null>(raw, OntologyCandidateEnvelopeSchema, null, { endpoint: "GET ontology candidate" });
-    if (parsed?.candidate && (parsed.candidate.workspaceId !== wsId || parsed.candidate.extractionId !== id || revision && parsed.candidate.revision !== revision)) return null;
-    return parsed;
-  }
-  async createOntologyCandidate(wsId: string, id: string): Promise<OntologyCandidate | null> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate`, { method: "POST", body: "{}" });
-    const parsed = parseWithFallback<OntologyCandidate | null>(raw, OntologyCandidateSchema, null, { endpoint: "POST ontology candidate" });
-    return parsed?.workspaceId === wsId && parsed.extractionId === id ? parsed : null;
-  }
-  async reviseOntologyCandidate(wsId: string, id: string, input: OntologyCandidateRevisionInput): Promise<OntologyCandidate | null> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions`, { method: "POST", body: JSON.stringify({
-      expected_revision: input.expectedRevision, client_token: input.clientToken, reason: input.reason, artifacts: input.artifacts,
-      reviews: input.reviews.map(r => ({ element_id: r.elementId, element_digest: r.elementDigest, reviewed: r.reviewed, evidence: r.evidence, decision_ids: r.decisionIds, reason: r.reason })),
-      issues: input.issues.map(i => ({ id: i.id, element_id: i.elementId, kind: i.kind, state: i.state, description: i.description, resolution: i.resolution })),
-    }) });
-    const parsed = parseWithFallback<OntologyCandidate | null>(raw, OntologyCandidateSchema, null, { endpoint: "POST ontology candidate revision" });
-    return parsed?.workspaceId === wsId && parsed.extractionId === id ? parsed : null;
-  }
-  async listOntologyCandidateRevisions(wsId: string, id: string, before?: number): Promise<OntologyCandidateHistory | null> {
-    const params = new URLSearchParams({ limit: "25" });
-    if (before) params.set("before", String(before));
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate/revisions?${params}`);
-    return parseWithFallback<OntologyCandidateHistory | null>(raw, OntologyCandidateHistorySchema, null, { endpoint: "GET ontology candidate revisions" });
-  }
-  async listOntologyRoleBindings(wsId: string) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings`);
-    const result = parseWithFallback<OntologyRoleBindings | null>(raw, OntologyRoleBindingsSchema, null, { endpoint: "GET ontology role bindings" });
-    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
-  }
-  async previewOntologyRoleBinding(wsId: string, input: OntologyRoleBindingInput) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings/preview`, { method: "POST", body: JSON.stringify(ontologyRoleBindingBody(input)) });
-    const result = parseWithFallback<OntologyRolePreview | null>(raw, OntologyRolePreviewSchema, null, { endpoint: "POST ontology role preview" });
-    const c = result?.consumer;
-    return c?.workspaceId === wsId && c.squadId === input.squadId && c.agentId === input.agentId && c.extractionId === input.extractionId && c.version === input.version && c.contentDigest === input.contentDigest && c.role === input.role && JSON.stringify(result?.execution?.mappings ?? []) === JSON.stringify(input.behaviorMappings ?? []) && (!input.behaviorMappings?.length || result?.execution?.compatible === true) && JSON.stringify(c.modules) === JSON.stringify(input.modules) && input.elementIds.every(id => c.elements.some(e => e.id === id)) ? result : null;
-  }
-  async saveOntologyRoleBinding(wsId: string, input: OntologyRoleBindingInput) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/role-bindings`, { method: "PUT", body: JSON.stringify(ontologyRoleBindingBody(input)) });
-    const result = parseWithFallback<OntologyRoleBinding | null>(raw, OntologyRoleBindingSchema, null, { endpoint: "PUT ontology role binding" });
-    return result?.workspaceId === wsId && result.squadId === input.squadId && result.agentId === input.agentId && result.state === input.state &&
-      result.input.clientToken === input.clientToken && result.revision === input.expectedRevision + 1 &&
-      result.consumer.extractionId === input.extractionId && result.consumer.version === input.version && result.consumer.contentDigest === input.contentDigest && result.consumer.role === input.role && JSON.stringify(result.input.behaviorMappings) === JSON.stringify(input.behaviorMappings ?? []) ? result : null;
-  }
-  async listOntologyPublicationLibrary(wsId: string, before = "") {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/publications${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-    const result = parseWithFallback<OntologyPublicationLibrary | null>(raw, OntologyPublicationLibrarySchema, null, { endpoint: "GET ontology publication library" });
-    return result?.items.every(item => item.workspaceId === wsId) ? result : null;
-  }
-  async getStageReviewPolicies(wsId: string) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/stage-review-policies`);
-    return parseWithFallback<StageReviewPolicies | null>(raw, StageReviewPoliciesSchema, null, { endpoint: "GET stage review policies" });
-  }
-  async setStageReviewPolicy(wsId: string, checkpoint: StageReviewPolicy["checkpoint"], expectedRevision: number, reviewerIds: string[]) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/stage-review-policies/${checkpoint}`, { method: "PUT", body: JSON.stringify({ expected_revision: expectedRevision, reviewer_ids: reviewerIds }) });
-    const result = parseWithFallback<StageReviewPolicy | null>(raw, StageReviewPolicySchema, null, { endpoint: "PUT stage review policy" });
-    return result?.checkpoint === checkpoint ? result : null;
-  }
-  async requestOntologyPublication(wsId: string, id: string, input: OntologyPublicationRequest) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews`, { method: "POST", body: JSON.stringify({ expected_revision: input.expectedRevision, candidate_digest: input.candidateDigest, base_version: input.baseVersion, client_token: input.clientToken }) });
-    const result = parseWithFallback<OntologyPublicationReview | null>(raw, OntologyPublicationReviewSchema, null, { endpoint: "POST ontology publication review" });
-    return result?.workspaceId === wsId && result.extractionId === id ? result : null;
-  }
-  async decideOntologyPublication(wsId: string, id: string, reviewId: string, input: StageReviewDecision) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews/${encodeURIComponent(reviewId)}/decision`, { method: "POST", body: JSON.stringify({ action: input.action, content_digest: input.contentDigest, expected_event: input.expectedEvent, client_token: input.clientToken, reason: input.reason, confirmed: input.confirmed }) });
-    const result = parseWithFallback<OntologyPublicationReview | null>(raw, OntologyPublicationReviewSchema, null, { endpoint: "POST ontology publication decision" });
-    return result?.workspaceId === wsId && result.extractionId === id && result.id === reviewId ? result : null;
-  }
-  async listOntologyPublicationReviews(wsId: string, id: string, before = "") {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/publication-reviews${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-    const result = parseWithFallback<OntologyPublicationReviews | null>(raw, OntologyPublicationReviewsSchema, null, { endpoint: "GET ontology publication reviews" });
-    return result?.items.every(item => item.workspaceId === wsId && item.extractionId === id) ? result : null;
-  }
-  async listOntologyPublications(wsId: string, id: string, before = 0) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/versions${before ? `?before=${before}` : ""}`);
-    const result = parseWithFallback<OntologyPublications | null>(raw, OntologyPublicationsSchema, null, { endpoint: "GET ontology publications" });
-    return result?.items.every(item => item.workspaceId === wsId && item.extractionId === id) ? result : null;
-  }
-  async getOntologyPublication(wsId: string, id: string, version: number) {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/versions/${version}`);
-    const result = parseWithFallback<OntologyPublication | null>(raw, OntologyPublicationSchema, null, { endpoint: "GET ontology publication" });
-    return result?.workspaceId === wsId && result.extractionId === id && result.version === version ? result : null;
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({
@@ -3884,9 +3281,6 @@ export class ApiClient {
   }
   async cancelAssetTraining(wsId: string, runId: string): Promise<void> {
     await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
-  }
-  async reconcileProcessTrainingRun(wsId: string, runId: string): Promise<void> {
-    await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/asset-training/runs/${encodeURIComponent(runId)}/reconcile`, { method: "POST" });
   }
   async getAssetEvaluations(wsId: string, assetId: string, versionId: string): Promise<AssetEvaluations> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/evaluations`);
@@ -4551,19 +3945,19 @@ export class ApiClient {
     });
   }
 
-  async createChatSession(data: CreateChatSessionInput, workspaceSlug?: string): Promise<ChatSession> {
-    const raw = await this.fetch<unknown>("/api/chat/sessions", {
+  async createChatSession(
+    data: {
+      agent_id: string;
+      title?: string;
+      project_id?: string | null;
+    },
+    workspaceSlug?: string,
+  ): Promise<ChatSession> {
+    return this.fetch("/api/chat/sessions", {
       method: "POST",
       headers: workspaceHeader(workspaceSlug),
       body: JSON.stringify(data),
     });
-    const session = parseWithFallback(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
-      endpoint: "POST /api/chat/sessions",
-    });
-    if (!session.id || (data.ontology_mode === true && session.ontology_mode !== true)) {
-      throw new Error("Invalid chat session response");
-    }
-    return session;
   }
 
   async deleteChatSession(id: string): Promise<void> {

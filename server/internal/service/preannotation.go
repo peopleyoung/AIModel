@@ -20,28 +20,19 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-var (
-	ErrPreannotationConflict    = errors.New("preannotation state changed; refresh before continuing")
-	ErrPreannotationUnavailable = errors.New("the configured annotation platform is unavailable")
-)
+var ErrPreannotationConflict = errors.New("preannotation state changed; refresh before continuing")
 
 type PreannotationCVAT interface {
 	Snapshot(context.Context, string) (pa.CVATSnapshot, error)
+	SubmitImport(context.Context, string, string, pa.Workflow, []pa.CVATLabel) error
 	ImportStatus(context.Context, string) (string, error)
-}
-
-// Only adapters capable of enforcing the baseline at the write boundary may
-// implement this interface. The stock CVAT connection supports readback only.
-type protectedPreannotationImport interface {
-	SubmitProtectedImport(ctx context.Context, taskID, requestID, baselineDigest string, flow pa.Workflow, labels []pa.CVATLabel) error
 }
 
 type PreannotationService struct {
 	Tasks *TaskService
 	// Connections are operator-configured, workspace-scoped and never model arguments.
-	Connection            func(workspace, name string) (PreannotationCVAT, error)
-	ValidateSource        func(context.Context, db.PreannotationWorkflow, pa.Item) error
-	TrainingTargetAllowed func(workspace, connection, task string) bool
+	Connection     func(workspace, name string) (PreannotationCVAT, error)
+	ValidateSource func(context.Context, db.PreannotationWorkflow, pa.Item) error
 }
 
 type PreannotationCreate struct {
@@ -65,9 +56,7 @@ type PreannotationProgress struct {
 	ActiveUnitID    string          `json:"active_unit_id,omitempty"`
 	ActiveTaskID    string          `json:"active_task_id,omitempty"`
 	NextAttemptAt   *time.Time      `json:"next_attempt_at,omitempty"`
-	CanControl      bool            `json:"can_control,omitempty"`
 	LastError       string          `json:"last_error,omitempty"`
-	OutputDigest    string          `json:"output_sha256,omitempty"`
 	ImportRequestID string          `json:"import_request_id,omitempty"`
 	ImportReceipt   json.RawMessage `json:"import_receipt,omitempty"`
 	Items           []pa.Item       `json:"items"`
@@ -118,30 +107,7 @@ func (s *PreannotationService) authorized(ctx context.Context, q *db.Queries, w 
 	if err != nil || runtime.Provider != "native" {
 		return errors.New("preannotation: native runtime required")
 	}
-	_, err = s.trainingSquad(ctx, q, w)
-	return err
-}
-
-func (s *PreannotationService) trainingSquad(ctx context.Context, q *db.Queries, w db.PreannotationWorkflow) (pgtype.UUID, error) {
-	link, err := q.GetTrainingProcessIssue(ctx, db.GetTrainingProcessIssueParams{WorkspaceID: w.WorkspaceID, IssueID: w.IssueID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return pgtype.UUID{}, nil
-	}
-	if err != nil {
-		return pgtype.UUID{}, err
-	}
-	if s.TrainingTargetAllowed == nil || !s.TrainingTargetAllowed(w.WorkspaceID.String(), w.ConnectionName, w.CvatTaskID) {
-		return pgtype.UUID{}, errors.New("preannotation: training annotation target is unavailable")
-	}
-	processes := &TrainingProcessService{Queries: q, TxStarter: s.Tasks.TxStarter}
-	process, err := processes.view(ctx, q, w.WorkspaceID, link.ProcessID, w.AccountableUserID)
-	if err != nil {
-		return pgtype.UUID{}, err
-	}
-	if !process.CanEdit || process.BlockedReason != "" || !slices.ContainsFunc(process.Roles, func(role TrainingProcessRole) bool { return role.AgentID == w.AgentID.String() }) {
-		return pgtype.UUID{}, errors.New("preannotation: training process authorization changed")
-	}
-	return util.ParseUUID(process.SquadID)
+	return nil
 }
 
 func (s *PreannotationService) Create(ctx context.Context, in PreannotationCreate) (PreannotationProgress, error) {
@@ -290,9 +256,6 @@ func (s *PreannotationService) Status(ctx context.Context, workspace, id pgtype.
 		return PreannotationProgress{}, err
 	}
 	progress := PreannotationProgress{ID: w.ID, IssueID: util.UUIDToString(row.IssueID), Status: row.Status, Enabled: row.Enabled, ExpectedItems: row.ExpectedItems, Counts: w.Counts(), TotalUnits: len(units), LastError: row.LastError.String, ImportRequestID: row.ImportRequestID.String, ImportReceipt: row.ImportReceipt, Items: w.Items}
-	if row.Status == "awaiting_manual_delivery" || row.Status == "ready_for_human_review" {
-		progress.OutputDigest = preannotationHash(w.Items)
-	}
 	if row.ActiveUnitID.Valid {
 		progress.ActiveUnitID = util.UUIDToString(row.ActiveUnitID)
 	}
@@ -325,13 +288,6 @@ func (s *PreannotationService) Control(ctx context.Context, workspace, id, user 
 		return PreannotationProgress{}, errors.New("preannotation: only initiating member may control this workflow")
 	}
 	switch action {
-	case "verify-delivery":
-		if w.Status == "ready_for_human_review" {
-			return s.Status(ctx, workspace, id)
-		}
-		if err = s.verifyManualDelivery(ctx, q, &w); err != nil {
-			return PreannotationProgress{}, err
-		}
 	case "pause":
 		if !w.Enabled {
 			return s.Status(ctx, workspace, id)
@@ -339,7 +295,7 @@ func (s *PreannotationService) Control(ctx context.Context, workspace, id, user 
 		w.Status = "paused"
 		w.Enabled = false
 	case "cancel":
-		if w.Status == "ready_for_human_review" || w.Status == "importing" || w.Status == "verifying" {
+		if w.Status == "ready_for_human_review" {
 			return PreannotationProgress{}, ErrPreannotationConflict
 		}
 		w.Status = "cancelled"
@@ -506,10 +462,9 @@ func (s *PreannotationService) step(ctx context.Context, leased db.Preannotation
 		pause(err.Error())
 	}
 	var enqueued *db.AgentTaskQueue
-	var importClient protectedPreannotationImport
+	var importClient PreannotationCVAT
 	var importWorkflow pa.Workflow
 	var importLabels []pa.CVATLabel
-	var importBaseline string
 	switch w.Status {
 	case "annotating":
 		units, e := q.ListPreannotationUnits(ctx, w.ID)
@@ -625,16 +580,13 @@ func (s *PreannotationService) step(ctx context.Context, leased db.Preannotation
 		if json.Unmarshal(w.CvatBaseline, &baseline) != nil {
 			return errors.New("preannotation: invalid baseline")
 		}
-		baselineDigest := pa.SnapshotDigest(baseline)
-		expected, e := pa.ExpectedAnnotations(flow, baseline.Labels)
-		if e != nil {
-			pause(e.Error())
+		if pa.SnapshotDigest(snap) != pa.SnapshotDigest(baseline) {
+			pause("preannotation: CVAT target changed since inventory; no annotations were overwritten")
 			break
 		}
-		protected, protectedOK := client.(protectedPreannotationImport)
-		if pa.SnapshotDigest(snap) != baselineDigest || len(expected) > 0 && !protectedOK {
-			w.Status = "awaiting_manual_delivery"
-			w.Enabled = false
+		expected, e := pa.ExpectedAnnotations(flow, snap.Labels)
+		if e != nil {
+			pause(e.Error())
 			break
 		}
 		key, e := pa.ImportIdempotencyKey(flow.ID, preannotationHash(flow.Items))
@@ -648,10 +600,9 @@ func (s *PreannotationService) step(ctx context.Context, leased db.Preannotation
 		if len(expected) == 0 {
 			w.Status = "verifying"
 		} else {
-			importClient = protected
+			importClient = client
 			importWorkflow = flow
 			importLabels = snap.Labels
-			importBaseline = baselineDigest
 		}
 	case "importing":
 		client, e := s.Connection(util.UUIDToString(w.WorkspaceID), w.ConnectionName)
@@ -738,7 +689,7 @@ func (s *PreannotationService) step(ctx context.Context, leased db.Preannotation
 	if importClient != nil {
 		// The intent is committed before the first and only write. Any transport
 		// failure is recovered by polling the saved identity, never replaying PUT.
-		return importClient.SubmitProtectedImport(ctx, w.CvatTaskID, w.ImportRequestID.String, importBaseline, importWorkflow, importLabels)
+		return importClient.SubmitImport(ctx, w.CvatTaskID, w.ImportRequestID.String, importWorkflow, importLabels)
 	}
 	return nil
 }
@@ -796,17 +747,13 @@ func (s *PreannotationService) enqueue(ctx context.Context, q *db.Queries, w db.
 	if err != nil {
 		return db.AgentTaskQueue{}, err
 	}
-	squad, err := s.trainingSquad(ctx, q, w)
-	if err != nil {
-		return db.AgentTaskQueue{}, err
-	}
-	attr := s.Tasks.attributionForIssueTask(ctx, issue, squad, "direct_human", w.AccountableUserID)
+	attr := s.Tasks.attributionForIssueTask(ctx, issue, pgtype.UUID{}, "direct_human", w.AccountableUserID)
 	attr, err = s.Tasks.applyAttributionFallback(ctx, attr, agent)
 	if err != nil {
 		return db.AgentTaskQueue{}, err
 	}
 	source, delegated, evidence, ref := attributionCreateParams(attr)
-	task, err := q.CreateAgentTask(ctx, db.CreateAgentTaskParams{ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: agent.RuntimeID, IssueID: issue.ID, SquadID: squad, ForceFreshSession: pgtype.Bool{Bool: true, Valid: true}, OriginatorUserID: attr.UserID, AccountableUserID: attr.AccountableUserID, RuleVersionID: attr.RuleVersionID, OriginatorSource: source, DelegatedFromTaskID: delegated, TriggerEvidenceKind: evidence, TriggerEvidenceRefID: ref})
+	task, err := q.CreateAgentTask(ctx, db.CreateAgentTaskParams{ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: agent.RuntimeID, IssueID: issue.ID, ForceFreshSession: pgtype.Bool{Bool: true, Valid: true}, OriginatorUserID: attr.UserID, AccountableUserID: attr.AccountableUserID, RuleVersionID: attr.RuleVersionID, OriginatorSource: source, DelegatedFromTaskID: delegated, TriggerEvidenceKind: evidence, TriggerEvidenceRefID: ref})
 	if isDuplicatePendingTaskErr(err) {
 		return task, ErrDuplicatePendingTask
 	}

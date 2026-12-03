@@ -30,8 +30,6 @@ export interface PreannotationProgress {
   active_unit_id?: string;
   active_task_id?: string;
   next_attempt_at?: string;
-  output_sha256?: string;
-  can_control?: boolean;
   last_error?: string;
   import_request_id?: string;
   import_receipt?: unknown;
@@ -45,5 +43,5 @@ export interface CreatePreannotationInput {
   cvat_task_id: string;
   instructions: string;
   labels: string[];
-  items?: Omit<PreannotationItem, "status" | "coverage" | "annotations">[];
+  items: Omit<PreannotationItem, "status" | "coverage" | "annotations">[];
 }

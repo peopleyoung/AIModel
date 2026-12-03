@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/multica-ai/multica/server/pkg/harness"
@@ -109,10 +108,7 @@ func TestHarnessAssetDiscoveryAndPreannotationIsolation(t *testing.T) {
 			if restricted {
 				task.Preannotation = &pa.Batch{}
 			}
-			var calls atomic.Int32
-			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); io.WriteString(w, `{}`) }))
-			defer api.Close()
-			config, host, err := startTaskHarnessPlatform(context.Background(), task, NewClient(api.URL), api.URL, map[string]string{"MULTICA_TOKEN": "mat_test"}, t.TempDir(), harness.Config{})
+			config, host, err := startTaskHarnessPlatform(context.Background(), task, NewClient("http://127.0.0.1"), "http://127.0.0.1", map[string]string{"MULTICA_TOKEN": "mat_test"}, t.TempDir(), harness.Config{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,20 +136,7 @@ func TestHarnessAssetDiscoveryAndPreannotationIsolation(t *testing.T) {
 					t.Fatalf("tool discovery restriction: %s", discovery)
 				}
 			}
-			if strings.Contains(discovery, "multica_get_role_view") == restricted {
-				t.Fatal("role tool escaped preannotation isolation")
-			}
-			if !restricted {
-				role := invoke(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"multica_get_role_view","arguments":{"squad_id":"forged"}}}`)
-				if !strings.Contains(role, `"isError":true`) || calls.Load() != 0 {
-					t.Fatal("role scope override reached the business API")
-				}
-			}
 			if restricted {
-				role := invoke(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"multica_get_role_view","arguments":{}}}`)
-				if !strings.Contains(role, `"isError":true`) {
-					t.Fatal("restricted run called hidden role consumer")
-				}
 				out := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"multica_search_assets","arguments":{}}}`)
 				if !strings.Contains(out, `"isError":true`) {
 					t.Fatal("restricted run called hidden asset tool")

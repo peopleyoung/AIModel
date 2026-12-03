@@ -1,1 +1,0 @@
-DROP INDEX CONCURRENTLY IF EXISTS idx_training_release_pause_active_target;

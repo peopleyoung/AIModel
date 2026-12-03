@@ -1,6 +1,7 @@
 package preannotation
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,15 +29,10 @@ type CVATLabel struct {
 	Name string `json:"name"`
 }
 type CVATShape struct {
-	Frame      int               `json:"frame"`
-	LabelID    int               `json:"label_id"`
-	Type       string            `json:"type"`
-	Points     []float64         `json:"points"`
-	Rotation   float64           `json:"rotation,omitempty"`
-	Outside    bool              `json:"outside,omitempty"`
-	Occluded   bool              `json:"occluded,omitempty"`
-	Elements   []json.RawMessage `json:"elements,omitempty"`
-	Attributes []json.RawMessage `json:"attributes,omitempty"`
+	Frame   int       `json:"frame"`
+	LabelID int       `json:"label_id"`
+	Type    string    `json:"type"`
+	Points  []float64 `json:"points"`
 }
 type CVATSnapshot struct {
 	Frames  []CVATFrame       `json:"frames"`
@@ -186,7 +183,7 @@ func VerifyCVAT(s CVATSnapshot, items []Item, expected []ExpectedShape) error {
 	}
 	actual := make([]ExpectedShape, 0, len(s.Shapes))
 	for _, shape := range s.Shapes {
-		if shape.Type != "rectangle" || len(shape.Points) != 4 || shape.Rotation != 0 || shape.Outside || len(shape.Elements) != 0 || len(shape.Attributes) != 0 {
+		if shape.Type != "rectangle" || len(shape.Points) != 4 {
 			return errors.New("preannotation: unexpected annotation geometry")
 		}
 		actual = append(actual, ExpectedShape{Frame: shape.Frame, LabelID: shape.LabelID, Points: [4]float64{shape.Points[0], shape.Points[1], shape.Points[2], shape.Points[3]}})
@@ -244,11 +241,9 @@ func VerifyCVATLabels(actual, baseline []CVATLabel) error {
 	return nil
 }
 
-// ExportCOCO produces the bounded annotation package for manual delivery.
-func ExportCOCO(w Workflow, labels []CVATLabel) ([]byte, error) {
-	if err := w.ValidateForImport(); err != nil {
-		return nil, err
-	}
+// SubmitImport performs one write only. The caller persists rqID before calling;
+// transport failure is reconciled by ImportStatus, never by replaying this method.
+func (c *CVATClient) SubmitImport(ctx context.Context, taskID, rqID string, w Workflow, labels []CVATLabel) error {
 	type cocoImage struct {
 		ID     int    `json:"id"`
 		Name   string `json:"file_name"`
@@ -272,7 +267,7 @@ func ExportCOCO(w Workflow, labels []CVATLabel) ([]byte, error) {
 	}
 	expected, e := ExpectedAnnotations(w, labels)
 	if e != nil {
-		return nil, e
+		return e
 	}
 	for _, item := range w.Items {
 		images = append(images, cocoImage{item.Frame + 1, item.Filename, item.Width, item.Height})
@@ -282,9 +277,34 @@ func ExportCOCO(w Workflow, labels []CVATLabel) ([]byte, error) {
 		b := [4]float64{p[0], p[1], p[2] - p[0], p[3] - p[1]}
 		anns = append(anns, cocoAnnotation{i + 1, shape.Frame + 1, shape.LabelID, b, b[2] * b[3], []any{}, 0})
 	}
-	return json.Marshal(map[string]any{"images": images, "annotations": anns, "categories": cats})
+	raw, e := json.Marshal(map[string]any{"images": images, "annotations": anns, "categories": cats})
+	if e != nil {
+		return e
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, e := writer.CreateFormFile("annotation_file", "preannotations.json")
+	if e != nil {
+		return e
+	}
+	if _, e = file.Write(raw); e != nil {
+		return e
+	}
+	if e = writer.Close(); e != nil {
+		return e
+	}
+	var receipt struct {
+		ID string `json:"rq_id"`
+	}
+	e = c.request(ctx, "PUT", "/tasks/"+url.PathEscape(taskID)+"/annotations?format=COCO%201.0&rq_id="+url.QueryEscape(rqID), writer.FormDataContentType(), &body, &receipt)
+	if e != nil {
+		return e
+	}
+	if receipt.ID != rqID {
+		return errors.New("preannotation: CVAT import identity was not confirmed")
+	}
+	return nil
 }
-
 func (c *CVATClient) ImportStatus(ctx context.Context, rqID string) (string, error) {
 	var page struct {
 		Results []struct {

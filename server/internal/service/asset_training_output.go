@@ -178,7 +178,6 @@ func (s *AssetTrainingService) prepareTrainingOutput(ctx context.Context, run db
 	return run, err
 }
 func (s *AssetTrainingService) collectTraining(ctx context.Context, run db.AssetTrainingRun, spec TrainingSpec, inputs []TrainingInput) error {
-	observedAt := run.ExecutorObservedAt
 	var response trainingexec.Response
 	if json.Unmarshal(run.Result, &response) != nil || trainingexec.ValidateResponse(response) != nil || response.State != "succeeded" {
 		return trainingexec.ErrProtocol
@@ -262,7 +261,6 @@ func (s *AssetTrainingService) collectTraining(ctx context.Context, run db.Asset
 				return err
 			}
 		}
-		current.ExecutorObservedAt = observedAt
 		if err = s.saveTraining(ctx, q, current, "succeeded", ""); err != nil {
 			return err
 		}

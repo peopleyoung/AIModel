@@ -93,18 +93,6 @@ plugin installation, user profile merges and interactive approvals are disabled.
 Preannotation additionally removes file, skill and business tools, exposing only
 its schema-validated result submission tool and original input images.
 
-Ordinary task MCP also exposes an opt-in synthetic Nuwa compatibility probe.
-Only daemon-owned `MULTICA_NUWA_DIR` selects its explicitly built Python
-component; no agent-supplied path, command or identity is accepted. Semantic
-cards use the same official model loop. The worker receives no business/model
-credentials and owns no network/model loop. Its nine-file candidate, confirmed
-synthetic ledger rows and natural-language rules grant no human approval,
-publication, code execution, event dispatch or flow scheduling. Embedding and
-customer-material extraction remain unavailable. The component is host-local,
-is not included in the normal CLI distribution, and expires with its task.
-Build/acceptance instructions and limits are in
-[`packages/nuwa-runtime/README.md`](../../../packages/nuwa-runtime/README.md).
-
 Success requires the current official completed outcome, SDK wait response and
 matching successful persistence flush. Exit code zero alone is insufficient.
 Cancelled processes are shut down and then their full process group/Job Object

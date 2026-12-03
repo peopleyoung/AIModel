@@ -530,12 +530,6 @@ WITH deleted_revisions AS (
 )
 DELETE FROM ontology_source_material AS material WHERE material.workspace_id = $1;
 
--- name: DeleteWorkspaceOntologyExtractions :exec
-DELETE FROM ontology_extraction WHERE workspace_id = $1;
-
--- name: DeleteWorkspaceOntologyCandidateRevisions :exec
-DELETE FROM ontology_candidate_revision WHERE workspace_id = $1;
-
 -- name: DeleteWorkspaceChatMessages :exec
 DELETE FROM chat_message
 WHERE chat_session_id IN (
@@ -734,15 +728,3 @@ deleted_share_links AS (
 )
 DELETE FROM workspace_invitation
 WHERE workspace_invitation.workspace_id = $1;
-
--- name: DeleteWorkspaceStageReviewEvents :exec
-DELETE FROM stage_review_event WHERE workspace_id=$1;
-
--- name: DeleteWorkspaceStageReviews :exec
-DELETE FROM stage_review WHERE workspace_id=$1;
-
--- name: DeleteWorkspaceStageReviewPolicies :exec
-DELETE FROM stage_review_policy WHERE workspace_id=$1;
-
--- name: DeleteWorkspaceOntologyPublications :exec
-DELETE FROM ontology_publication WHERE workspace_id=$1;

@@ -77,26 +77,6 @@ func (h *Handler) ListAssetTraining(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
-func (h *Handler) ListProcessTrainingRuns(w http.ResponseWriter, r *http.Request) {
-	ws, process, _, ok := h.trainingPlanAccess(w, r)
-	if !ok {
-		return
-	}
-	limit, ok := assetPageLimit(w, r)
-	if !ok {
-		return
-	}
-	page, err := h.assetTraining().ListProcessRuns(r.Context(), ws, process, r.URL.Query().Get("cursor"), limit)
-	if errors.Is(err, service.ErrAssetInvalid) {
-		assetAPIError(w, err)
-		return
-	}
-	trainingPlanResponse(w, 200, struct {
-		WorkspaceID pgtype.UUID `json:"workspace_id"`
-		ProcessID   pgtype.UUID `json:"process_id"`
-		service.AssetPage[service.TrainingRun]
-	}{ws, process, page}, err)
-}
 func (h *Handler) GetAssetTraining(w http.ResponseWriter, r *http.Request) {
 	ws, _, ok := h.assetAccess(w, r, false, false)
 	if !ok {
@@ -133,22 +113,6 @@ func (h *Handler) CancelAssetTraining(w http.ResponseWriter, r *http.Request) {
 			h.publish(protocol.EventAssetChanged, ws.String(), "member", actor.String(), map[string]any{"asset_id": inputs[0].AssetID, "version_id": inputs[0].VersionID, "training_run_id": id})
 		}
 	}
-}
-
-func (h *Handler) ReconcileProcessTrainingRun(w http.ResponseWriter, r *http.Request) {
-	ws, actor, ok := h.assetAccess(w, r, true, false)
-	if !ok {
-		return
-	}
-	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "runId"), "run_id")
-	if !ok {
-		return
-	}
-	if err := h.assetTraining().ReconcileProcessRunSoon(r.Context(), ws, id, actor); err != nil {
-		assetAPIError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 func (h *Handler) AssetTrainingApproval(w http.ResponseWriter, r *http.Request) {
 	write := r.Method == "POST"

@@ -29,29 +29,9 @@ describe("training API contract", () => {
     await expect(api.getAssetTrainingApproval(id, id, id)).rejects.toThrow("Invalid training approval");
     await expect(api.setAssetTrainingApproval(id, id, id, digest, true, "human permission")).rejects.toThrow("Invalid training approval");
     await expect(api.listAssetTrainingRuns(id)).rejects.toThrow("Invalid training runs");
-    await expect(api.listProcessTrainingRuns(id, id)).rejects.toThrow("Invalid process training runs");
     await expect(api.getAssetTrainingRun(id, id)).rejects.toThrow("Invalid training run");
     await expect(api.submitAssetTraining(id, spec, id)).rejects.toThrow("Invalid training submission");
     await expect(api.getAssetEvaluations(id, id, id)).rejects.toThrow("Invalid asset evaluation");
-  });
-  it("validates process identity and keeps future run states unknown", async () => {
-    const api = new ApiClient("https://api.example.test");
-    const other = "00000000-0000-4000-8000-000000000002";
-    const processContext = { process_id: id, plan_digest: digest, plan_review_id: id, g3_approver_id: id,
-      input_approval_id: id, input_approver_id: id, input_scope_digest: digest, initiating_agent_id: id,
-      initiating_task_id: id, initiating_operation_id: id, binding_id: id, binding_revision: 1,
-      ontology_digest: digest, behavior_id: "behavior", connector_version: "multica.training.submit/v1",
-      resources: { cpus: 2, memory_mib: 2048, gpus: 0 }, stop_conditions: "Stop after two epochs." };
-    const response = { workspace_id: id, process_id: id, items: [{ ...run, state: "future", process_context: processContext, external_job_id: "job",
-      executor_state: "future-executor-state", executor_observed_at: run.created_at }], next_cursor: "next" };
-    const fetch = respond(response);
-    await expect(api.listProcessTrainingRuns(id, id, "before")).resolves.toMatchObject({ items: [{ state: "unknown", externalJobId: "job", executorState: "unknown", executorObservedAt: run.created_at,
-      processContext: { processId: id, planDigest: digest, g3ApproverId: id, inputApproverId: id } }], nextCursor: "next" });
-    expect(String(fetch.mock.calls[0]?.[0])).toContain(`/workspaces/${id}/training-processes/${id}/runs`);
-    respond({ ...response, workspace_id: other });
-    await expect(api.listProcessTrainingRuns(id, id)).rejects.toThrow("Invalid process training runs");
-    respond({ ...response, items: [{ ...run, process_context: { ...processContext, process_id: other } }] });
-    await expect(api.listProcessTrainingRuns(id, id)).rejects.toThrow("Invalid process training runs");
   });
   it("pins references and idempotency token in a workspace scoped request", async () => {
     const fetch = respond(run);
@@ -81,7 +61,5 @@ describe("training API contract", () => {
     const cancel = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));vi.stubGlobal("fetch", cancel);
     await api.cancelAssetTraining(id, id);
     expect(cancel).toHaveBeenCalledWith(expect.stringContaining(`/asset-training/runs/${id}/cancel`), expect.objectContaining({ method: "POST" }));
-    await api.reconcileProcessTrainingRun(id, id);
-    expect(cancel).toHaveBeenCalledWith(expect.stringContaining(`/asset-training/runs/${id}/reconcile`), expect.objectContaining({ method: "POST" }));
   });
 });

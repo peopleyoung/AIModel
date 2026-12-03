@@ -12,8 +12,6 @@ import (
 	"image/jpeg"
 	"io"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -33,11 +31,10 @@ func (h *Handler) ConfigurePreannotation(raw string) error {
 		return nil
 	}
 	var configs []struct {
-		WorkspaceID string   `json:"workspace_id"`
-		Name        string   `json:"name"`
-		BaseURL     string   `json:"base_url"`
-		Token       string   `json:"token"`
-		TaskIDs     []string `json:"task_ids"`
+		WorkspaceID string `json:"workspace_id"`
+		Name        string `json:"name"`
+		BaseURL     string `json:"base_url"`
+		Token       string `json:"token"`
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -45,7 +42,6 @@ func (h *Handler) ConfigurePreannotation(raw string) error {
 		return errors.New("invalid preannotation connection configuration")
 	}
 	clients := map[string]service.PreannotationCVAT{}
-	targets := map[string][]string{}
 	for _, cfg := range configs {
 		id, e := util.ParseUUID(cfg.WorkspaceID)
 		if e != nil || cfg.Name == "" || len(cfg.Name) > 40 {
@@ -59,14 +55,7 @@ func (h *Handler) ConfigurePreannotation(raw string) error {
 		if clients[key] != nil {
 			return errors.New("duplicate preannotation connection")
 		}
-		for _, taskID := range cfg.TaskIDs {
-			n, err := strconv.Atoi(taskID)
-			if err != nil || n <= 0 || strconv.Itoa(n) != taskID {
-				return errors.New("invalid configured CVAT task identity")
-			}
-		}
 		clients[key] = client
-		targets[key] = cfg.TaskIDs
 	}
 	h.Preannotation = &service.PreannotationService{Tasks: h.TaskService, Connection: func(workspace, name string) (service.PreannotationCVAT, error) {
 		client := clients[workspace+":"+name]
@@ -74,12 +63,7 @@ func (h *Handler) ConfigurePreannotation(raw string) error {
 			return nil, errors.New("preannotation connection is unavailable for this workspace")
 		}
 		return client, nil
-	}, ValidateSource: h.validatePreannotationSource, TrainingTargetAllowed: func(workspace, connection, task string) bool {
-		return slices.Contains(targets[workspace+":"+connection], task)
-	}}
-	if h.AssetTraining != nil {
-		h.AssetTraining.ProcessPreannotation = h.Preannotation
-	}
+	}, ValidateSource: h.validatePreannotationSource}
 	return nil
 }
 
@@ -118,11 +102,6 @@ func (h *Handler) CreatePreannotation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actor, actorID := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
-	if actor != "member" {
-		writeError(w, 403, "only a member can start a preannotation workflow")
-		return
-	}
 	if h.Preannotation == nil {
 		writeError(w, 503, "preannotation connections are not configured")
 		return
@@ -147,31 +126,11 @@ func (h *Handler) CreatePreannotation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	actor, actorID := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
 	originator := h.invokeOriginatorFromRequest(r, actor, actorID)
 	member, e := util.ParseUUID(originator)
 	if e != nil {
 		writeError(w, 403, "a human originator is required")
-		return
-	}
-	link, e := h.Queries.GetTrainingProcessIssue(r.Context(), db.GetTrainingProcessIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
-	if e == nil {
-		process, err := h.trainingProcesses().Get(r.Context(), issue.WorkspaceID, link.ProcessID, member)
-		if err != nil {
-			publicationError(w, err)
-			return
-		}
-		hasRole := slices.ContainsFunc(process.Roles, func(role service.TrainingProcessRole) bool { return role.AgentID == agentID.String() })
-		allowed := h.Preannotation.TrainingTargetAllowed
-		if !process.CanEdit || !hasRole || allowed == nil || !allowed(issue.WorkspaceID.String(), in.Connection, in.CVATTaskID) {
-			writeError(w, 403, "training process, agent role or annotation target is unavailable")
-			return
-		}
-		if process.BlockedReason != "" {
-			writeError(w, 409, "G1 must be approved before preparing data")
-			return
-		}
-	} else if !errors.Is(e, pgx.ErrNoRows) || in.Items == nil {
-		writeError(w, 400, "automatic attachment inventory requires a linked training process issue")
 		return
 	}
 	agent, e := h.Queries.GetAgent(r.Context(), agentID)
@@ -211,16 +170,6 @@ func (h *Handler) CreatePreannotation(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "invalid workflow baseline")
 			return
 		}
-		if in.Items == nil {
-			items, err := h.Queries.ListPreannotationItems(r.Context(), id)
-			if err != nil {
-				writeError(w, 500, "could not load the fixed source inventory")
-				return
-			}
-			for _, item := range items {
-				in.Items = append(in.Items, pa.Item{AttachmentID: item.AttachmentID.String(), Filename: item.Filename, SHA256: item.Sha256, Frame: int(item.FrameIndex), Width: int(item.Width), Height: int(item.Height)})
-			}
-		}
 		pinned := prior.ModelConfig
 		result, e := h.Preannotation.Create(r.Context(), service.PreannotationCreate{ID: id, WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, AgentID: agentID, AccountableUserID: member, ConnectionName: in.Connection, CVATTaskID: in.CVATTaskID, Instructions: in.Instructions, Labels: in.Labels, Items: in.Items, ModelConfig: pinned, Baseline: baseline})
 		preannotationResponse(w, result, e)
@@ -230,13 +179,6 @@ func (h *Handler) CreatePreannotation(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		writeError(w, 502, e.Error())
 		return
-	}
-	if in.Items == nil {
-		in.Items, e = h.inventoryPreannotationFrames(r.Context(), issue, baseline.Frames)
-		if e != nil {
-			preannotationResponse(w, nil, e)
-			return
-		}
 	}
 	raw, _ := json.Marshal(taskModelSnapshot{Model: *model, Credential: model.ApiKeyEncrypted})
 	result, e := h.Preannotation.Create(r.Context(), service.PreannotationCreate{ID: id, WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, AgentID: agentID, AccountableUserID: member, ConnectionName: in.Connection, CVATTaskID: in.CVATTaskID, Instructions: in.Instructions, Labels: in.Labels, Items: in.Items, ModelConfig: raw, Baseline: baseline})
@@ -277,8 +219,6 @@ func (h *Handler) ListPreannotation(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "cannot read preannotation progress")
 			return
 		}
-		actor, actorID := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
-		progress.CanControl = actor == "member" && actorID == row.AccountableUserID.String()
 		out = append(out, progress)
 	}
 	preannotationResponse(w, out, nil)
@@ -310,19 +250,7 @@ func (h *Handler) ControlPreannotation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	action := chi.URLParam(r, "action")
-	if action == "export-delivery" {
-		raw, err := h.Preannotation.ExportDelivery(r.Context(), issue.WorkspaceID, id, user)
-		if err != nil {
-			preannotationResponse(w, nil, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(raw)
-		return
-	}
-	result, e := h.Preannotation.Control(r.Context(), issue.WorkspaceID, id, user, action)
+	result, e := h.Preannotation.Control(r.Context(), issue.WorkspaceID, id, user, chi.URLParam(r, "action"))
 	preannotationResponse(w, result, e)
 }
 
@@ -426,43 +354,4 @@ func (h *Handler) authorizePreannotationTask(r *http.Request, task db.AgentTaskQ
 		return errors.New("preannotation crop exceeded its execution window")
 	}
 	return nil
-}
-
-func (h *Handler) inventoryPreannotationFrames(ctx context.Context, issue db.Issue, frames []pa.CVATFrame) ([]pa.Item, error) {
-	if h.Storage == nil || len(frames) == 0 || len(frames) > 1000 {
-		return nil, errors.New("preannotation: source storage or supported frame count is unavailable")
-	}
-	attachments, err := h.Queries.ListAttachmentsByIssue(ctx, db.ListAttachmentsByIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
-	if err != nil {
-		return nil, errors.New("preannotation: source attachments are unavailable")
-	}
-	byName := map[string]db.Attachment{}
-	for _, att := range attachments {
-		if !strings.HasPrefix(att.ContentType, "image/") {
-			continue
-		}
-		if _, exists := byName[att.Filename]; exists {
-			return nil, errors.New("preannotation: image names must be unique")
-		}
-		byName[att.Filename] = att
-	}
-	items := make([]pa.Item, 0, len(frames))
-	for frameIndex, frame := range frames {
-		att, exists := byName[frame.Name]
-		if !exists || att.SizeBytes > 4<<20 {
-			return nil, errors.New("preannotation: every CVAT frame needs a matching source image of at most 4 MiB")
-		}
-		reader, err := h.Storage.GetReader(ctx, h.Storage.KeyFromURL(att.Url))
-		if err != nil {
-			return nil, errors.New("preannotation: source image is unavailable")
-		}
-		data, err := readNativeAttachmentData(reader, 4<<20)
-		_ = reader.Close()
-		if err != nil {
-			return nil, err
-		}
-		sum := sha256.Sum256(data)
-		items = append(items, pa.Item{AttachmentID: att.ID.String(), Filename: frame.Name, SHA256: hex.EncodeToString(sum[:]), Frame: frameIndex, Width: frame.Width, Height: frame.Height})
-	}
-	return items, nil
 }

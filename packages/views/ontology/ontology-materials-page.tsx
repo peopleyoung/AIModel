@@ -5,33 +5,22 @@ import { useQuery } from "@tanstack/react-query";
 import { Boxes } from "lucide-react";
 import type { OntologySourceMaterial } from "@multica/core/ontology";
 import { ontologySourceMaterialRevisionOptions, ontologySourceMaterialsOptions } from "@multica/core/ontology";
-import { useWorkspacePaths } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { CollectionPageHeader, CollectionPageState } from "../layout/collection-page";
-import { AppLink, useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import { MaterialDialog } from "./ontology-material-form";
 import { codeNatureLabel, materialTypeLabel, knownScope } from "./ontology-material-labels";
-import { OntologyRoleBindings } from "./ontology-role-bindings";
-import { TrainingProcesses } from "./training-processes";
-import { OntologyGovernance } from "./ontology-governance";
-import { OntologyCandidateReview } from "./ontology-candidate-review";
-import { OntologyExtractionPanel } from "./ontology-extraction-panel";
 
 export function OntologyMaterialsPage() {
   const wsId = useWorkspaceId();
-  const { searchParams } = useNavigation();
-  const candidateId = searchParams.get("candidate");
-  const extractionId = searchParams.get("extraction");
-  return <WorkspaceMaterials key={`${wsId}:${candidateId ?? ""}:${extractionId ?? ""}`} wsId={wsId} candidateId={candidateId} extractionId={extractionId} />;
+  return <WorkspaceMaterials key={wsId} wsId={wsId} />;
 }
 
-function WorkspaceMaterials({ wsId, candidateId, extractionId }: { wsId: string; candidateId: string | null; extractionId: string | null }) {
+function WorkspaceMaterials({ wsId }: { wsId: string }) {
   const { t } = useT("ontology");
-  const paths = useWorkspacePaths();
   const { role } = useCurrentMember(wsId);
   const canMaintain = role === "owner" || role === "admin";
   const [cursors, setCursors] = useState([""]);
@@ -56,23 +45,10 @@ function WorkspaceMaterials({ wsId, candidateId, extractionId }: { wsId: string;
     setCursors(next);
   };
 
-  if (candidateId || extractionId) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <CollectionPageHeader icon={Boxes} title={t($ => $.title)} />
-        <div className="min-h-0 flex-1 overflow-auto p-4 md:p-6">
-          {candidateId
-            ? <OntologyCandidateReview wsId={wsId} extractionId={candidateId} />
-            : <OntologyExtractionPanel wsId={wsId} materials={materials.data?.items ?? []} canMaintain={canMaintain} initialId={extractionId ?? undefined} />}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <CollectionPageHeader icon={Boxes} title={t($ => $.title)} actions={
-        <div className="flex flex-wrap items-center gap-3"><a href="#training-processes" className="text-body underline">{t($ => $.training.title)}</a><MaterialDialog wsId={wsId} canMaintain={canMaintain} disabled={!role} onSaved={saved} /></div>
+        <MaterialDialog wsId={wsId} canMaintain={canMaintain} disabled={!role} onSaved={saved} />
       } />
       <div className="grid min-h-0 flex-1 gap-4 overflow-auto p-4 md:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.5fr)] md:p-6">
         <section aria-label={t($ => $.title)} className="min-w-0">
@@ -150,11 +126,6 @@ function WorkspaceMaterials({ wsId, candidateId, extractionId }: { wsId: string;
           )}
         </section>
       </div>
-      <TrainingProcesses wsId={wsId} />
-      <OntologyGovernance wsId={wsId} />
-      <OntologyRoleBindings wsId={wsId} />
-      <AppLink className="w-fit font-medium underline" href={`${paths.chat()}?ontology=new`}>{t($ => $.chat.start)}</AppLink>
-      <OntologyExtractionPanel wsId={wsId} materials={materials.data?.items ?? []} canMaintain={canMaintain} />
     </div>
   );
 }

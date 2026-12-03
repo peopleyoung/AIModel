@@ -204,7 +204,6 @@ func daemonHTTPClientCapabilities() string {
 
 func daemonCommonCapabilities() []string {
 	return []string{
-		"ontology-behaviors-v1",
 		protocol.DaemonCapabilityNativeRuntimeV1,
 		protocol.DaemonCapabilitySkillBundlesV1,
 		protocol.DaemonCapabilityCoalescedCommentsV1,

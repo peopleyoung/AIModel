@@ -2,37 +2,17 @@
 SELECT asset_id FROM asset_version WHERE workspace_id=$1 AND id=$2;
 
 -- name: GetAssetTrainingApproval :one
-SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL;
+SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL;
 
 -- name: CreateAssetTrainingApproval :one
 INSERT INTO asset_training_approval(id,workspace_id,version_id,manifest_digest,actor_id,rationale)
 VALUES($1,$2,$3,$4,$5,$6)
-ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE process_id IS NULL AND revoked_at IS NULL
+ON CONFLICT (workspace_id,version_id,manifest_digest) WHERE revoked_at IS NULL
 DO UPDATE SET rationale=asset_training_approval.rationale RETURNING *;
 
 -- name: RevokeAssetTrainingApproval :exec
 UPDATE asset_training_approval SET revoked_at=now()
-WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND process_id IS NULL AND revoked_at IS NULL;
-
--- name: GetScopedTrainingApproval :one
-SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2 AND scope_digest=$3
-ORDER BY (revoked_at IS NULL) DESC, created_at DESC, id DESC LIMIT 1;
-
--- name: ListScopedTrainingApprovals :many
-SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
-ORDER BY created_at DESC,id DESC LIMIT 25;
-
--- name: GetScopedTrainingApprovalOperation :one
-SELECT * FROM asset_training_approval WHERE workspace_id=$1 AND process_id=$2
-AND (authorize_operation_id=$3 OR revoke_operation_id=$3);
-
--- name: CreateScopedTrainingApproval :one
-INSERT INTO asset_training_approval (id,workspace_id,version_id,manifest_digest,actor_id,rationale,process_id,scope_digest,scope_document,authorize_operation_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *;
-
--- name: RevokeScopedTrainingApproval :one
-UPDATE asset_training_approval SET revoked_at=now(),revoked_by=$3,revocation_reason=$4,revoke_operation_id=$5
-WHERE workspace_id=$1 AND id=$2 AND process_id IS NOT NULL AND revoked_at IS NULL RETURNING *;
+WHERE workspace_id=$1 AND version_id=$2 AND manifest_digest=$3 AND revoked_at IS NULL;
 
 -- name: CreateAssetTrainingRun :one
 INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,output_asset_id,output_version_id)
@@ -68,7 +48,6 @@ WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND state=$4 AND lease_until>
 -- name: SaveAssetTrainingProgress :one
 UPDATE asset_training_run SET state=sqlc.arg(next_state),job_id=sqlc.arg(job_id),
  result=sqlc.narg(result),output_declaration=sqlc.narg(output_declaration),
- executor_state=sqlc.arg(executor_state),executor_observed_at=sqlc.narg(executor_observed_at),
  error_code=sqlc.arg(error_code),poll_at=now()+interval '10 seconds',
  finished_at=CASE WHEN sqlc.arg(next_state)::text IN ('succeeded','failed','cancelled') THEN now() ELSE NULL END,
  lease_token=NULL,lease_until=NULL,updated_at=now()
@@ -79,24 +58,9 @@ AND lease_until>now() AND state=sqlc.arg(expected_state) RETURNING *;
 UPDATE asset_training_run SET output_declaration=$4,updated_at=now()
 WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='collecting' AND output_declaration IS NULL RETURNING *;
 
--- name: MarkProcessTrainingDispatch :one
-UPDATE asset_training_run SET dispatch_attempted=true,updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND lease_token=$3 AND lease_until>now() AND state='preparing' AND process_id IS NOT NULL RETURNING id;
-
 -- name: CancelAssetTrainingRun :one
 UPDATE asset_training_run SET state='cancelling',cancel_reason=$3,poll_at=now(),updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting') RETURNING *;
-
--- name: RequestLeasedTrainingCancellation :one
-UPDATE asset_training_run SET state='cancelling',cancel_reason=sqlc.arg(reason),error_code=sqlc.arg(reason),
- poll_at=now()+interval '10 seconds',lease_token=NULL,lease_until=NULL,updated_at=now()
-WHERE workspace_id=sqlc.arg(workspace_id) AND id=sqlc.arg(id) AND lease_token=sqlc.arg(lease_token)
-AND lease_until>now() AND state=sqlc.arg(expected_state) RETURNING id;
-
--- name: ReconcileProcessTrainingRunSoon :one
-UPDATE asset_training_run SET poll_at=now()
-WHERE workspace_id=$1 AND id=$2 AND process_id IS NOT NULL
-AND state IN ('preparing','running','collecting','cancelling') RETURNING id;
+WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','preparing','running','collecting','cancelling') RETURNING *;
 
 -- name: ListAssetEvaluations :many
 SELECT * FROM asset_evaluation WHERE workspace_id=$1 AND model_version_id=$2 ORDER BY created_at,id LIMIT 100;
@@ -107,16 +71,3 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (workspace_id,tra
 
 -- name: PruneDeletedWorkspaceTrainingRun :exec
 DELETE FROM asset_training_run r WHERE r.id=$1 AND r.state IN ('succeeded','failed','cancelled') AND NOT EXISTS(SELECT 1 FROM workspace w WHERE w.id=r.workspace_id);
-
--- name: CreateProcessTrainingRun :one
-INSERT INTO asset_training_run(id,workspace_id,actor_id,client_token,runner_id,spec,spec_digest,inputs,
- output_asset_id,output_version_id,process_id,plan_digest,process_context)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *;
-
--- name: GetProcessTrainingRunByPlan :one
-SELECT * FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2 AND plan_digest=$3;
-
--- name: ListProcessTrainingRuns :many
-SELECT * FROM asset_training_run WHERE workspace_id=$1 AND process_id=$2
-AND (sqlc.narg(before_id)::uuid IS NULL OR id<sqlc.narg(before_id)::uuid)
-ORDER BY id DESC LIMIT sqlc.arg(page_limit);

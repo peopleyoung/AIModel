@@ -308,52 +308,39 @@ type AssetRelation struct {
 }
 
 type AssetTrainingApproval struct {
-	ID                   pgtype.UUID        `json:"id"`
-	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
-	VersionID            pgtype.UUID        `json:"version_id"`
-	ManifestDigest       string             `json:"manifest_digest"`
-	ActorID              pgtype.UUID        `json:"actor_id"`
-	Rationale            string             `json:"rationale"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	RevokedAt            pgtype.Timestamptz `json:"revoked_at"`
-	ProcessID            pgtype.UUID        `json:"process_id"`
-	ScopeDigest          pgtype.Text        `json:"scope_digest"`
-	ScopeDocument        []byte             `json:"scope_document"`
-	AuthorizeOperationID pgtype.UUID        `json:"authorize_operation_id"`
-	RevokeOperationID    pgtype.UUID        `json:"revoke_operation_id"`
-	RevokedBy            pgtype.UUID        `json:"revoked_by"`
-	RevocationReason     pgtype.Text        `json:"revocation_reason"`
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	VersionID      pgtype.UUID        `json:"version_id"`
+	ManifestDigest string             `json:"manifest_digest"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	Rationale      string             `json:"rationale"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
 }
 
 type AssetTrainingRun struct {
-	ID                 pgtype.UUID        `json:"id"`
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	ActorID            pgtype.UUID        `json:"actor_id"`
-	ClientToken        pgtype.UUID        `json:"client_token"`
-	RunnerID           string             `json:"runner_id"`
-	Spec               []byte             `json:"spec"`
-	SpecDigest         string             `json:"spec_digest"`
-	Inputs             []byte             `json:"inputs"`
-	State              string             `json:"state"`
-	JobID              string             `json:"job_id"`
-	OutputAssetID      pgtype.UUID        `json:"output_asset_id"`
-	OutputVersionID    pgtype.UUID        `json:"output_version_id"`
-	OutputDeclaration  []byte             `json:"output_declaration"`
-	Result             []byte             `json:"result"`
-	CancelReason       string             `json:"cancel_reason"`
-	ErrorCode          string             `json:"error_code"`
-	LeaseToken         pgtype.UUID        `json:"lease_token"`
-	LeaseUntil         pgtype.Timestamptz `json:"lease_until"`
-	PollAt             pgtype.Timestamptz `json:"poll_at"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	FinishedAt         pgtype.Timestamptz `json:"finished_at"`
-	ProcessID          pgtype.UUID        `json:"process_id"`
-	PlanDigest         pgtype.Text        `json:"plan_digest"`
-	ProcessContext     []byte             `json:"process_context"`
-	DispatchAttempted  bool               `json:"dispatch_attempted"`
-	ExecutorState      string             `json:"executor_state"`
-	ExecutorObservedAt pgtype.Timestamptz `json:"executor_observed_at"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ActorID           pgtype.UUID        `json:"actor_id"`
+	ClientToken       pgtype.UUID        `json:"client_token"`
+	RunnerID          string             `json:"runner_id"`
+	Spec              []byte             `json:"spec"`
+	SpecDigest        string             `json:"spec_digest"`
+	Inputs            []byte             `json:"inputs"`
+	State             string             `json:"state"`
+	JobID             string             `json:"job_id"`
+	OutputAssetID     pgtype.UUID        `json:"output_asset_id"`
+	OutputVersionID   pgtype.UUID        `json:"output_version_id"`
+	OutputDeclaration []byte             `json:"output_declaration"`
+	Result            []byte             `json:"result"`
+	CancelReason      string             `json:"cancel_reason"`
+	ErrorCode         string             `json:"error_code"`
+	LeaseToken        pgtype.UUID        `json:"lease_token"`
+	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
+	PollAt            pgtype.Timestamptz `json:"poll_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
 }
 
 type AssetUploadPart struct {
@@ -774,25 +761,23 @@ type ChatPinnedAgent struct {
 }
 
 type ChatSession struct {
-	ID                   pgtype.UUID        `json:"id"`
-	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
-	AgentID              pgtype.UUID        `json:"agent_id"`
-	CreatorID            pgtype.UUID        `json:"creator_id"`
-	Title                string             `json:"title"`
-	SessionID            pgtype.Text        `json:"session_id"`
-	WorkDir              pgtype.Text        `json:"work_dir"`
-	Status               string             `json:"status"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	UnreadSince          pgtype.Timestamptz `json:"unread_since"`
-	RuntimeID            pgtype.UUID        `json:"runtime_id"`
-	LastReadAt           pgtype.Timestamptz `json:"last_read_at"`
-	IsAgentIntro         bool               `json:"is_agent_intro"`
-	PinnedAt             pgtype.Timestamptz `json:"pinned_at"`
-	ProjectID            pgtype.UUID        `json:"project_id"`
-	ExplicitlyCreatedAt  pgtype.Timestamptz `json:"explicitly_created_at"`
-	OntologyMode         bool               `json:"ontology_mode"`
-	OntologyExtractionID pgtype.UUID        `json:"ontology_extraction_id"`
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	AgentID             pgtype.UUID        `json:"agent_id"`
+	CreatorID           pgtype.UUID        `json:"creator_id"`
+	Title               string             `json:"title"`
+	SessionID           pgtype.Text        `json:"session_id"`
+	WorkDir             pgtype.Text        `json:"work_dir"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	UnreadSince         pgtype.Timestamptz `json:"unread_since"`
+	RuntimeID           pgtype.UUID        `json:"runtime_id"`
+	LastReadAt          pgtype.Timestamptz `json:"last_read_at"`
+	IsAgentIntro        bool               `json:"is_agent_intro"`
+	PinnedAt            pgtype.Timestamptz `json:"pinned_at"`
+	ProjectID           pgtype.UUID        `json:"project_id"`
+	ExplicitlyCreatedAt pgtype.Timestamptz `json:"explicitly_created_at"`
 }
 
 type ClientUsageDaily struct {
@@ -1449,80 +1434,6 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
-type OntologyBehaviorOperation struct {
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	TaskID        pgtype.UUID        `json:"task_id"`
-	Attempt       int32              `json:"attempt"`
-	DispatchedAt  pgtype.Timestamptz `json:"dispatched_at"`
-	OperationID   pgtype.UUID        `json:"operation_id"`
-	RequestDigest string             `json:"request_digest"`
-	Document      []byte             `json:"document"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-}
-
-type OntologyCandidateRevision struct {
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	ExtractionID pgtype.UUID        `json:"extraction_id"`
-	Revision     int32              `json:"revision"`
-	ClientToken  pgtype.UUID        `json:"client_token"`
-	CreatedBy    pgtype.UUID        `json:"created_by"`
-	Reason       string             `json:"reason"`
-	Digest       string             `json:"digest"`
-	Document     []byte             `json:"document"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-}
-
-type OntologyExtraction struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	TaskID      pgtype.UUID        `json:"task_id"`
-	ClientToken pgtype.UUID        `json:"client_token"`
-	InputDigest string             `json:"input_digest"`
-	Sources     []byte             `json:"sources"`
-	State       string             `json:"state"`
-	Document    []byte             `json:"document"`
-	Operation   string             `json:"operation"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	LeaseUntil  pgtype.Timestamptz `json:"lease_until"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	BuildID     pgtype.UUID        `json:"build_id"`
-}
-
-type OntologyPublication struct {
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	ExtractionID    pgtype.UUID        `json:"extraction_id"`
-	Version         int32              `json:"version"`
-	ReviewID        pgtype.UUID        `json:"review_id"`
-	CandidateDigest string             `json:"candidate_digest"`
-	Document        []byte             `json:"document"`
-	PublishedBy     pgtype.UUID        `json:"published_by"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-}
-
-type OntologyRoleBinding struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	SquadID     pgtype.UUID        `json:"squad_id"`
-	AgentID     pgtype.UUID        `json:"agent_id"`
-	Revision    int32              `json:"revision"`
-	ClientToken pgtype.UUID        `json:"client_token"`
-	InputDigest string             `json:"input_digest"`
-	Document    []byte             `json:"document"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type OntologyRunBinding struct {
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	TaskID       pgtype.UUID        `json:"task_id"`
-	Attempt      int32              `json:"attempt"`
-	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
-	Document     []byte             `json:"document"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-}
-
 type OntologySourceMaterial struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -1887,47 +1798,6 @@ type SquadMember struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
-type StageReview struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ID                pgtype.UUID        `json:"id"`
-	OperationID       pgtype.UUID        `json:"operation_id"`
-	Checkpoint        string             `json:"checkpoint"`
-	SubjectType       string             `json:"subject_type"`
-	SubjectID         pgtype.UUID        `json:"subject_id"`
-	Action            string             `json:"action"`
-	ContentDigest     string             `json:"content_digest"`
-	OntologyVersion   string             `json:"ontology_version"`
-	ConnectorVersions []byte             `json:"connector_versions"`
-	TargetState       string             `json:"target_state"`
-	Scope             []byte             `json:"scope"`
-	PolicyRevision    int32              `json:"policy_revision"`
-	RequestedBy       pgtype.UUID        `json:"requested_by"`
-	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	Document          []byte             `json:"document"`
-}
-
-type StageReviewEvent struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ReviewID    pgtype.UUID        `json:"review_id"`
-	Sequence    int32              `json:"sequence"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	ActorID     pgtype.UUID        `json:"actor_id"`
-	Origin      string             `json:"origin"`
-	State       string             `json:"state"`
-	Reason      string             `json:"reason"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type StageReviewPolicy struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Checkpoint  string             `json:"checkpoint"`
-	Revision    int32              `json:"revision"`
-	ReviewerIds []pgtype.UUID      `json:"reviewer_ids"`
-	ChangedBy   pgtype.UUID        `json:"changed_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
 type SysCronExecution struct {
 	ID           pgtype.UUID        `json:"id"`
 	JobName      string             `json:"job_name"`
@@ -2059,212 +1929,6 @@ type TaskUsageHourlyRollupState struct {
 	LastRunFinishedAt pgtype.Timestamptz `json:"last_run_finished_at"`
 	LastRunRows       int64              `json:"last_run_rows"`
 	LastError         pgtype.Text        `json:"last_error"`
-}
-
-type TrainingDatasetRevision struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ProcessID   pgtype.UUID        `json:"process_id"`
-	Revision    int32              `json:"revision"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	InputDigest string             `json:"input_digest"`
-	Document    []byte             `json:"document"`
-	ChangedBy   pgtype.UUID        `json:"changed_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingDeployment struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ProcessID         pgtype.UUID        `json:"process_id"`
-	ID                pgtype.UUID        `json:"id"`
-	OperationID       pgtype.UUID        `json:"operation_id"`
-	ReviewID          pgtype.UUID        `json:"review_id"`
-	TargetEnvironment string             `json:"target_environment"`
-	TargetService     string             `json:"target_service"`
-	InitiatedBy       pgtype.UUID        `json:"initiated_by"`
-	RequestDigest     string             `json:"request_digest"`
-	State             string             `json:"state"`
-	Document          []byte             `json:"document"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	BatchIndex        int32              `json:"batch_index"`
-}
-
-type TrainingEvaluationEvidence struct {
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	RunID         pgtype.UUID        `json:"run_id"`
-	ID            pgtype.UUID        `json:"id"`
-	RequestDigest string             `json:"request_digest"`
-	RecordedBy    pgtype.UUID        `json:"recorded_by"`
-	Document      []byte             `json:"document"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingFeedbackRevision struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	ProcessID          pgtype.UUID        `json:"process_id"`
-	DeploymentID       pgtype.UUID        `json:"deployment_id"`
-	FeedbackID         pgtype.UUID        `json:"feedback_id"`
-	Revision           int32              `json:"revision"`
-	OperationID        pgtype.UUID        `json:"operation_id"`
-	ActorID            pgtype.UUID        `json:"actor_id"`
-	AccessScope        string             `json:"access_scope"`
-	State              string             `json:"state"`
-	SampleSha256       string             `json:"sample_sha256"`
-	CandidateVersionID pgtype.UUID        `json:"candidate_version_id"`
-	InputDigest        string             `json:"input_digest"`
-	ContentDigest      string             `json:"content_digest"`
-	Document           []byte             `json:"document"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingIteration struct {
-	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
-	ProcessID               pgtype.UUID        `json:"process_id"`
-	ID                      pgtype.UUID        `json:"id"`
-	RequestedBy             pgtype.UUID        `json:"requested_by"`
-	OperationID             pgtype.UUID        `json:"operation_id"`
-	RequestDigest           string             `json:"request_digest"`
-	ProposalDigest          string             `json:"proposal_digest"`
-	Document                []byte             `json:"document"`
-	SuccessorID             pgtype.UUID        `json:"successor_id"`
-	ConfirmationOperationID pgtype.UUID        `json:"confirmation_operation_id"`
-	ConfirmedBy             pgtype.UUID        `json:"confirmed_by"`
-	ConfirmedAt             pgtype.Timestamptz `json:"confirmed_at"`
-	CreatedAt               pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingMonitorPolicy struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	TargetEnvironment  string             `json:"target_environment"`
-	TargetService      string             `json:"target_service"`
-	ConnectorVersion   string             `json:"connector_version"`
-	TargetPolicyDigest string             `json:"target_policy_digest"`
-	Revision           int32              `json:"revision"`
-	ConfiguredBy       pgtype.UUID        `json:"configured_by"`
-	Rules              []byte             `json:"rules"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-}
-
-type TrainingMonitorSignal struct {
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	DeploymentID pgtype.UUID        `json:"deployment_id"`
-	SignalID     string             `json:"signal_id"`
-	Kind         string             `json:"kind"`
-	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
-	RecordedAt   pgtype.Timestamptz `json:"recorded_at"`
-	Document     []byte             `json:"document"`
-}
-
-type TrainingPlanRevision struct {
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	ProcessID     pgtype.UUID        `json:"process_id"`
-	Revision      int32              `json:"revision"`
-	OperationID   pgtype.UUID        `json:"operation_id"`
-	RequestDigest string             `json:"request_digest"`
-	Document      []byte             `json:"document"`
-	ChangedBy     pgtype.UUID        `json:"changed_by"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingProcess struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	SquadID     pgtype.UUID        `json:"squad_id"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	ClientToken pgtype.UUID        `json:"client_token"`
-	InputDigest string             `json:"input_digest"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingProcessHandoff struct {
-	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
-	ProcessID             pgtype.UUID        `json:"process_id"`
-	ID                    pgtype.UUID        `json:"id"`
-	TaskID                pgtype.UUID        `json:"task_id"`
-	RequestedBy           pgtype.UUID        `json:"requested_by"`
-	RecipientUserID       pgtype.UUID        `json:"recipient_user_id"`
-	OperationID           pgtype.UUID        `json:"operation_id"`
-	RequestDigest         string             `json:"request_digest"`
-	Document              []byte             `json:"document"`
-	State                 string             `json:"state"`
-	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	ResolvedAt            pgtype.Timestamptz `json:"resolved_at"`
-	ResolvedBy            pgtype.UUID        `json:"resolved_by"`
-	ResolutionOperationID pgtype.UUID        `json:"resolution_operation_id"`
-	ResolutionReason      string             `json:"resolution_reason"`
-	ClaimAttempt          pgtype.Int4        `json:"claim_attempt"`
-	ClaimDispatchedAt     pgtype.Timestamptz `json:"claim_dispatched_at"`
-}
-
-type TrainingProcessIssue struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	IssueID     pgtype.UUID        `json:"issue_id"`
-	ProcessID   pgtype.UUID        `json:"process_id"`
-	LinkedBy    pgtype.UUID        `json:"linked_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingProcessRevision struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ProcessID   pgtype.UUID        `json:"process_id"`
-	Revision    int32              `json:"revision"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	InputDigest string             `json:"input_digest"`
-	Document    []byte             `json:"document"`
-	ChangedBy   pgtype.UUID        `json:"changed_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingProcessTask struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ProcessID   pgtype.UUID        `json:"process_id"`
-	TaskID      pgtype.UUID        `json:"task_id"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	LinkedBy    pgtype.UUID        `json:"linked_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	InputDigest string             `json:"input_digest"`
-}
-
-type TrainingReleasePause struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ID                pgtype.UUID        `json:"id"`
-	DeploymentID      pgtype.UUID        `json:"deployment_id"`
-	TargetEnvironment string             `json:"target_environment"`
-	TargetService     string             `json:"target_service"`
-	PausedBy          pgtype.UUID        `json:"paused_by"`
-	Source            string             `json:"source"`
-	Reason            string             `json:"reason"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	ResumedAt         pgtype.Timestamptz `json:"resumed_at"`
-	ResumedBy         pgtype.UUID        `json:"resumed_by"`
-	ResumeOperationID pgtype.UUID        `json:"resume_operation_id"`
-	ResumeReason      pgtype.Text        `json:"resume_reason"`
-}
-
-type TrainingReleaseRevision struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ProcessID   pgtype.UUID        `json:"process_id"`
-	Revision    int32              `json:"revision"`
-	ID          pgtype.UUID        `json:"id"`
-	OperationID pgtype.UUID        `json:"operation_id"`
-	InputDigest string             `json:"input_digest"`
-	ChangedBy   pgtype.UUID        `json:"changed_by"`
-	Document    []byte             `json:"document"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-type TrainingRollback struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ProcessID         pgtype.UUID        `json:"process_id"`
-	DeploymentID      pgtype.UUID        `json:"deployment_id"`
-	PauseID           pgtype.UUID        `json:"pause_id"`
-	ID                pgtype.UUID        `json:"id"`
-	OperationID       pgtype.UUID        `json:"operation_id"`
-	TargetEnvironment string             `json:"target_environment"`
-	TargetService     string             `json:"target_service"`
-	State             string             `json:"state"`
-	VerifiedAt        pgtype.Timestamptz `json:"verified_at"`
-	Document          []byte             `json:"document"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 type User struct {

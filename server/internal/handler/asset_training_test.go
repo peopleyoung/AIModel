@@ -22,16 +22,13 @@ import (
 
 // This executor is test-owned and never starts a process or a training job.
 type fakeTrainingExecutor struct {
-	requests          []trainingexec.Request
-	jobs              map[string]bool
-	lostEnsure        bool
-	pendingCancel     bool
-	complete          bool
-	evaluation        bool
-	outputPath        string
-	cancelReports     string
-	statusUnavailable bool
-	afterCall         func(trainingexec.Request, trainingexec.Response) trainingexec.Response
+	requests      []trainingexec.Request
+	jobs          map[string]bool
+	lostEnsure    bool
+	pendingCancel bool
+	complete      bool
+	evaluation    bool
+	outputPath    string
 }
 
 func (e *fakeTrainingExecutor) Descriptor() trainingexec.Descriptor {
@@ -51,12 +48,6 @@ func (e *fakeTrainingExecutor) Call(_ context.Context, r trainingexec.Request) (
 			return out, context.DeadlineExceeded
 		}
 	case "status":
-		if e.statusUnavailable {
-			return out, context.DeadlineExceeded
-		}
-		if !e.jobs[r.RunID] {
-			return trainingexec.Response{Version: 1, State: "not_found"}, nil
-		}
 		if e.complete {
 			out.State = "succeeded"
 			name := e.outputPath
@@ -74,16 +65,11 @@ func (e *fakeTrainingExecutor) Call(_ context.Context, r trainingexec.Request) (
 			}
 		}
 	case "cancel":
-		if e.cancelReports != "" {
-			out.State = e.cancelReports
-		} else if !e.pendingCancel {
+		if !e.pendingCancel {
 			out.State = "cancelled"
 		}
 	default:
 		return out, trainingexec.ErrProtocol
-	}
-	if e.afterCall != nil {
-		out = e.afterCall(r, out)
 	}
 	return out, nil
 }

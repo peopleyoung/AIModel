@@ -10,6 +10,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -52,36 +53,29 @@ type TrainingInput struct {
 	Files          []TrainingInputFile `json:"files,omitempty"`
 }
 type TrainingRun struct {
-	ProcessContext     *ProcessTrainingRunContext `json:"process_context,omitempty"`
-	ExternalJobID      string                     `json:"external_job_id,omitempty"`
-	ExecutorState      string                     `json:"executor_state,omitempty"`
-	ExecutorObservedAt *pgtype.Timestamptz        `json:"executor_observed_at,omitempty"`
-	ID                 pgtype.UUID                `json:"id"`
-	ActorID            pgtype.UUID                `json:"actor_id"`
-	RunnerID           string                     `json:"runner_id"`
-	State              string                     `json:"state"`
-	SpecDigest         string                     `json:"spec_digest"`
-	ConfigSHA256       string                     `json:"config_sha256"`
-	CodeSHA256         string                     `json:"code_sha256"`
-	EnvironmentSHA256  string                     `json:"environment_sha256"`
-	Inputs             []TrainingInput            `json:"inputs"`
-	OutputAssetID      pgtype.UUID                `json:"output_asset_id"`
-	OutputVersionID    pgtype.UUID                `json:"output_version_id"`
-	ErrorCode          string                     `json:"error_code"`
-	CancelReason       string                     `json:"cancel_reason"`
-	CreatedAt          pgtype.Timestamptz         `json:"created_at"`
-	FinishedAt         pgtype.Timestamptz         `json:"finished_at"`
+	ID                pgtype.UUID        `json:"id"`
+	ActorID           pgtype.UUID        `json:"actor_id"`
+	RunnerID          string             `json:"runner_id"`
+	State             string             `json:"state"`
+	SpecDigest        string             `json:"spec_digest"`
+	ConfigSHA256      string             `json:"config_sha256"`
+	CodeSHA256        string             `json:"code_sha256"`
+	EnvironmentSHA256 string             `json:"environment_sha256"`
+	Inputs            []TrainingInput    `json:"inputs"`
+	OutputAssetID     pgtype.UUID        `json:"output_asset_id"`
+	OutputVersionID   pgtype.UUID        `json:"output_version_id"`
+	ErrorCode         string             `json:"error_code"`
+	CancelReason      string             `json:"cancel_reason"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
 }
 type AssetTrainingService struct {
-	Queries              *db.Queries
-	TxStarter            TxStarter
-	Transfers            *AssetTransferService
-	Executors            map[string]trainingexec.Executor
-	PlanningLimits       map[string]trainingexec.Resources
-	PlanningConfigKeys   map[string][]string
-	ProcessPreannotation *PreannotationService
-	Root                 string
-	OnChanged            func(workspaceID, assetID string)
+	Queries   *db.Queries
+	TxStarter TxStarter
+	Transfers *AssetTransferService
+	Executors map[string]trainingexec.Executor
+	Root      string
+	OnChanged func(workspaceID, assetID string)
 }
 
 func trainingHash(raw []byte) string { h := sha256.Sum256(raw); return hex.EncodeToString(h[:]) }
@@ -96,22 +90,7 @@ func TrainingRunDTO(row db.AssetTrainingRun) TrainingRun {
 		inputs[i].Files = nil
 	}
 	out := TrainingRun{ID: row.ID, ActorID: row.ActorID, RunnerID: row.RunnerID, State: row.State, SpecDigest: row.SpecDigest, ConfigSHA256: trainingHash(spec.Config), CodeSHA256: spec.CodeSHA256, EnvironmentSHA256: spec.EnvironmentSHA256, Inputs: inputs, ErrorCode: row.ErrorCode, CancelReason: row.CancelReason, CreatedAt: row.CreatedAt, FinishedAt: row.FinishedAt}
-	if row.ProcessID.Valid {
-		pinned := trainingexec.Descriptor{ID: row.RunnerID, CodeSHA256: spec.CodeSHA256, EnvironmentSHA256: spec.EnvironmentSHA256}
-		if normalizeTrainingSpec(&spec, pinned) == nil {
-			out.ConfigSHA256 = trainingHash(spec.Config)
-		}
-		var process ProcessTrainingRunContext
-		if json.Unmarshal(row.ProcessContext, &process) == nil && process.ProcessID == row.ProcessID.String() {
-			out.ProcessContext = &process
-			out.ExternalJobID = row.JobID
-			out.ExecutorState = row.ExecutorState
-			if row.ExecutorObservedAt.Valid {
-				out.ExecutorObservedAt = &row.ExecutorObservedAt
-			}
-		}
-	}
-	if len(row.OutputDeclaration) > 0 && (!row.ProcessID.Valid || row.State == "succeeded") {
+	if len(row.OutputDeclaration) > 0 {
 		out.OutputAssetID = row.OutputAssetID
 		out.OutputVersionID = row.OutputVersionID
 	}
@@ -192,30 +171,6 @@ func (s *AssetTrainingService) captureInput(ctx context.Context, q *db.Queries, 
 	for _, f := range files {
 		size := f.SizeBytes.Int64
 		in.Files = append(in.Files, TrainingInputFile{ID: f.ID.String(), AssetFileInput: AssetFileInput{RelativePath: f.RelativePath, Role: f.Role, SizeBytes: &size, SHA256: f.Sha256.String, ContentType: f.ContentType}})
-	}
-	if role != "base_model" {
-		hashes := make([]string, 0, len(files))
-		for _, file := range files {
-			hashes = append(hashes, file.Sha256.String)
-		}
-		unreviewed, err := q.TrainingFeedbackUnreviewedHashes(ctx, db.TrainingFeedbackUnreviewedHashesParams{
-			WorkspaceID: ws, CandidateVersionID: version, Hashes: hashes,
-		})
-		if err != nil {
-			return in, err
-		}
-		if len(unreviewed) > 0 {
-			return in, ErrAssetConflict
-		}
-		if role == "evaluation" || approval {
-			feedback, err := q.TrainingFeedbackSampleHashes(ctx, db.TrainingFeedbackSampleHashesParams{WorkspaceID: ws, Hashes: hashes})
-			if err != nil {
-				return in, err
-			}
-			if len(feedback) > 0 {
-				return in, ErrAssetConflict
-			}
-		}
 	}
 	in.AssetID = asset.String()
 	if approval {
@@ -388,29 +343,10 @@ func (s *AssetTrainingService) Cancel(ctx context.Context, ws, id, actor pgtype.
 		if run.ActorID != actor && member.Role != "admin" && member.Role != "owner" {
 			return ErrAssetConflict
 		}
-		if run.State == "succeeded" || run.State == "failed" || run.State == "cancelled" || run.State == "cancelling" {
+		if run.State == "succeeded" || run.State == "failed" || run.State == "cancelled" {
 			return nil
 		}
 		_, err = q.CancelAssetTrainingRun(ctx, db.CancelAssetTrainingRunParams{WorkspaceID: ws, ID: id, CancelReason: "user_requested"})
-		return err
-	})
-}
-
-func (s *AssetTrainingService) ReconcileProcessRunSoon(ctx context.Context, ws, id, actor pgtype.UUID) error {
-	return s.transaction(ctx, ws, actor, func(q *db.Queries, member db.Member) error {
-		run, err := q.LockAssetTrainingRun(ctx, db.LockAssetTrainingRunParams{WorkspaceID: ws, ID: id})
-		if err != nil {
-			return err
-		}
-		if !run.ProcessID.Valid {
-			return pgx.ErrNoRows
-		}
-		if run.ActorID != actor && member.Role != "admin" && member.Role != "owner" {
-			return ErrAssetConflict
-		}
-		if _, err = q.ReconcileProcessTrainingRunSoon(ctx, db.ReconcileProcessTrainingRunSoonParams{WorkspaceID: ws, ID: id}); errors.Is(err, pgx.ErrNoRows) {
-			return ErrAssetConflict
-		}
 		return err
 	})
 }
@@ -418,15 +354,6 @@ func (s *AssetTrainingService) currentTrainingInputs(ctx context.Context, q *db.
 	var inputs []TrainingInput
 	if json.Unmarshal(run.Inputs, &inputs) != nil || len(inputs) == 0 || len(inputs) > 3 {
 		return nil, ErrAssetInvalid
-	}
-	if run.ProcessID.Valid {
-		var fixed ProcessTrainingRunContext
-		if json.Unmarshal(run.ProcessContext, &fixed) != nil {
-			return nil, ErrAssetConflict
-		}
-		if err := s.verifyProcessTrainingRun(ctx, q, run, fixed); err != nil {
-			return nil, err
-		}
 	}
 	for _, in := range inputs {
 		current, err := s.captureInput(ctx, q, run.WorkspaceID, TrainingReference{in.VersionID, in.ManifestDigest}, in.Role, in.ApprovalID != "")
@@ -457,18 +384,13 @@ func (s *AssetTrainingService) List(ctx context.Context, ws, version pgtype.UUID
 	if err != nil {
 		return out, err
 	}
-	return trainingRunPage(rows, scope, limit), nil
-}
-
-func trainingRunPage(rows []db.AssetTrainingRun, scope string, limit int32) AssetPage[TrainingRun] {
-	out := AssetPage[TrainingRun]{Items: []TrainingRun{}}
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
 		last := rows[len(rows)-1]
-		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, ID: last.ID.String(), Time: last.CreatedAt.Time})
+		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, ID: last.ID.String(), Time: time.Now()})
 	}
 	for _, row := range rows {
 		out.Items = append(out.Items, TrainingRunDTO(row))
 	}
-	return out
+	return out, nil
 }

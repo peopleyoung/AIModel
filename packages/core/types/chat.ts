@@ -83,14 +83,6 @@ export interface ChatChannelSource {
   route_revision: number;
 }
 
-export interface CreateChatSessionInput {
-  agent_id: string;
-  title?: string;
-  project_id?: string | null;
-  ontology_mode?: boolean;
-  ontology_extraction_id?: string;
-}
-
 export interface ChatSession {
   id: string;
   workspace_id: string;
@@ -100,8 +92,6 @@ export interface ChatSession {
    *  conversation uses workspace context only; optional for older servers. */
   project_id?: string | null;
   title: string;
-  ontology_mode?: boolean;
-  ontology_extraction_id?: string | null;
   status: "active" | "archived";
   /** True when the session has any unread assistant replies. List-only.
    *  Convenience for `unread_count > 0`. */

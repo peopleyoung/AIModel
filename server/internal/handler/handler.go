@@ -205,26 +205,23 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
-	OntologyExtractions         *service.OntologyExtractionService
-	AssetTransfers              *service.AssetTransferService
-	AssetTraining               *service.AssetTrainingService
-	Preannotation               *service.PreannotationService
-	TrainingReleaseTargets      service.TrainingReleaseTargets
-	TrainingDeploymentConnector service.TrainingDeploymentConnector
-	Queries                     *db.Queries
-	ReadSelector                *dbreader.Selector
-	DB                          dbExecutor
-	TxStarter                   txStarter
-	Hub                         *realtime.Hub
-	DaemonHub                   *daemonws.Hub
-	DaemonProfileRefresh        RuntimeProfileRefreshNotifier
-	DaemonWorkspaceRefresh      WorkspaceSetRefreshNotifier
-	DaemonRuntimeGone           RuntimeGoneNotifier
-	Bus                         *events.Bus
-	TaskService                 *service.TaskService
-	PluginService               *service.PluginService
-	IssueService                *service.IssueService
-	AutopilotService            *service.AutopilotService
+	AssetTransfers         *service.AssetTransferService
+	AssetTraining          *service.AssetTrainingService
+	Preannotation          *service.PreannotationService
+	Queries                *db.Queries
+	ReadSelector           *dbreader.Selector
+	DB                     dbExecutor
+	TxStarter              txStarter
+	Hub                    *realtime.Hub
+	DaemonHub              *daemonws.Hub
+	DaemonProfileRefresh   RuntimeProfileRefreshNotifier
+	DaemonWorkspaceRefresh WorkspaceSetRefreshNotifier
+	DaemonRuntimeGone      RuntimeGoneNotifier
+	Bus                    *events.Bus
+	TaskService            *service.TaskService
+	PluginService          *service.PluginService
+	IssueService           *service.IssueService
+	AutopilotService       *service.AutopilotService
 	// Entitlements supplies workspace-scoped commercial gates. A nil provider
 	// preserves self-hosted behavior without extra reads.
 	Entitlements entitlement.Provider
