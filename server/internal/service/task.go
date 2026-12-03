@@ -2339,6 +2339,31 @@ func (s *TaskService) SendDirectChatMessage(
 	uploaderType string,
 	uploaderID pgtype.UUID,
 ) (*DirectChatSendResult, error) {
+	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, OntologyChatStart{})
+}
+
+func (s *TaskService) SendOntologyChatMessage(
+	ctx context.Context,
+	session db.ChatSession,
+	agent db.Agent,
+	content string,
+	attachmentIDs []pgtype.UUID,
+	start OntologyChatStart,
+) (*DirectChatSendResult, error) {
+	return s.sendDirectChatMessage(ctx, session, agent, session.CreatorID, content, attachmentIDs, "member", session.CreatorID, start)
+}
+
+func (s *TaskService) sendDirectChatMessage(
+	ctx context.Context,
+	session db.ChatSession,
+	agent db.Agent,
+	initiatorUserID pgtype.UUID,
+	content string,
+	attachmentIDs []pgtype.UUID,
+	uploaderType string,
+	uploaderID pgtype.UUID,
+	ontology OntologyChatStart,
+) (*DirectChatSendResult, error) {
 	// Build the per-task Composio overlay before the transaction — it can do
 	// network I/O and must not run with a DB transaction open.
 	overlay := s.buildRuntimeMCPOverlay(ctx, initiatorUserID, agent)
@@ -2384,6 +2409,16 @@ func (s *TaskService) SendDirectChatMessage(
 		}
 		if !carrier.RuntimeID.Valid {
 			return ErrChatTaskAgentNoRuntime
+		}
+
+		if currentSession.OntologyMode {
+			runtime, err := qtx.GetAgentRuntime(ctx, carrier.RuntimeID)
+			if err != nil {
+				return fmt.Errorf("load ontology chat runtime: %w", err)
+			}
+			if runtime.Provider != "native" {
+				return ErrOntologyChatRuntime
+			}
 		}
 
 		// The database status of every newly-created task is "queued" until a
@@ -2505,6 +2540,12 @@ func (s *TaskService) SendDirectChatMessage(
 						}
 					}
 				}
+			}
+		}
+
+		if currentSession.OntologyMode {
+			if err := ontology.attach(ctx, qtx, currentSession, attachmentIDs, out.BoundAttachmentIDs); err != nil {
+				return err
 			}
 		}
 

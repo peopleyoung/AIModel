@@ -900,5 +900,21 @@
       "maintainers": "维护人员",
       "unknown": "未知访问范围"
     }
+  },
+  "chat": {
+    "start": "本体澄清",
+    "title": "业务本体澄清",
+    "upload_help": "在首条消息中上传 UTF-8 文档，支持 TXT、Markdown、CSV、TSV、JSON、YAML、XML 和 SQL。单个文件最多 1 MiB，最多 16 个文件，合计最多 4 MiB。文档快照对工作区成员可见，并由已配置的模型和抽取服务处理。",
+    "processing": "正在处理材料…",
+    "waiting": "等待澄清",
+    "continue": "继续澄清",
+    "continue_message": "请从当前本体抽取步骤继续。",
+    "confirm_review": "确认审核",
+    "review_details": "查看审核详情",
+    "review_candidate": "审核候选本体",
+    "blocked": "抽取遇到阻塞。",
+    "start_error": "无法开始本体澄清。",
+    "native_required": "请选择连接到内置运行时的智能体。",
+    "source_error": "请在首条消息中上传受支持的 UTF-8 文档。单个文件最多 1 MiB，最多 16 个文件，合计最多 4 MiB。"
   }
 }

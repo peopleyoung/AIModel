@@ -5,6 +5,7 @@ import { chatKeys, sortChatSessions, QUICK_ACTIONS_PENDING_TIMEOUT_MS } from "./
 import { createLogger } from "../logger";
 import type {
   ChatSession,
+  CreateChatSessionInput,
   ChatPinnedAgent,
   ChatDraftRestoresResponse,
   ChatQuickActionsPendingState,
@@ -106,7 +107,7 @@ export function useCreateChatSession() {
   const wsId = useWorkspaceId();
 
   return useMutation({
-    mutationFn: (data: { agent_id: string; title?: string; project_id?: string | null }) => {
+    mutationFn: (data: CreateChatSessionInput) => {
       logger.info("createChatSession.start", {
         agent_id: data.agent_id,
         project_id: data.project_id,
@@ -115,6 +116,11 @@ export function useCreateChatSession() {
       return api.createChatSession(data);
     },
     onSuccess: (session) => {
+      if (session.ontology_mode === true) {
+        qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), (sessions) =>
+          sessions && !sessions.some((item) => item.id === session.id) ? [session, ...sessions] : sessions,
+        );
+      }
       logger.info("createChatSession.success", { sessionId: session.id, agentId: session.agent_id });
     },
     onError: (err) => {

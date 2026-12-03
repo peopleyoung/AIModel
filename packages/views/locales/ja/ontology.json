@@ -900,5 +900,21 @@
       "maintainers": "メンテナー",
       "unknown": "不明なアクセス範囲"
     }
+  },
+  "chat": {
+    "start": "オントロジーを明確化",
+    "title": "業務オントロジーの明確化",
+    "upload_help": "最初のメッセージに UTF-8 文書を添付してください。対応形式は TXT、Markdown、CSV、TSV、JSON、YAML、XML、SQL です。1 ファイル 1 MiB、最大 16 ファイル、合計 4 MiB まで。文書のスナップショットはワークスペースで共有され、設定済みのモデルと抽出サービスで処理されます。",
+    "processing": "資料を処理しています…",
+    "waiting": "確認待ち",
+    "continue": "明確化を続ける",
+    "continue_message": "オントロジー抽出の現在のステップから続けてください。",
+    "confirm_review": "レビューを承認",
+    "review_details": "レビューの詳細",
+    "review_candidate": "候補をレビュー",
+    "blocked": "抽出が停止しています。",
+    "start_error": "オントロジーの会話を開始できませんでした。",
+    "native_required": "組み込みランタイムに接続されたエージェントを選択してください。",
+    "source_error": "最初のメッセージに対応する UTF-8 文書を添付してください。1 ファイル 1 MiB、最大 16 ファイル、合計 4 MiB まで。"
   }
 }

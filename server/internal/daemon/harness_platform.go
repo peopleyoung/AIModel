@@ -51,6 +51,9 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	if taskCanUploadArtifact(task) {
 		tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
 	}
+	if task.OntologyExtractionID != "" {
+		tools = []map[string]any{extractionTool, descriptor("multica_read_attachment", "Read a document attached to this conversation.", attachmentSchema)}
+	}
 	if task.Ontology != nil {
 		tools = []map[string]any{descriptor("multica_get_role_view", "Read fixed role definitions, executable mappings, connector contracts and block reasons for this claim. For a mapped training role, also read the current approved submission and recent runs for the linked process.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}
 		tools = append(tools, harnessBehaviorTools()...)
@@ -84,6 +87,10 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			}
 			if json.Unmarshal(request.Params, &call) != nil {
 				writePluginHookMCPError(w, request.ID, -32602, "invalid tool call")
+				return
+			}
+			if task.OntologyExtractionID != "" && call.Name != nuwa.ExtractionToolName && call.Name != "multica_read_attachment" {
+				writePluginHookMCPResult(w, request.ID, map[string]any{"content": []map[string]any{{"type": "text", "text": "tool unavailable in ontology chat"}}, "isError": true})
 				return
 			}
 			if task.Ontology != nil && call.Name != "multica_get_role_view" && call.Name != "multica_execute_behavior" && call.Name != "multica_get_behavior_operation" {
@@ -328,8 +335,12 @@ func harnessBusinessRequest(ctx context.Context, run *Client, base string, task 
 		return nil, err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
-	if err != nil || len(body) > 1<<20 {
+	limit := int64(1 << 20)
+	if task.OntologyExtractionID != "" && input.Method == http.MethodGet && u.Path == ontologyRoot+"/"+task.OntologyExtractionID {
+		limit = 4 << 20
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || int64(len(body)) > limit {
 		return nil, errors.New("business response exceeds limit")
 	}
 	if response.StatusCode >= 300 {

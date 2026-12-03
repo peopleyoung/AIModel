@@ -900,5 +900,21 @@
       "maintainers": "유지관리자",
       "unknown": "알 수 없는 접근 범위"
     }
+  },
+  "chat": {
+    "start": "온톨로지 명확화",
+    "title": "업무 온톨로지 명확화",
+    "upload_help": "첫 메시지에 UTF-8 문서를 첨부하세요. TXT, Markdown, CSV, TSV, JSON, YAML, XML, SQL을 지원합니다. 파일당 최대 1 MiB, 최대 16개, 총 4 MiB까지 첨부할 수 있습니다. 문서 스냅샷은 워크스페이스에 공유되며 설정된 모델과 추출 서비스에서 처리됩니다.",
+    "processing": "자료 처리 중…",
+    "waiting": "명확화 대기 중",
+    "continue": "명확화 계속",
+    "continue_message": "현재 온톨로지 추출 단계부터 계속해 주세요.",
+    "confirm_review": "검토 승인",
+    "review_details": "검토 세부 정보",
+    "review_candidate": "후보 검토",
+    "blocked": "추출이 중단되었습니다.",
+    "start_error": "온톨로지 대화를 시작할 수 없습니다.",
+    "native_required": "기본 제공 런타임에 연결된 에이전트를 선택하세요.",
+    "source_error": "첫 메시지에 지원되는 UTF-8 문서를 첨부하세요. 파일당 최대 1 MiB, 최대 16개, 총 4 MiB까지 첨부할 수 있습니다."
   }
 }

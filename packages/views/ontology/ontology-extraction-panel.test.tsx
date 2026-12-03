@@ -4,6 +4,17 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { OntologyExtraction, OntologySourceMaterial } from "@multica/core/ontology";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyExtractionPanel } from "./ontology-extraction-panel";
+import { NavigationProvider, type NavigationAdapter } from "../navigation";
+
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const paths = await importOriginal<typeof import("@multica/core/paths")>();
+  return { ...paths, useWorkspacePaths: () => paths.paths.workspace("test") };
+});
+
+const navigation: NavigationAdapter = {
+  push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/test/ontology",
+  searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path,
+};
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), start: vi.fn(), command: vi.fn(), candidate: vi.fn(), history: vi.fn() }));
 vi.mock("@multica/core/api", async importOriginal => ({
@@ -21,12 +32,12 @@ const extraction: OntologyExtraction = {
   sources: [{ materialId: material.id, revision: 1, sha256: "c".repeat(64) }], state: "waiting_for_answer",
   createdAt: material.createdAt, engineVersion: "0.9.8.4", metamodel: "nuwa-six-model-v1", errorCode: "",
   stages: [], cards: [{ id: "card-1", kind: "semantic", revision: 1, inputDigest: "b".repeat(64), prompt: "Clarify the repair term.", expect: { type: "object" } }],
-  artifacts: [], gaps: [], decisions: [], embedding: null,
+  artifacts: [], gaps: [], decisions: [], embedding: null, reviewProposal: null,
 };
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  renderWithI18n(<QueryClientProvider client={client}><OntologyExtractionPanel wsId="ws" materials={[material]} canMaintain={false} /></QueryClientProvider>);
+  renderWithI18n(<QueryClientProvider client={client}><NavigationProvider value={navigation}><OntologyExtractionPanel wsId="ws" materials={[material]} canMaintain={false} /></NavigationProvider></QueryClientProvider>);
   return client;
 }
 

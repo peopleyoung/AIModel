@@ -2070,6 +2070,8 @@ export const ChatSessionSchema: z.ZodType<ChatSession> = z.object({
   creator_id: z.string().default(""),
   project_id: z.string().nullable().optional(),
   title: z.string().default(""),
+  ontology_mode: z.boolean().optional().catch(undefined),
+  ontology_extraction_id: z.string().uuid().nullish().catch(undefined),
   status: z.enum(["active", "archived"]).catch("active"),
   has_unread: z.boolean().default(false),
   unread_count: z.number().optional(),

@@ -36,6 +36,19 @@ export function ontologyExtractionsOptions(wsId: string) {
   });
 }
 
+export function ontologyExtractionOptions(wsId: string, id: string, poll = false) {
+  return queryOptions({
+    queryKey: [...ontologyKeys.all(wsId), "extraction", id],
+    queryFn: async () => {
+      const result = await api.getOntologyExtraction(wsId, id);
+      if (!result || result.id !== id || result.workspaceId !== wsId) throw new Error("Invalid extraction response");
+      return result;
+    },
+    enabled: !!wsId && !!id,
+    refetchInterval: query => poll && !["candidate_ready", "cancelled"].includes(query.state.data?.state ?? "") ? 3000 : false,
+  });
+}
+
 export function ontologyCandidateOptions(wsId: string, id: string, revision?: number) {
   return queryOptions({ queryKey: ontologyKeys.candidate(wsId, id, revision), queryFn: async () => {
     const result = await api.getOntologyCandidate(wsId, id, revision);

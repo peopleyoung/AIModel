@@ -13,7 +13,7 @@ import { getCurrentWsId } from "@multica/core/platform";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
-import { api, dispatchReasonCode } from "@multica/core/api";
+import { api, dispatchReasonCode, errorCode } from "@multica/core/api";
 import {
   isAgentRuntimeBound as hasAgentRuntime,
   useAgentPresenceDetail,
@@ -206,6 +206,7 @@ const CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX = 1_000_000;
 export function useChatController(opts?: { isActive?: boolean }) {
   const isActive = opts?.isActive ?? true;
   const { t } = useT("chat");
+  const { t: tOntology } = useT("ontology");
   const wsId = useWorkspaceId();
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const selectedAgentId = useChatStore((s) => s.selectedAgentId);
@@ -583,6 +584,13 @@ export function useChatController(opts?: { isActive?: boolean }) {
         // a structured 403 before anything persists (MUL-4525). Surface the
         // specific cause so the user knows it is a permission change, not a
         // transient failure they should retry.
+        const code = errorCode(err);
+        if (code === "ontology_chat_sources" || code === "ontology_chat_native_required") {
+          toast.error(code === "ontology_chat_sources"
+            ? tOntology($ => $.chat.source_error)
+            : tOntology($ => $.chat.native_required));
+          return false;
+        }
         const reason = dispatchReasonCode(err);
         toast.error(
           reason === "invocation_not_allowed"
@@ -661,6 +669,9 @@ export function useChatController(opts?: { isActive?: boolean }) {
           toast.error(t(($) => $.input.attachment_bind_failed_toast));
         }
       }
+      if (currentSession?.ontology_mode && !currentSession.ontology_extraction_id) {
+        void qc.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
+      }
       qc.invalidateQueries({ queryKey: chatKeys.messages(sessionId) });
       qc.invalidateQueries({ queryKey: chatKeys.messagesPage(sessionId) });
       return true;
@@ -673,6 +684,9 @@ export function useChatController(opts?: { isActive?: boolean }) {
       pendingTask,
       pendingTaskId,
       isAgentRuntimeBound,
+      currentSession,
+      wsId,
+      tOntology,
       ensureSession,
       cancelChatTask,
       qc,

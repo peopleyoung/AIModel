@@ -138,9 +138,13 @@ describe("ChatSessionSchema", () => {
       ...baseSession,
       channel_source: { channel_type: 42 },
       is_current_channel_route: "yes",
+      ontology_mode: "true",
+      ontology_extraction_id: "not-a-uuid",
     });
     expect(parsed.channel_source).toBeUndefined();
     expect(parsed.is_current_channel_route).toBeUndefined();
+    expect(parsed.ontology_mode).toBeUndefined();
+    expect(parsed.ontology_extraction_id).toBeUndefined();
     expect(parsed.id).toBe("chat-1");
 
     expect(parseWithFallback({ id: 42 }, ChatSessionSchema, EMPTY_CHAT_SESSION, {

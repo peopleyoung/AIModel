@@ -6,11 +6,13 @@ import type { TFunction } from "i18next";
 import { Loader2, Play, RotateCcw, Square } from "lucide-react";
 import type { OntologyExtraction, OntologySourceMaterial, OntologyExtractionAnswer, OntologyExtractionSourceInput } from "@multica/core/ontology";
 import { ontologyExtractionsOptions, ontologyKeys } from "@multica/core/ontology";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { api, ApiError } from "@multica/core/api";
 import { createSafeId } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
+import { AppLink } from "../navigation";
 import { useT } from "../i18n";
 import { OntologyCandidateReview } from "./ontology-candidate-review";
 
@@ -20,7 +22,7 @@ function stateLabel(state: string, t: TFunction<"ontology">) {
   return t($ => $.extraction_states[key]);
 }
 
-type Props = { wsId: string; materials: OntologySourceMaterial[]; canMaintain: boolean };
+type Props = { wsId: string; materials: OntologySourceMaterial[]; canMaintain: boolean; initialId?: string };
 type Command = { id: string; action: "answer" | "build" | "cancel" | "resume"; input?: OntologyExtractionAnswer };
 
 class ExtractionTokenError extends Error {}
@@ -42,11 +44,12 @@ export function OntologyExtractionPanel(props: Props) {
   return <WorkspaceExtraction key={props.wsId} {...props} />;
 }
 
-function WorkspaceExtraction({ wsId, materials, canMaintain }: Props) {
+function WorkspaceExtraction({ wsId, materials, canMaintain, initialId = "" }: Props) {
   const { t } = useT("ontology");
+  const paths = useWorkspacePaths();
   const queryClient = useQueryClient();
   const extractions = useQuery(ontologyExtractionsOptions(wsId));
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialId);
   const selected = extractions.data?.find(item => item.id === selectedId) ?? extractions.data?.[0];
   const available = materials.filter(item => item.accessScope === "workspace" || canMaintain && item.accessScope === "maintainers");
   const [sourceIds, setSourceIds] = useState<string[] | null>(null);
@@ -105,6 +108,7 @@ function WorkspaceExtraction({ wsId, materials, canMaintain }: Props) {
       {(selected.errorCode === "embedding_not_configured" || selected.gaps.includes("embedding_not_configured")) && <p className="text-caption text-muted-foreground">{t($ => $.extraction_embedding_help)}</p>}
       {selected.embedding && selected.errorCode === "embedding_configuration_changed" && <p className="text-caption text-muted-foreground">{t($ => $.extraction_embedding_recovery)}</p>}
       {(selected.errorCode || selected.gaps.length > 0) && <details className="min-w-0 text-caption"><summary className="cursor-pointer">{t($ => $.extraction_diagnostics)}</summary><pre className="mt-1 overflow-auto whitespace-pre-wrap break-all">{[selected.errorCode, ...selected.gaps].filter(Boolean).join("\n")}</pre></details>}
+      {selected.state === "waiting_for_answer" && <AppLink className="w-fit font-medium underline" href={`${paths.chat()}?ontology=${encodeURIComponent(selected.id)}`}>{t($ => $.chat.continue)}</AppLink>}
       {selected.cards[0] && selected.cards[0].kind !== "unknown" && selected.state === "waiting_for_answer" && <AnswerForm key={`${selected.id}:${selected.cards[0].id}:${selected.cards[0].revision}:${selected.cards[0].inputDigest}`} extraction={selected} pending={pending} onSubmit={input => command.mutate({ id: selected.id, action: "answer", input })} />}
       {selected.artifacts.length > 0 && <section aria-label={t($ => $.extraction_artifacts)} className="grid min-w-0 gap-2 text-caption"><p className="text-muted-foreground">{t($ => $.extraction_candidate_help)}</p>{selected.artifacts.map(artifact => <details key={artifact.name} className="min-w-0"><summary className="cursor-pointer break-all">{artifact.name}</summary><p className="break-all text-muted-foreground">{t($ => $.sha256)}: {artifact.sha256}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all">{artifact.content}</pre></details>)}</section>}
       {selected.state === "candidate_ready" && <OntologyCandidateReview wsId={wsId} extractionId={selected.id} />}

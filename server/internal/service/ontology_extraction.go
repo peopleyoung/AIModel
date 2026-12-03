@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -45,10 +46,15 @@ type OntologyDecision struct {
 	ActorID     string          `json:"actor_id"`
 	CreatedAt   string          `json:"created_at"`
 }
+type OntologyReviewProposal struct {
+	ID       string           `json:"id"`
+	Decision OntologyDecision `json:"decision"`
+}
 type OntologyExtractionDocument struct {
 	nuwa.ExtractionReport
-	Decisions     []OntologyDecision `json:"decisions"`
-	PendingAnswer *OntologyDecision  `json:"-"`
+	Decisions      []OntologyDecision      `json:"decisions"`
+	PendingAnswer  *OntologyDecision       `json:"-"`
+	ReviewProposal *OntologyReviewProposal `json:"review_proposal,omitempty"`
 }
 
 // Pending commands are stored separately from the public response, so a retry
@@ -217,6 +223,14 @@ func (s *OntologyExtractionService) List(ctx context.Context, ws pgtype.UUID) ([
 	return out, nil
 }
 func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.UUID, action string, answer *OntologyDecision) (OntologyExtraction, error) {
+	return s.command(ctx, ws, id, action, answer, "")
+}
+
+func (s *OntologyExtractionService) ConfirmReview(ctx context.Context, ws, id pgtype.UUID, proposalID string, actor OntologyDecision) (OntologyExtraction, error) {
+	return s.command(ctx, ws, id, "answer", &actor, proposalID)
+}
+
+func (s *OntologyExtractionService) command(ctx context.Context, ws, id pgtype.UUID, action string, answer *OntologyDecision, proposalID string) (OntologyExtraction, error) {
 	tx, err := s.TxStarter.Begin(ctx)
 	if err != nil {
 		return OntologyExtraction{}, err
@@ -233,8 +247,17 @@ func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.U
 	}
 	d := &stored.Document
 	state, op := row.State, action
+	if proposalID != "" {
+		proposal := d.ReviewProposal
+		if proposal == nil || proposal.ID != proposalID || answer == nil || answer.ActorKind != "member" {
+			return OntologyExtraction{}, ErrOntologyExtractionConflict
+		}
+		decision := proposal.Decision
+		decision.ActorKind, decision.ActorID, decision.CreatedAt = answer.ActorKind, answer.ActorID, answer.CreatedAt
+		answer = &decision
+	}
 	switch action {
-	case "answer":
+	case "answer", "propose":
 		if answer == nil || answer.InputDigest != row.InputDigest || !validStructuredAnswer(answer.Answer) || len(answer.Answer) > 128<<10 || strings.TrimSpace(answer.Reason) == "" || len(answer.Reason) > 4000 || len(answer.Evidence) == 0 || len(answer.Evidence) > 16 {
 			return OntologyExtraction{}, ErrOntologyExtractionInvalid
 		}
@@ -264,8 +287,13 @@ func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.U
 		found := false
 		for _, card := range d.Cards {
 			if card.ID == answer.CardID && card.Revision == answer.Revision && card.InputDigest == answer.InputDigest {
-				if card.Kind == "human_review" && answer.ActorKind != "member" {
+				if action == "answer" && card.Kind == "human_review" && answer.ActorKind != "member" {
 					return OntologyExtraction{}, ErrOntologyExtractionHumanRequired
+				}
+				if action == "propose" {
+					if card.Kind != "human_review" || answer.ActorKind != "task" || !validOntologyReviewProposal(card.Expect, answer.Answer) {
+						return OntologyExtraction{}, ErrOntologyExtractionInvalid
+					}
 				}
 				found = true
 			}
@@ -273,8 +301,13 @@ func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.U
 		if !found {
 			return OntologyExtraction{}, ErrOntologyExtractionConflict
 		}
-		stored.PendingAnswer = answer
-		state = "queued"
+		if action == "propose" {
+			d.ReviewProposal = &OntologyReviewProposal{ID: uuid.NewString(), Decision: *answer}
+			op = ""
+		} else {
+			stored.PendingAnswer = answer
+			state = "queued"
+		}
 	case "cancel":
 		if row.State == "cancelled" {
 			return extractionDTO(row)
@@ -321,6 +354,16 @@ func (s *OntologyExtractionService) Command(ctx context.Context, ws, id pgtype.U
 	}
 	return extractionDTO(row)
 }
+func validOntologyReviewProposal(expect, answer json.RawMessage) bool {
+	var schema jsonschema.Schema
+	var value any
+	if json.Unmarshal(expect, &schema) != nil || json.Unmarshal(answer, &value) != nil {
+		return false
+	}
+	resolved, err := schema.Resolve(nil)
+	return err == nil && resolved.Validate(value) == nil
+}
+
 func validExtractionEvidence(raw []byte, evidence string) bool {
 	var refs []OntologySourceReference
 	if json.Unmarshal(raw, &refs) != nil {
@@ -453,9 +496,23 @@ func (s *OntologyExtractionService) Tick(ctx context.Context) (int, error) {
 	}
 	if stored.PendingAnswer != nil && report.ErrorCode == "answer_rejected" {
 		stored.PendingAnswer = nil
+		stored.Document.ReviewProposal = nil
 	} else if stored.PendingAnswer != nil && report.AnsweredCardID == stored.PendingAnswer.CardID {
 		stored.Document.Decisions = append(stored.Document.Decisions, *stored.PendingAnswer)
 		stored.PendingAnswer = nil
+		stored.Document.ReviewProposal = nil
+	}
+	if proposal := stored.Document.ReviewProposal; proposal != nil {
+		current := false
+		for _, card := range report.Cards {
+			if card.ID == proposal.Decision.CardID && card.Revision == proposal.Decision.Revision && card.InputDigest == proposal.Decision.InputDigest {
+				current = true
+				break
+			}
+		}
+		if !current {
+			stored.Document.ReviewProposal = nil
+		}
 	}
 	report.AnsweredCardID = ""
 	stored.Document.ExtractionReport = report

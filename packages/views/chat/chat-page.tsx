@@ -12,10 +12,11 @@ import {
 } from "@multica/ui/components/ui/resizable";
 import { useIsCompact } from "@multica/ui/hooks/use-mobile";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
+import { errorCode } from "@multica/core/api";
 import { getCurrentSlug } from "@multica/core/platform";
 import { useChatStore } from "@multica/core/chat";
 import { chatQuickActionsPendingOptions } from "@multica/core/chat/queries";
-import { useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
+import { useCreateChatSession, useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
 import { useQuickActionsPendingTimeout } from "@multica/core/chat/use-quick-actions-pending-timeout";
 import { useQuickActionsFailureToast } from "./components/use-quick-actions-failure-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -29,12 +30,13 @@ import { ChatQueue } from "./components/chat-queue";
 import { ChatThreadList } from "./components/chat-thread-list";
 import { ChatSessionHeader } from "./components/chat-session-header";
 import { EmptyState } from "./components/chat-empty-state";
-import { NewChatButton } from "./components/new-chat-button";
+import { AgentPicker, NewChatButton } from "./components/new-chat-button";
 import { useChatController } from "./components/use-chat-controller";
 import { OfflineBanner } from "./components/offline-banner";
 import { NoAgentBanner } from "./components/no-agent-banner";
 import { ArchivedAgentBanner } from "./components/archived-agent-banner";
 import { AgentAccessRevokedBanner } from "./components/agent-access-revoked-banner";
+import { OntologyChatStatus } from "./components/ontology-chat-status";
 import { RuntimeRequiredBanner } from "./components/runtime-required-banner";
 
 /**
@@ -58,6 +60,7 @@ import { RuntimeRequiredBanner } from "./components/runtime-required-banner";
  */
 export function ChatPage() {
   const { t } = useT("chat");
+  const { t: tOntology } = useT("ontology");
   const { pathname, searchParams, replace } = useNavigation();
   const workspaceSlug = useRequiredWorkspaceSlug();
   const wsPaths = useWorkspacePaths();
@@ -80,6 +83,8 @@ export function ChatPage() {
   // Toast when an accepted refresh later fails in the daemon (async half).
   useQuickActionsFailureToast(c.activeSessionId ?? null);
   const regenerateQuickActions = useRegenerateChatQuickActions();
+  const createOntologyChat = useCreateChatSession();
+  const ontologyIntent = searchParams.get("ontology");
   const urlSession = searchParams.get("session") || null;
   const urlAgent = searchParams.get("agent") || null;
 
@@ -228,9 +233,34 @@ export function ChatPage() {
     />
   );
 
+  const ontologyChatButton = (
+    <AgentPicker
+      agents={c.availableAgents}
+      userId={c.user?.id}
+      trigger={tOntology($ => $.chat.start)}
+      triggerRender={<Button variant="outline" size="sm" disabled={createOntologyChat.isPending} aria-busy={createOntologyChat.isPending} />}
+      onSelect={async (agent) => {
+        try {
+          const session = await createOntologyChat.mutateAsync({
+            agent_id: agent.id,
+            title: tOntology($ => $.chat.title),
+            ontology_mode: true,
+            ontology_extraction_id: ontologyIntent && ontologyIntent !== "new" ? ontologyIntent : undefined,
+          });
+          if (getCurrentSlug() === workspaceSlug) c.handleSelectSession(session);
+        } catch (error) {
+          toast.error(errorCode(error) === "ontology_chat_native_required"
+            ? tOntology($ => $.chat.native_required)
+            : tOntology($ => $.chat.start_error));
+        }
+      }}
+    />
+  );
+
   const listHeader = (
     <PageHeader>
       <h1 className="flex-1 text-body font-semibold">{t(($) => $.page.title)}</h1>
+      {ontologyChatButton}
       {newChatButton}
     </PageHeader>
   );
@@ -294,6 +324,8 @@ export function ChatPage() {
           }
           quickActionsPendingMessageId={quickActionsPending?.message_id ?? null}
         />
+      ) : c.currentSession?.ontology_mode === true ? (
+        <div className="flex-1" />
       ) : (
         <EmptyState
           agent={c.activeAgent}
@@ -328,6 +360,16 @@ export function ChatPage() {
         onClear={c.handleClearQueuedTasks}
       />
 
+      {c.currentSession?.ontology_mode === true && (
+        <OntologyChatStatus
+          key={c.currentSession.id}
+          wsId={c.wsId}
+          extractionId={c.currentSession.ontology_extraction_id}
+          canReply={!c.isSessionArchived && !c.isAgentArchived && !c.isAgentAccessRevoked && c.isAgentRuntimeBound}
+          busy={!!c.pendingTaskId}
+          onContinue={() => c.handleSend(tOntology($ => $.chat.continue_message))}
+        />
+      )}
       <ChatInput
         onSend={c.handleSend}
         restoreDraftRequest={c.restoreDraftRequest}
@@ -351,7 +393,7 @@ export function ChatPage() {
         agentName={c.activeAgent?.name}
         projects={c.projects}
         projectId={c.activeProjectId}
-        projectContextUnsupported={c.projectContextUnsupported}
+        projectContextUnsupported={c.projectContextUnsupported || c.currentSession?.ontology_mode === true}
         onProjectChange={changeProjectContext}
         isProjectUpdating={c.isProjectUpdating}
         focusRequest={c.focusInputRequest}

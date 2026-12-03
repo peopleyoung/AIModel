@@ -34,9 +34,11 @@ const chatSessionTitleMaxLen = 200
 // ---------------------------------------------------------------------------
 
 type CreateChatSessionRequest struct {
-	AgentID   string  `json:"agent_id"`
-	Title     string  `json:"title"`
-	ProjectID *string `json:"project_id"`
+	AgentID              string  `json:"agent_id"`
+	Title                string  `json:"title"`
+	ProjectID            *string `json:"project_id"`
+	OntologyMode         bool    `json:"ontology_mode"`
+	OntologyExtractionID string  `json:"ontology_extraction_id"`
 }
 
 func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +95,32 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var extractionID pgtype.UUID
+	if req.OntologyMode {
+		if actorType != "member" || isMachineCredentialActor(r) {
+			writeError(w, http.StatusForbidden, "ontology chat requires a member")
+			return
+		}
+		if !h.requireOntologyChatRuntime(w, r, agent) {
+			return
+		}
+		if req.OntologyExtractionID != "" {
+			extractionID, ok = parseUUIDOrBadRequest(w, req.OntologyExtractionID, "ontology_extraction_id")
+			if !ok {
+				return
+			}
+			s := h.ontologyExtractions()
+			item, err := s.Get(r.Context(), workspaceUUID, extractionID)
+			if err == nil {
+				_, err = s.SourcesForAccess(r.Context(), workspaceUUID, item.Sources, false)
+			}
+			if err != nil {
+				extractionError(w, err)
+				return
+			}
+		}
+	}
+
 	// Create inside a tx that first takes a FOR KEY SHARE lock on the workspace
 	// row: it conflicts with DeleteWorkspace's FOR UPDATE, so a session cannot be
 	// created into a workspace whose delete is in progress and then be orphaned by
@@ -129,12 +157,14 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	session, err := qtx.CreateChatSession(r.Context(), db.CreateChatSessionParams{
-		ID:          dbid.NewV7(),
-		WorkspaceID: workspaceUUID,
-		AgentID:     agentID,
-		CreatorID:   parseUUID(userID),
-		Title:       req.Title,
-		ProjectID:   projectID,
+		ID:                   dbid.NewV7(),
+		WorkspaceID:          workspaceUUID,
+		AgentID:              agentID,
+		CreatorID:            parseUUID(userID),
+		Title:                req.Title,
+		ProjectID:            projectID,
+		OntologyMode:         req.OntologyMode,
+		OntologyExtractionID: extractionID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create chat session")
@@ -198,19 +228,21 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				ProjectID:   uuidToPtr(s.ProjectID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.UnreadCount > 0,
-				UnreadCount: int(s.UnreadCount),
-				LastMessage: buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
-				Pinned:      s.PinnedAt.Valid,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:                   uuidToString(s.ID),
+				WorkspaceID:          uuidToString(s.WorkspaceID),
+				AgentID:              uuidToString(s.AgentID),
+				CreatorID:            uuidToString(s.CreatorID),
+				ProjectID:            uuidToPtr(s.ProjectID),
+				Title:                s.Title,
+				Status:               s.Status,
+				OntologyMode:         s.OntologyMode,
+				OntologyExtractionID: uuidToPtr(s.OntologyExtractionID),
+				HasUnread:            s.UnreadCount > 0,
+				UnreadCount:          int(s.UnreadCount),
+				LastMessage:          buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
+				Pinned:               s.PinnedAt.Valid,
+				CreatedAt:            timestampToString(s.CreatedAt),
+				UpdatedAt:            timestampToString(s.UpdatedAt),
 			})
 		}
 	} else {
@@ -228,19 +260,21 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				ProjectID:   uuidToPtr(s.ProjectID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.UnreadCount > 0,
-				UnreadCount: int(s.UnreadCount),
-				LastMessage: buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
-				Pinned:      s.PinnedAt.Valid,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:                   uuidToString(s.ID),
+				WorkspaceID:          uuidToString(s.WorkspaceID),
+				AgentID:              uuidToString(s.AgentID),
+				CreatorID:            uuidToString(s.CreatorID),
+				ProjectID:            uuidToPtr(s.ProjectID),
+				Title:                s.Title,
+				Status:               s.Status,
+				OntologyMode:         s.OntologyMode,
+				OntologyExtractionID: uuidToPtr(s.OntologyExtractionID),
+				HasUnread:            s.UnreadCount > 0,
+				UnreadCount:          int(s.UnreadCount),
+				LastMessage:          buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
+				Pinned:               s.PinnedAt.Valid,
+				CreatedAt:            timestampToString(s.CreatedAt),
+				UpdatedAt:            timestampToString(s.UpdatedAt),
 			})
 		}
 	}
@@ -956,9 +990,22 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
-	sent, err := h.TaskService.SendDirectChatMessage(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID))
+	var sent *service.DirectChatSendResult
+	if session.OntologyMode {
+		start, ok := h.prepareOntologyChat(w, r, session, agent, attachmentIDs, actorType)
+		if !ok {
+			return
+		}
+		sent, err = h.TaskService.SendOntologyChatMessage(r.Context(), session, agent, req.Content, attachmentIDs, start)
+	} else {
+		sent, err = h.TaskService.SendDirectChatMessage(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID))
+	}
 	if err != nil {
 		switch {
+		case errors.Is(err, service.ErrOntologyChatRuntime):
+			writeErrorCode(w, http.StatusConflict, "ontology_chat_native_required", "ontology chat requires a built-in runtime")
+		case errors.Is(err, service.ErrOntologyChatSources), errors.Is(err, service.ErrOntologySourceMaterialInvalid):
+			writeErrorCode(w, http.StatusBadRequest, "ontology_chat_sources", "attach valid UTF-8 documents in the first message")
 		case errors.Is(err, service.ErrChatSessionArchived):
 			writeError(w, http.StatusConflict, "chat session is archived")
 		case errors.Is(err, service.ErrChatTaskAgentArchived):
@@ -1923,13 +1970,15 @@ func (h *Handler) CancelTaskByUser(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 type ChatSessionResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspace_id"`
-	AgentID     string  `json:"agent_id"`
-	CreatorID   string  `json:"creator_id"`
-	ProjectID   *string `json:"project_id"`
-	Title       string  `json:"title"`
-	Status      string  `json:"status"`
+	ID                   string  `json:"id"`
+	WorkspaceID          string  `json:"workspace_id"`
+	AgentID              string  `json:"agent_id"`
+	CreatorID            string  `json:"creator_id"`
+	ProjectID            *string `json:"project_id"`
+	Title                string  `json:"title"`
+	Status               string  `json:"status"`
+	OntologyMode         bool    `json:"ontology_mode,omitempty"`
+	OntologyExtractionID *string `json:"ontology_extraction_id,omitempty"`
 	// Only populated by list endpoints — single-session fetches return 0/false/nil.
 	// HasUnread is kept as a convenience (== UnreadCount > 0) for existing consumers.
 	HasUnread   bool             `json:"has_unread"`
@@ -2040,16 +2089,18 @@ type ChatMessageResponse struct {
 
 func chatSessionToResponse(s db.ChatSession) ChatSessionResponse {
 	return ChatSessionResponse{
-		ID:          uuidToString(s.ID),
-		WorkspaceID: uuidToString(s.WorkspaceID),
-		AgentID:     uuidToString(s.AgentID),
-		CreatorID:   uuidToString(s.CreatorID),
-		ProjectID:   uuidToPtr(s.ProjectID),
-		Title:       s.Title,
-		Status:      s.Status,
-		Pinned:      s.PinnedAt.Valid,
-		CreatedAt:   timestampToString(s.CreatedAt),
-		UpdatedAt:   timestampToString(s.UpdatedAt),
+		ID:                   uuidToString(s.ID),
+		WorkspaceID:          uuidToString(s.WorkspaceID),
+		AgentID:              uuidToString(s.AgentID),
+		CreatorID:            uuidToString(s.CreatorID),
+		ProjectID:            uuidToPtr(s.ProjectID),
+		Title:                s.Title,
+		Status:               s.Status,
+		OntologyMode:         s.OntologyMode,
+		OntologyExtractionID: uuidToPtr(s.OntologyExtractionID),
+		Pinned:               s.PinnedAt.Valid,
+		CreatedAt:            timestampToString(s.CreatedAt),
+		UpdatedAt:            timestampToString(s.UpdatedAt),
 	}
 }
 

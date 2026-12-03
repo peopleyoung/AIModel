@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -28,19 +29,20 @@ func (h *Handler) TickOntologyExtractions(ctx context.Context) (int, error) {
 	}
 	return h.OntologyExtractions.Tick(ctx)
 }
-func (h *Handler) extractionActor(w http.ResponseWriter, r *http.Request) (pgtype.UUID, string, db.Member, pgtype.UUID, bool) {
+func (h *Handler) extractionActor(w http.ResponseWriter, r *http.Request) (pgtype.UUID, string, db.Member, db.AgentTaskQueue, bool) {
 	ws, user, member, ok := h.ontologySourceMaterialAccess(w, r, false)
-	var task pgtype.UUID
+	var task db.AgentTaskQueue
 	if !ok {
 		return ws, user, member, task, false
 	}
 	actor, _ := h.resolveActor(r, user, ws.String())
 	if r.Header.Get("X-Actor-Source") == "task_token" {
-		task, ok = parseUUIDOrBadRequest(w, r.Header.Get("X-Task-ID"), "task_id")
+		taskID, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-Task-ID"), "task_id")
 		if !ok {
 			return ws, user, member, task, false
 		}
-		_, err := h.Queries.GetAgentTaskInWorkspace(r.Context(), db.GetAgentTaskInWorkspaceParams{ID: task, WorkspaceID: ws})
+		var err error
+		task, err = h.Queries.GetAgentTaskInWorkspace(r.Context(), db.GetAgentTaskInWorkspaceParams{ID: taskID, WorkspaceID: ws})
 		if err != nil {
 			writeError(w, 403, "task is not authorized for this workspace")
 			return ws, user, member, task, false
@@ -51,8 +53,8 @@ func (h *Handler) extractionActor(w http.ResponseWriter, r *http.Request) (pgtyp
 	}
 	return ws, user, member, task, true
 }
-func extractionCanMaintain(member db.Member, task pgtype.UUID) bool {
-	return !task.Valid && roleAllowed(member.Role, "owner", "admin")
+func extractionCanMaintain(member db.Member, task db.AgentTaskQueue) bool {
+	return !task.ID.Valid && roleAllowed(member.Role, "owner", "admin")
 }
 func decodeExtraction(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
@@ -69,6 +71,10 @@ func (h *Handler) CreateOntologyExtraction(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	if chat, err := h.ontologyChatForTask(r, ws, task); err != nil || chat.OntologyMode {
+		writeError(w, 403, "start ontology extractions from the chat composer")
+		return
+	}
 	var input service.OntologyExtractionInput
 	if !decodeExtraction(w, r, &input) {
 		return
@@ -76,7 +82,7 @@ func (h *Handler) CreateOntologyExtraction(w http.ResponseWriter, r *http.Reques
 	s := h.ontologyExtractions()
 	// Retry comparison occurs in the service before changed source lookup. For a
 	// valid retry the saved references are still re-authorized before disclosure.
-	item, err := s.Create(r.Context(), ws, parseUUID(user), task, extractionCanMaintain(member, task), input)
+	item, err := s.Create(r.Context(), ws, parseUUID(user), task.ID, extractionCanMaintain(member, task), input)
 	if err != nil {
 		extractionError(w, err)
 		return
@@ -87,35 +93,95 @@ func (h *Handler) CreateOntologyExtraction(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, 201, item)
 }
-func (h *Handler) extractionTarget(w http.ResponseWriter, r *http.Request) (*service.OntologyExtractionService, service.OntologyExtraction, pgtype.UUID, string, bool) {
+func (h *Handler) extractionTarget(w http.ResponseWriter, r *http.Request) (*service.OntologyExtractionService, service.OntologyExtraction, pgtype.UUID, string, bool, bool) {
 	ws, user, member, task, ok := h.extractionActor(w, r)
 	if !ok {
-		return nil, service.OntologyExtraction{}, ws, user, false
+		return nil, service.OntologyExtraction{}, ws, user, false, false
 	}
 	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "extractionId"), "extraction_id")
 	if !ok {
-		return nil, service.OntologyExtraction{}, ws, user, false
+		return nil, service.OntologyExtraction{}, ws, user, false, false
 	}
 	s := h.ontologyExtractions()
 	item, err := s.Get(r.Context(), ws, id)
-	if err == nil && task.Valid && item.TaskID != task.String() {
-		err = pgx.ErrNoRows
+	chat, chatErr := h.ontologyChatForTask(r, ws, task)
+	if err == nil {
+		switch {
+		case chatErr != nil:
+			err = chatErr
+		case chat.OntologyMode && chat.OntologyExtractionID != id:
+			err = pgx.ErrNoRows
+		case task.ID.Valid && !chat.OntologyMode && item.TaskID != task.ID.String():
+			err = pgx.ErrNoRows
+		}
 	}
 	if err == nil {
 		_, err = s.SourcesForAccess(r.Context(), ws, item.Sources, extractionCanMaintain(member, task))
 	}
 	if err != nil {
 		extractionError(w, err)
-		return nil, item, ws, user, false
+		return nil, item, ws, user, false, false
 	}
-	return s, item, ws, user, true
+	return s, item, ws, user, chat.OntologyMode, true
 }
 func (h *Handler) GetOntologyExtraction(w http.ResponseWriter, r *http.Request) {
-	_, item, _, _, ok := h.extractionTarget(w, r)
+	_, item, _, _, chat, ok := h.extractionTarget(w, r)
 	if ok {
+		if chat {
+			if len(item.Cards) > 1 {
+				item.Cards = item.Cards[:1]
+			}
+			item.Artifacts = nil
+			item.Decisions = nil
+		}
 		writeJSON(w, 200, item)
 	}
 }
+
+// ReadOntologyChatSource returns a bounded piece of an exact registered snapshot.
+func (h *Handler) ReadOntologyChatSource(w http.ResponseWriter, r *http.Request) {
+	_, item, ws, _, chat, ok := h.extractionTarget(w, r)
+	if !ok {
+		return
+	}
+	if !chat {
+		writeError(w, 403, "source reads require a bound ontology chat task")
+		return
+	}
+	materialID := r.URL.Query().Get("material_id")
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		var err error
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			writeError(w, 400, "invalid source offset")
+			return
+		}
+	}
+	for _, source := range item.Sources {
+		if source.MaterialID != materialID {
+			continue
+		}
+		revision, err := h.ontologySourceMaterials().GetRevision(r.Context(), ws, parseUUID(source.MaterialID), source.Revision)
+		if err != nil {
+			extractionError(w, err)
+			return
+		}
+		content := []rune(revision.Content)
+		if offset > len(content) {
+			writeError(w, 400, "invalid source offset")
+			return
+		}
+		end := min(offset+8192, len(content))
+		writeJSON(w, 200, map[string]any{
+			"name": revision.Name, "content": string(content[offset:end]),
+			"next_offset": end, "has_more": end < len(content),
+		})
+		return
+	}
+	writeError(w, 404, "source unavailable")
+}
+
 func (h *Handler) ListOntologyExtractions(w http.ResponseWriter, r *http.Request) {
 	ws, _, member, task, ok := h.extractionActor(w, r)
 	if !ok {
@@ -127,9 +193,14 @@ func (h *Handler) ListOntologyExtractions(w http.ResponseWriter, r *http.Request
 		extractionError(w, err)
 		return
 	}
+	chat, err := h.ontologyChatForTask(r, ws, task)
+	if err != nil {
+		extractionError(w, err)
+		return
+	}
 	visible := make([]service.OntologyExtraction, 0, len(items))
 	for _, item := range items {
-		if task.Valid && item.TaskID != task.String() {
+		if chat.OntologyMode && item.ID != chat.OntologyExtractionID.String() || task.ID.Valid && !chat.OntologyMode && item.TaskID != task.ID.String() {
 			continue
 		}
 		if _, err = s.SourcesForAccess(r.Context(), ws, item.Sources, extractionCanMaintain(member, task)); err == nil {
@@ -139,7 +210,7 @@ func (h *Handler) ListOntologyExtractions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{"items": visible})
 }
 func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Request) {
-	s, item, ws, user, ok := h.extractionTarget(w, r)
+	s, item, ws, user, chat, ok := h.extractionTarget(w, r)
 	if !ok {
 		return
 	}
@@ -147,8 +218,37 @@ func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Reque
 	if action == "claim" {
 		action = "resume"
 	}
+	machine := r.Header.Get("X-Actor-Source") == "task_token"
+	if action == "confirm-review" {
+		if machine {
+			writeError(w, 403, "an authenticated member must confirm this extraction step")
+			return
+		}
+		var input struct {
+			ProposalID string `json:"proposal_id"`
+		}
+		if !decodeExtraction(w, r, &input) {
+			return
+		}
+		if _, ok := parseUUIDOrBadRequest(w, input.ProposalID, "proposal_id"); !ok {
+			return
+		}
+		out, err := s.ConfirmReview(r.Context(), ws, parseUUID(item.ID), input.ProposalID, service.OntologyDecision{
+			ActorKind: "member", ActorID: user, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		})
+		if err != nil {
+			extractionError(w, err)
+			return
+		}
+		writeJSON(w, 202, out)
+		return
+	}
+	if action == "propose" && !chat {
+		writeError(w, 403, "review proposals require a bound ontology chat task")
+		return
+	}
 	var answer *service.OntologyDecision
-	if action == "answer" {
+	if action == "answer" || action == "propose" {
 		var input struct {
 			CardID      string          `json:"card_id"`
 			Revision    int             `json:"revision"`
@@ -161,7 +261,7 @@ func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		actorKind := "member"
-		if r.Header.Get("X-Actor-Source") == "task_token" {
+		if machine {
 			actorKind = "task"
 		}
 		answer = &service.OntologyDecision{ActorKind: actorKind, CardID: input.CardID, Revision: input.Revision, InputDigest: input.InputDigest, Answer: input.Answer, Reason: input.Reason, Evidence: input.Evidence, ActorID: user, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -174,6 +274,10 @@ func (h *Handler) OntologyExtractionCommand(w http.ResponseWriter, r *http.Reque
 	out, err := s.Command(r.Context(), ws, parseUUID(item.ID), action, answer)
 	if err != nil {
 		extractionError(w, err)
+		return
+	}
+	if chat {
+		writeJSON(w, 202, map[string]string{"id": out.ID, "state": out.State})
 		return
 	}
 	writeJSON(w, 202, out)

@@ -133,6 +133,7 @@ import type {
   TaskMessagePayload,
   Attachment,
   ChatSession,
+  CreateChatSessionInput,
   ChatPinnedAgent,
   ChatMessage,
   ChatMessagesPage,
@@ -3645,6 +3646,13 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) });
     return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: `${action.toUpperCase()} ontology extraction` });
   }
+  async confirmOntologyChatReview(wsId: string, id: string, proposalId: string): Promise<OntologyExtraction | null> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/confirm-review`, {
+      method: "POST",
+      body: JSON.stringify({ proposal_id: proposalId }),
+    });
+    return parseWithFallback(raw, OntologyExtractionSchema, null, { endpoint: "POST ontology extraction confirm-review" });
+  }
   async getOntologyCandidate(wsId: string, id: string, revision?: number): Promise<OntologyCandidateEnvelope | null> {
     const suffix = revision ? `/revisions/${revision}` : "";
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/ontology/extractions/${encodeURIComponent(id)}/candidate${suffix}`);
@@ -4543,19 +4551,19 @@ export class ApiClient {
     });
   }
 
-  async createChatSession(
-    data: {
-      agent_id: string;
-      title?: string;
-      project_id?: string | null;
-    },
-    workspaceSlug?: string,
-  ): Promise<ChatSession> {
-    return this.fetch("/api/chat/sessions", {
+  async createChatSession(data: CreateChatSessionInput, workspaceSlug?: string): Promise<ChatSession> {
+    const raw = await this.fetch<unknown>("/api/chat/sessions", {
       method: "POST",
       headers: workspaceHeader(workspaceSlug),
       body: JSON.stringify(data),
     });
+    const session = parseWithFallback(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
+      endpoint: "POST /api/chat/sessions",
+    });
+    if (!session.id || (data.ontology_mode === true && session.ontology_mode !== true)) {
+      throw new Error("Invalid chat session response");
+    }
+    return session;
   }
 
   async deleteChatSession(id: string): Promise<void> {

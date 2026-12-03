@@ -900,5 +900,21 @@
       "maintainers": "Maintainers",
       "unknown": "Unknown access"
     }
+  },
+  "chat": {
+    "start": "Clarify ontology",
+    "title": "Ontology clarification",
+    "upload_help": "Attach UTF-8 documents in the first message (TXT, Markdown, CSV, TSV, JSON, YAML, XML, SQL). Each file can be up to 1 MiB, with up to 16 files and 4 MiB total. The source snapshots are shared with the workspace and processed by the configured model and extraction services.",
+    "processing": "Processing source materials…",
+    "waiting": "Waiting for clarification",
+    "continue": "Continue clarification",
+    "continue_message": "Continue from the current ontology step.",
+    "confirm_review": "Confirm review",
+    "review_details": "Review details",
+    "review_candidate": "Review candidate",
+    "blocked": "Extraction is blocked.",
+    "start_error": "Could not start the ontology conversation.",
+    "native_required": "Choose an agent connected to the built-in runtime.",
+    "source_error": "Attach supported UTF-8 documents in the first message. Each file can be up to 1 MiB, with up to 16 files and 4 MiB total."
   }
 }

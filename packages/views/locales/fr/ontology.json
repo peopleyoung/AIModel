@@ -900,5 +900,21 @@
       "maintainers": "Responsables",
       "unknown": "Accès inconnu"
     }
+  },
+  "chat": {
+    "start": "Clarifier l’ontologie",
+    "title": "Clarification de l’ontologie métier",
+    "upload_help": "Joignez les documents UTF-8 au premier message (TXT, Markdown, CSV, TSV, JSON, YAML, XML, SQL). Vous pouvez joindre jusqu’à 16 fichiers, de 1 Mio chacun et 4 Mio au total. Les instantanés sont partagés dans l’espace de travail et traités par le modèle et les services d’extraction configurés.",
+    "processing": "Traitement des documents…",
+    "waiting": "Clarification en attente",
+    "continue": "Poursuivre la clarification",
+    "continue_message": "Reprenez à l’étape actuelle de l’extraction.",
+    "confirm_review": "Confirmer la revue",
+    "review_details": "Détails de la revue",
+    "review_candidate": "Examiner le candidat",
+    "blocked": "L’extraction est bloquée.",
+    "start_error": "Impossible de démarrer la conversation sur l’ontologie.",
+    "native_required": "Choisissez un agent connecté au moteur d’exécution intégré.",
+    "source_error": "Joignez des documents UTF-8 pris en charge au premier message. Vous pouvez joindre jusqu’à 16 fichiers, de 1 Mio chacun et 4 Mio au total."
   }
 }

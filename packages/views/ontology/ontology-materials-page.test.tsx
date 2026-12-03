@@ -5,6 +5,18 @@ import { ApiError } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { OntologyMaterialsPage } from "./ontology-materials-page";
 
+import { NavigationProvider, type NavigationAdapter } from "../navigation";
+
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const paths = await importOriginal<typeof import("@multica/core/paths")>();
+  return { ...paths, useWorkspacePaths: () => paths.paths.workspace("test") };
+});
+
+const navigation: NavigationAdapter = {
+  push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/test/ontology",
+  searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path,
+};
+
 vi.mock("./training-processes", () => ({ TrainingProcesses: () => <div data-testid="training-processes" /> }));
 vi.mock("./ontology-role-bindings", () => ({ OntologyRoleBindings: () => <div data-testid="ontology-role-bindings" /> }));
 
@@ -41,7 +53,7 @@ const snapshot = {
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const result = renderWithI18n(<QueryClientProvider client={client}><OntologyMaterialsPage /></QueryClientProvider>);
+  const result = renderWithI18n(<QueryClientProvider client={client}><NavigationProvider value={navigation}><OntologyMaterialsPage /></NavigationProvider></QueryClientProvider>);
   return { ...result, client };
 }
 
