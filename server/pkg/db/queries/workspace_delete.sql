@@ -524,12 +524,6 @@ SET state = CASE
     last_error = NULL
 WHERE channel_media_pending_object.workspace_id = $1;
 
--- name: DeleteWorkspaceOntologyMaterials :exec
-WITH deleted_revisions AS (
-    DELETE FROM ontology_source_material_revision AS revision WHERE revision.workspace_id = $1
-)
-DELETE FROM ontology_source_material AS material WHERE material.workspace_id = $1;
-
 -- name: DeleteWorkspaceChatMessages :exec
 DELETE FROM chat_message
 WHERE chat_session_id IN (

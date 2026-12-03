@@ -1,5 +1,4 @@
 import { AssetsPage } from "@multica/views/assets";
-import { OntologyMaterialsPage } from "@multica/views/ontology";
 import { AssetDetailPage } from "./pages/asset-detail-page";
 import { useEffect } from "react";
 import { createMemoryRouter, Outlet, useMatches } from "react-router-dom";
@@ -144,11 +143,6 @@ export const appRoutes: RouteObject[] = [
             path: "assets",
             element: <AssetsPage />,
             handle: { title: "Assets" },
-          },
-          {
-            path: "ontology",
-            element: <OntologyMaterialsPage />,
-            handle: { title: "Business ontology" },
           },
           {
             path: "assets/:id",

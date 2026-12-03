@@ -1,1 +1,0 @@
-ALTER TABLE ontology_source_material_revision ADD COLUMN project_resource_id UUID;

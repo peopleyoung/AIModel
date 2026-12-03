@@ -284,9 +284,5 @@ cleared_vcs_connections AS (
 ),
 cleared_client_usage_workspace AS (
     UPDATE client_usage_daily SET workspace_id = NULL WHERE workspace_id = $1
-), cleared_ontology_source_material_revisions AS (
-    DELETE FROM ontology_source_material_revision WHERE workspace_id = $1
-), cleared_ontology_source_materials AS (
-    DELETE FROM ontology_source_material WHERE workspace_id = $1
 )
 DELETE FROM workspace WHERE workspace.id = $1;

@@ -1749,13 +1749,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
-					r.Route("/ontology/materials", func(r chi.Router) {
-						r.Get("/", h.ListOntologySourceMaterials)
-						r.Post("/", h.CreateOntologySourceMaterial)
-						r.Get("/{materialId}", h.GetOntologySourceMaterial)
-						r.Put("/{materialId}", h.AddOntologySourceMaterialRevision)
-						r.Get("/{materialId}/revisions/{revision}", h.GetOntologySourceMaterialRevision)
-					})
 					r.Get("/asset-training/capabilities", h.AssetTrainingCapabilities)
 					r.Get("/asset-training/runs", h.ListAssetTraining)
 					r.Post("/asset-training/runs", h.SubmitAssetTraining)

@@ -1,1 +1,0 @@
-ALTER TABLE ontology_source_material_revision DROP COLUMN content_summary;
