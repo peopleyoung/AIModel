@@ -262,7 +262,8 @@ type RouterOptions struct {
 	// terminating the process from inside a router constructor would also kill
 	// any test that happened to have the variable set. nil means unset, which
 	// is what tests and NewRouter get.
-	LLMMaxRetries *llm.RetryOverride
+	LLMMaxRetries    *llm.RetryOverride
+	LLMUploadTimeout time.Duration
 	// LLMDisableThinking carries the parsed MULTICA_LLM_DISABLE_THINKING
 	// switch. It follows its LLMMaxRetries sibling in being injected rather
 	// than read here, for the same fail-the-boot-in-main-only reason: the raw
@@ -456,6 +457,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		LLMBaseURL:               strings.TrimSpace(os.Getenv("MULTICA_LLM_BASE_URL")),
 		LLMDefaultModel:          strings.TrimSpace(os.Getenv("MULTICA_LLM_DEFAULT_MODEL")),
 		LLMMaxRetries:            opts.LLMMaxRetries,
+		LLMUploadTimeout:         opts.LLMUploadTimeout,
 		LLMDisableThinking:       opts.LLMDisableThinking,
 		LLMCapabilities:          opts.LLMCapabilities,
 		LLMLimits:                opts.LLMLimits,
@@ -1583,6 +1585,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/harness/{attempt}/{dispatch}/v1/*", h.HarnessModelProxy)
 		r.Post("/tasks/{taskId}/harness/preannotation/result", h.HarnessSubmitPreannotation)
 		r.Post("/tasks/{taskId}/harness/attachment", h.HarnessReadAttachment)
+		r.Post("/tasks/{taskId}/harness/ontology-tools", h.HarnessOntologyTools)
+		r.Post("/tasks/{taskId}/harness/ontology-read", h.HarnessReadOntology)
+		r.Post("/tasks/{taskId}/harness/ontology-mcp", h.HarnessOntologyRemoteTool)
+		r.Post("/tasks/{taskId}/harness/ontology", h.HarnessOntology)
+		r.Post("/tasks/{taskId}/harness/annotation", h.HarnessAnnotation)
 		r.Post("/deregister", h.DaemonDeregister)
 		r.Post("/heartbeat", h.DaemonHeartbeat)
 		r.Get("/ws", h.DaemonWebSocket)
@@ -1764,6 +1771,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Delete("/", h.CancelAssetUpload)
 					})
 					r.Get("/models", h.ListWorkspaceModels)
+					r.Get("/ontologies", h.ListPublishedOntologies)
+					r.Get("/ontologies/{versionId}", h.GetPublishedOntology)
 					r.Route("/assets", func(r chi.Router) {
 						r.Get("/", h.ListAssets)
 						r.Post("/", h.CreateAsset)
@@ -1775,6 +1784,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Put("/{assetId}/versions/{versionId}", h.SaveAssetVersion)
 						r.Post("/{assetId}/versions/{versionId}/publish", h.PublishAssetVersion)
 						r.Get("/{assetId}/versions/{versionId}/files", h.ListAssetFiles)
+						r.Post("/{assetId}/versions/{versionId}/annotation", h.RegisterAnnotationDataset)
 						r.Post("/{assetId}/versions/{versionId}/uploads", h.ReserveAssetUpload)
 						r.Post("/{assetId}/versions/{versionId}/attachment-imports/preview", h.PreviewAssetAttachmentImport)
 						r.Get("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
@@ -2335,6 +2345,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// until it is added here, and the binding carries its own
 					// enabled toggle.
 					r.Get("/mcp-servers", h.ListAgentMcpServers)
+					r.Get("/ontology", h.GetAgentOntology)
+					r.Put("/ontology", h.SaveAgentOntology)
 					r.Post("/mcp-servers", h.AddAgentMcpServer)
 					r.Put("/mcp-servers/{serverId}/enabled", h.SetAgentMcpServerEnabled)
 					r.Delete("/mcp-servers/{serverId}", h.RemoveAgentMcpServer)
@@ -2481,6 +2493,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/quick-actions/regenerate", h.RegenerateChatQuickActions)
 					r.Get("/messages", h.ListChatMessages)
 					r.Get("/messages/page", h.ListChatMessagesPage)
+					r.Get("/ontology", h.GetChatOntology)
+					r.Post("/ontology", h.UpdateChatOntology)
+					r.Post("/annotation", h.ChatAnnotation)
 					r.Get("/pending-task", h.GetPendingChatTask)
 					r.Delete("/queued-tasks", h.ClearQueuedChatTasks)
 					r.Post("/queued-tasks/{taskId}/prioritize", h.PrioritizeQueuedChatTask)

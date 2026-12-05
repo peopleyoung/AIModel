@@ -1003,5 +1003,29 @@
     "selected_one": "{{count}} sélectionné",
     "selected_other": "{{count}} sélectionnés",
     "clear_selection": "Effacer la sélection"
+  },
+  "ontology": {
+    "remote_mcp": "Outil MCP sur HTTP",
+    "mcp_server": "Serveur MCP",
+    "choose_mcp_server": "Sélectionner un serveur",
+    "mcp_unavailable": "Serveur indisponible",
+    "mcp_tool": "Nom de l’outil",
+    "title": "Ontologie métier",
+    "enable_extraction": "Activer l’extraction Nuwa dans les conversations",
+    "project": "Projet",
+    "choose_project": "Sélectionner un projet",
+    "version": "Ontologie publiée",
+    "unbound": "Non liée",
+    "missing_tool": "Outil requis",
+    "save": "Enregistrer",
+    "load_failed": "Impossible de charger l’ontologie.",
+    "tools": {
+      "annotation_datasets": "Lister les jeux de données",
+      "annotation_preview": "Prévisualiser les images",
+      "annotation_create": "Créer le sous-ensemble",
+      "annotation_submit": "Soumettre pour examen",
+      "annotation_task": "Consulter la tâche",
+      "annotation_writeback": "Enregistrer les résultats approuvés"
+    }
   }
 }

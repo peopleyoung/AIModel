@@ -1003,5 +1003,29 @@
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "clear_selection": "Clear selection"
+  },
+  "ontology": {
+    "remote_mcp": "HTTP MCP tool",
+    "mcp_server": "MCP server",
+    "choose_mcp_server": "Select server",
+    "mcp_unavailable": "Server unavailable",
+    "mcp_tool": "Tool name",
+    "title": "Business ontology",
+    "enable_extraction": "Enable Nuwa extraction in chat",
+    "project": "Project",
+    "choose_project": "Select a project",
+    "version": "Published ontology",
+    "unbound": "Unbound",
+    "missing_tool": "Tool needed",
+    "save": "Save",
+    "load_failed": "Cannot load the ontology.",
+    "tools": {
+      "annotation_datasets": "List datasets",
+      "annotation_preview": "Preview images",
+      "annotation_create": "Create subset",
+      "annotation_submit": "Submit for review",
+      "annotation_task": "Read subset task",
+      "annotation_writeback": "Write approved results"
+    }
   }
 }

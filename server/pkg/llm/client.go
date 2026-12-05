@@ -97,6 +97,9 @@ type Config struct {
 	// HTTPClient, when set, replaces the SDK's default transport. Primarily a
 	// test seam.
 	HTTPClient option.HTTPClient
+	// UploadTimeout bounds connection establishment and request transmission.
+	// Zero uses ModelUploadTimeout; reasoning and streaming keep their own limits.
+	UploadTimeout time.Duration
 }
 
 // DefaultMaxRetries is the retry budget used when Config.MaxRetries is unset.
@@ -214,7 +217,11 @@ func New(cfg Config) *Client {
 	if proxyHTTP == nil {
 		proxyHTTP = http.DefaultClient
 	}
-	proxyHTTP = &uploadBoundClient{upstream: proxyHTTP, timeout: ModelUploadTimeout}
+	uploadTimeout := cfg.UploadTimeout
+	if uploadTimeout == 0 {
+		uploadTimeout = ModelUploadTimeout
+	}
+	proxyHTTP = &uploadBoundClient{upstream: proxyHTTP, timeout: uploadTimeout}
 	if cfg.Admission != nil {
 		proxyHTTP = &admittedClient{upstream: proxyHTTP, admission: cfg.Admission, model: defaultModel, contextTokens: cfg.Capabilities.ContextTokens}
 	}

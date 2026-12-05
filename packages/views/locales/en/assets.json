@@ -1,4 +1,13 @@
 {
+  "annotation": {
+    "register": "Register annotation dataset",
+    "manifest_help": "Upload a JSON manifest with the labeling specification and relative image paths in this asset version.",
+    "manifest": "Annotation manifest",
+    "example": "Example manifest",
+    "registered": "Dataset registered for annotation.",
+    "invalid": "Select a valid annotation manifest.",
+    "missing_image": "Image is not declared in this asset version: {{path}}"
+  },
   "title": "Assets",
   "create": "Register asset",
   "name": "Name",

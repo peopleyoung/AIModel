@@ -179,12 +179,21 @@ type AgentTaskQueue struct {
 	CancelledByName           pgtype.Text `json:"cancelled_by_name"`
 	IssueSnapshot             []byte      `json:"issue_snapshot"`
 	NativeModelConfig         []byte      `json:"-"`
+	OntologyBinding           []byte      `json:"ontology_binding"`
 }
 
 type AgentToLabel struct {
 	AgentID   pgtype.UUID        `json:"agent_id"`
 	LabelID   pgtype.UUID        `json:"label_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type AnnotationDataset struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	AssetID     pgtype.UUID `json:"asset_id"`
+	VersionID   pgtype.UUID `json:"version_id"`
+	Records     []byte      `json:"records"`
 }
 
 type Asset struct {
@@ -1434,6 +1443,36 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type NuwaAgentConfig struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	AgentID           pgtype.UUID `json:"agent_id"`
+	ExtractionEnabled bool        `json:"extraction_enabled"`
+	Binding           []byte      `json:"binding"`
+	Revision          pgtype.UUID `json:"revision"`
+}
+
+type NuwaExtraction struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ChatSessionID    pgtype.UUID        `json:"chat_session_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	CreatorID        pgtype.UUID        `json:"creator_id"`
+	Domain           string             `json:"domain"`
+	EngineVersion    string             `json:"engine_version"`
+	EmbeddingConfig  []byte             `json:"-"`
+	Dimensions       int32              `json:"dimensions"`
+	Materials        []byte             `json:"materials"`
+	Stage            string             `json:"stage"`
+	Revision         int32              `json:"revision"`
+	Result           []byte             `json:"result"`
+	Candidate        []byte             `json:"candidate"`
+	PublishedCatalog []byte             `json:"published_catalog"`
+	PublishedBy      pgtype.UUID        `json:"published_by"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	Decisions        []byte             `json:"decisions"`
+}
+
 type PersonalAccessToken struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`
@@ -2081,6 +2120,7 @@ type WorkspaceModel struct {
 	Enabled         bool               `json:"enabled"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Purpose         string             `json:"purpose"`
 }
 
 type WorkspaceShareLink struct {

@@ -150,6 +150,8 @@ type Config struct {
 	// and cmd/server additionally fails the boot on an out-of-range value before
 	// one reaches this struct. See llm.Config.MaxRetries for the full semantics.
 	LLMMaxRetries *llm.RetryOverride
+	// LLMUploadTimeout is the validated connection/upload budget for all models.
+	LLMUploadTimeout time.Duration
 	// LLMDisableThinking is the parsed MULTICA_LLM_DISABLE_THINKING switch.
 	// cmd/server validates the raw value before the boot continues, so a
 	// non-boolean never reaches this struct.
@@ -470,6 +472,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		BaseURL:         cfg.LLMBaseURL,
 		DefaultModel:    cfg.LLMDefaultModel,
 		MaxRetries:      cfg.LLMMaxRetries,
+		UploadTimeout:   cfg.LLMUploadTimeout,
 		DisableThinking: cfg.LLMDisableThinking,
 		Capabilities:    cfg.LLMCapabilities,
 	})

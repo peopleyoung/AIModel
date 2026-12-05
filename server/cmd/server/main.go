@@ -674,6 +674,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	llmUploadTimeout, err := llm.ParseUploadTimeout(os.Getenv("MULTICA_LLM_UPLOAD_TIMEOUT"))
+	if err != nil {
+		slog.Error("invalid MULTICA_LLM_UPLOAD_TIMEOUT", "error", err)
+		os.Exit(1)
+	}
+	slog.Info("llm upload policy", "timeout", llmUploadTimeout)
 	llmLimits, err := modelcontrol.ParseLimits(os.Getenv("MULTICA_LLM_LIMITS_JSON"))
 	if err != nil {
 		slog.Error("invalid MULTICA_LLM_LIMITS_JSON", "error", err)
@@ -702,6 +708,7 @@ func main() {
 		FeatureFlags:        flags,
 		HeartbeatScheduler:  heartbeatScheduler,
 		LLMMaxRetries:       llmMaxRetries,
+		LLMUploadTimeout:    llmUploadTimeout,
 		LLMDisableThinking:  llmDisableThinking,
 		LLMCapabilities:     llmCapabilities,
 		LLMLimits:           llmLimits,

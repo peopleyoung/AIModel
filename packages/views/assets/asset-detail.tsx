@@ -19,6 +19,7 @@ import { AssetFormDialog } from "./asset-form";
 import { AssetAttachmentImportDialog } from "./asset-attachment-import";
 import { AssetUploadDialog, AssetDownloadButton } from "./asset-transfer";
 import { AssetTrainingPanel } from "./asset-training";
+import { AssetAnnotationDialog } from "./asset-annotation";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -61,6 +62,8 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       {version.publicationStatus === "draft" && <AssetFormDialog detail={detail} />}
       <AssetFormDialog detail={detail} newVersion />
       {admin && version.publicationStatus === "draft" && <AssetLifecycleAction detail={detail} action="publish" />}
+      {admin && asset.kind === "dataset" && asset.projectId && version.publicationStatus === "published" &&
+        <AssetAnnotationDialog detail={detail} workspaceId={wsId} />}
       {admin && <AssetLifecycleAction detail={detail} action="archive" />}
     </div>}
       {!admin && <p className="text-caption text-muted-foreground">{t($ => $.admin_only)}</p>}

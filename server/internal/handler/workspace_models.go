@@ -16,13 +16,18 @@ import (
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
+const (
+	modelPurposeChat      = "chat"
+	modelPurposeEmbedding = "embedding"
+)
+
 // Model IDs are workspace-owned configuration identities, not upstream names.
 // Only this resolver decrypts credentials for authorized server-side calls.
 func (h *Handler) workspaceModelRow(ctx context.Context, workspace pgtype.UUID, selection string) (*db.WorkspaceModel, error) {
 	var row db.WorkspaceModel
 	var err error
 	if selection == "" {
-		row, err = h.Queries.GetDefaultWorkspaceModel(ctx, workspace)
+		row, err = h.Queries.GetDefaultWorkspaceModel(ctx, db.GetDefaultWorkspaceModelParams{WorkspaceID: workspace, Purpose: modelPurposeChat})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -35,7 +40,7 @@ func (h *Handler) workspaceModelRow(ctx context.Context, workspace pgtype.UUID, 
 		}
 		row, err = h.Queries.GetWorkspaceModel(ctx, db.GetWorkspaceModelParams{WorkspaceID: workspace, ID: pgtype.UUID{Bytes: id, Valid: true}})
 	}
-	if err != nil || !row.Enabled {
+	if err != nil || !row.Enabled || row.Purpose != modelPurposeChat {
 		return nil, errors.New("selected model is unavailable")
 	}
 	return &row, nil
@@ -68,7 +73,7 @@ func (h *Handler) modelRowClient(row db.WorkspaceModel) (*llm.Client, error) {
 		}
 		key = string(raw)
 	}
-	return llm.New(llm.Config{BaseURL: row.BaseUrl, APIKey: key, DefaultModel: row.UpstreamModel, Capabilities: caps, Admission: h.ModelAdmission, MaxRetries: h.ModelMaxRetries}), nil
+	return llm.New(llm.Config{BaseURL: row.BaseUrl, APIKey: key, DefaultModel: row.UpstreamModel, Capabilities: caps, Admission: h.ModelAdmission, MaxRetries: h.ModelMaxRetries, UploadTimeout: h.cfg.LLMUploadTimeout}), nil
 }
 
 // The task snapshot contains ciphertext only. It never appears in task DTOs.
@@ -118,6 +123,7 @@ type workspaceModelResponse struct {
 	Name         string           `json:"name"`
 	BaseURL      string           `json:"base_url"`
 	Model        string           `json:"model"`
+	Purpose      string           `json:"purpose"`
 	HasAPIKey    bool             `json:"has_api_key"`
 	Capabilities llm.Capabilities `json:"capabilities"`
 	Default      bool             `json:"is_default"`
@@ -127,7 +133,7 @@ type workspaceModelResponse struct {
 func modelResponse(row db.WorkspaceModel) workspaceModelResponse {
 	var caps llm.Capabilities
 	_ = json.Unmarshal(row.Capabilities, &caps)
-	return workspaceModelResponse{ID: uuidToString(row.ID), Name: row.Name, BaseURL: row.BaseUrl, Model: row.UpstreamModel, HasAPIKey: len(row.ApiKeyEncrypted) > 0, Capabilities: caps, Default: row.IsDefault, Enabled: row.Enabled}
+	return workspaceModelResponse{ID: uuidToString(row.ID), Name: row.Name, BaseURL: row.BaseUrl, Model: row.UpstreamModel, Purpose: row.Purpose, HasAPIKey: len(row.ApiKeyEncrypted) > 0, Capabilities: caps, Default: row.IsDefault, Enabled: row.Enabled}
 }
 
 func (h *Handler) ListWorkspaceModels(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +141,13 @@ func (h *Handler) ListWorkspaceModels(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.workspaceMember(w, r, workspace); !ok {
 		return
 	}
-	rows, err := h.Queries.ListWorkspaceModels(r.Context(), parseUUID(workspace))
+	var rows []db.WorkspaceModel
+	var err error
+	if r.URL.Query().Get("include_embeddings") == "true" {
+		rows, err = h.Queries.ListWorkspaceModels(r.Context(), parseUUID(workspace))
+	} else {
+		rows, err = h.Queries.ListWorkspaceChatModels(r.Context(), parseUUID(workspace))
+	}
 	if err != nil {
 		writeError(w, 500, "cannot list models")
 		return
@@ -176,6 +188,7 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 		Name         string           `json:"name"`
 		BaseURL      string           `json:"base_url"`
 		Model        string           `json:"model"`
+		Purpose      string           `json:"purpose"`
 		APIKey       *string          `json:"api_key"`
 		Capabilities llm.Capabilities `json:"capabilities"`
 		Default      bool             `json:"is_default"`
@@ -193,7 +206,7 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "name, API base URL and model are required")
 		return
 	}
-	config := llm.Config{BaseURL: req.BaseURL, DefaultModel: req.Model, Capabilities: req.Capabilities}
+	config := llm.Config{BaseURL: req.BaseURL, DefaultModel: req.Model}
 	if req.APIKey != nil {
 		config.APIKey = *req.APIKey
 		if len(*req.APIKey) > 8192 {
@@ -201,8 +214,8 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if config.Validate() != nil || req.Capabilities.Validate() != nil {
-		writeError(w, 400, "invalid model endpoint or capabilities")
+	if config.Validate() != nil {
+		writeError(w, 400, "invalid model endpoint or credential")
 		return
 	}
 	if req.Default && !req.Enabled {
@@ -231,11 +244,6 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "workspace not found")
 		return
 	}
-	rows, err := q.ListWorkspaceModels(r.Context(), parseUUID(workspace))
-	if err != nil {
-		writeError(w, 500, "cannot save model")
-		return
-	}
 	var encrypted []byte
 	if existingID != "" {
 		old, err := q.GetWorkspaceModel(r.Context(), db.GetWorkspaceModelParams{WorkspaceID: parseUUID(workspace), ID: id})
@@ -244,9 +252,16 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		encrypted = old.ApiKeyEncrypted
+		if req.Purpose == "" {
+			req.Purpose = old.Purpose
+		}
+		if req.Purpose != old.Purpose {
+			writeError(w, 400, "model purpose cannot be changed")
+			return
+		}
 		// Installed clients may not know the model's API selector. Omission
 		// preserves it; selecting chat_completions explicitly resets it.
-		if req.Capabilities.API == "" {
+		if req.Purpose == modelPurposeChat && req.Capabilities.API == "" {
 			var previous llm.Capabilities
 			if json.Unmarshal(old.Capabilities, &previous) != nil {
 				writeError(w, 500, "cannot read model capabilities")
@@ -268,7 +283,27 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(rows) == 0 {
+	if req.Purpose == "" {
+		req.Purpose = modelPurposeChat
+	}
+	switch req.Purpose {
+	case modelPurposeEmbedding:
+		req.Capabilities = llm.Capabilities{}
+	case modelPurposeChat:
+		if req.Capabilities.Validate() != nil {
+			writeError(w, 400, "invalid model capabilities")
+			return
+		}
+	default:
+		writeError(w, 400, "invalid model purpose")
+		return
+	}
+	exists, err := q.WorkspaceModelPurposeExists(r.Context(), db.WorkspaceModelPurposeExistsParams{WorkspaceID: parseUUID(workspace), Purpose: req.Purpose})
+	if err != nil {
+		writeError(w, 500, "cannot save model")
+		return
+	}
+	if !exists {
 		req.Default = true
 		if !req.Enabled {
 			writeError(w, 400, "the first model must be enabled")
@@ -289,13 +324,13 @@ func (h *Handler) SaveWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 		encrypted = []byte{}
 	}
 	if req.Default {
-		if q.ClearDefaultWorkspaceModel(r.Context(), parseUUID(workspace)) != nil {
+		if q.ClearDefaultWorkspaceModel(r.Context(), db.ClearDefaultWorkspaceModelParams{WorkspaceID: parseUUID(workspace), Purpose: req.Purpose}) != nil {
 			writeError(w, 500, "cannot save default model")
 			return
 		}
 	}
 	caps, _ := json.Marshal(req.Capabilities)
-	row, err := q.PutWorkspaceModel(r.Context(), db.PutWorkspaceModelParams{ID: id, WorkspaceID: parseUUID(workspace), Name: req.Name, BaseUrl: req.BaseURL, UpstreamModel: req.Model, ApiKeyEncrypted: encrypted, Capabilities: caps, IsDefault: req.Default, Enabled: req.Enabled})
+	row, err := q.PutWorkspaceModel(r.Context(), db.PutWorkspaceModelParams{ID: id, WorkspaceID: parseUUID(workspace), Name: req.Name, BaseUrl: req.BaseURL, UpstreamModel: req.Model, ApiKeyEncrypted: encrypted, Capabilities: caps, IsDefault: req.Default, Enabled: req.Enabled, Purpose: req.Purpose})
 	if err != nil || tx.Commit(r.Context()) != nil {
 		writeError(w, 500, "cannot save model")
 		return

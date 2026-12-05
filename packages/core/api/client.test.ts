@@ -3207,6 +3207,18 @@ describe("ApiClient shared credential across windows", () => {
 
 
 describe("ApiClient workspace models", () => {
+  it("rejects an invalid embedding dimension", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ok: true, stage: "complete", code: "ok", duration_ms: 20, dimensions: -1,
+    })));
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.testWorkspaceModel("ws-1", {
+      base_url: "https://example.test/v1", model: "embed", purpose: "embedding",
+      capabilities: { streaming_tool_calls: false, json_object: false, image_input: false, context_tokens: 0, max_output_tokens: 0, max_tool_argument_bytes: 0, max_tools: 0 },
+    })).toBeNull();
+    vi.restoreAllMocks();
+  });
   it("falls back safely for malformed list and save responses", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: 23, api_key: "never-return-this" }), { status: 200, headers: { "Content-Type": "application/json" } })));
@@ -3236,9 +3248,31 @@ describe("ApiClient workspace models", () => {
     }]), { status: 200, headers: { "Content-Type": "application/json" } })));
     const client = new ApiClient("https://api.example.test");
     const [model] = await client.listWorkspaceModels("ws-1");
-    expect(model).toMatchObject({ id: "model-1", enabled: false, has_api_key: false, is_default: false });
+    expect(model).toMatchObject({ id: "model-1", purpose: "chat", enabled: false, has_api_key: false, is_default: false });
     expect(model).not.toHaveProperty("api_key");
     expect(model?.capabilities.image_input).toBe(false);
     expect(model?.capabilities.api).toBe("chat_completions");
+  });
+});
+
+describe("ApiClient ontology and annotation", () => {
+  it("handles malformed read responses and rejects malformed mutation receipts", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 3, result: [] })));
+    try {
+      const client = new ApiClient("https://api.example.test");
+      expect(await client.getAgentOntology("agent")).toBeNull();
+      expect(await client.getChatOntology("chat")).toBeNull();
+      expect(await client.getPublishedOntology("workspace", "version")).toBeNull();
+      expect(await client.listPublishedOntologies("workspace", "project")).toEqual([]);
+      expect(await client.listChatAnnotationDatasets("chat")).toEqual([]);
+      await expect(client.saveAgentOntology("agent", { extraction_enabled: true, binding: { tools: {} } })).rejects.toThrow("Invalid ontology configuration response");
+      await expect(client.updateChatOntology("chat", { action: "publish", revision: 1 })).rejects.toThrow("Invalid ontology action response");
+      await expect(client.registerAnnotationDataset("workspace", "asset", "version", {})).rejects.toThrow("Invalid annotation dataset response");
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+      await expect(client.chatAnnotation("chat", { action: "task", version_id: "version" })).rejects.toThrow("Invalid annotation response");
+    } finally {
+      warning.mockRestore();
+    }
   });
 });

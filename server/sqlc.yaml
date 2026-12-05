@@ -17,6 +17,8 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "workspace_model.api_key_encrypted"
             go_struct_tag: 'json:"-"'
+          - column: "nuwa_extraction.embedding_config"
+            go_struct_tag: 'json:"-"'
           - column: "user.password_hash"
             go_struct_tag: 'json:"-"'
           - column: "issue_wakeup.condition"

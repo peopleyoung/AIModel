@@ -4,6 +4,24 @@ import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSche
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
+import {
+  annotationDatasetsSchema,
+  annotationRegistrationSchema,
+  annotationResultSchema,
+  ontologyActionSchema,
+  ontologyAgentConfigSchema,
+  ontologyExtractionSchema,
+  publishedOntologiesSchema,
+  publishedOntologySchema,
+  type OntologyAgentConfig,
+  type OntologyAction,
+  type OntologyExtraction,
+  type PublishedOntologies,
+  type PublishedOntology,
+  type AnnotationDatasets,
+  type AnnotationRegistration,
+  type AnnotationResult,
+} from "./ontology-schema";
 import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
 import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
 import type { ZodType } from "zod";
@@ -3237,8 +3255,70 @@ export class ApiClient {
     return out;
   }
 
+  async getAgentOntology(agentId: string) {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
+  }
+
+  async saveAgentOntology(agentId: string, config: OntologyAgentConfig) {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "PUT", body: JSON.stringify(config) });
+    const saved = parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
+    if (!saved) throw new Error("Invalid ontology configuration response");
+    return saved;
+  }
+
+  async listPublishedOntologies(workspaceId: string, projectId: string) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies`;
+    const raw = await this.fetch<unknown>(`${endpoint}?project_id=${encodeURIComponent(projectId)}`);
+    return parseWithFallback<PublishedOntologies>(raw, publishedOntologiesSchema, [], { endpoint });
+  }
+
+  async getPublishedOntology(workspaceId: string, versionId: string) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies/${encodeURIComponent(versionId)}`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<PublishedOntology | null>(raw, publishedOntologySchema.nullable(), null, { endpoint });
+  }
+
+  async getChatOntology(sessionId: string) {
+    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<OntologyExtraction | null>(raw, ontologyExtractionSchema.nullable(), null, { endpoint });
+  }
+
+  async updateChatOntology(sessionId: string, command: { action: string; revision: number; arguments?: Record<string, unknown> }) {
+    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
+    const result = parseWithFallback<OntologyAction | null>(raw, ontologyActionSchema.nullable(), null, { endpoint });
+    if (!result) throw new Error("Invalid ontology action response");
+    return result;
+  }
+
+  async listChatAnnotationDatasets(sessionId: string) {
+    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify({ action: "list", version_id: "" }) });
+    return parseWithFallback<AnnotationDatasets>(raw, annotationDatasetsSchema, [], { endpoint });
+  }
+
+  async chatAnnotation(sessionId: string, command: { action: string; version_id: string } & Record<string, unknown>) {
+    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
+    const result = parseWithFallback<AnnotationResult | null>(raw, annotationResultSchema.nullable(), null, { endpoint });
+    if (!result) throw new Error("Invalid annotation response");
+    return result;
+  }
+
+  async registerAnnotationDataset(workspaceId: string, assetId: string, versionId: string, input: Record<string, unknown>) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/annotation`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const result = parseWithFallback<AnnotationRegistration | null>(raw, annotationRegistrationSchema.nullable(), null, { endpoint });
+    if (!result) throw new Error("Invalid annotation dataset response");
+    return result;
+  }
+
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/models`);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/models?include_embeddings=true`);
     return parseWithFallback<WorkspaceModel[]>(raw, WorkspaceModelSchema.array(), [], { endpoint: "GET /api/workspaces/:id/models" });
   }
 

@@ -21,8 +21,15 @@ const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
 // interactive: selecting a thread is the user action that must supersede a
 // pending `?agent=` intent.
 vi.mock("./components/chat-message-list", () => ({
-  ChatMessageList: () => <div>chat-message-list</div>,
+  ChatMessageList: ({ messages }: { messages: { content: string }[] }) => (
+    <div data-testid="chat-message-list">{messages[0]?.content}</div>
+  ),
   ChatMessageSkeleton: () => <div>chat-message-skeleton</div>,
+}));
+vi.mock("../ontology/chat-ontology", () => ({
+  ChatOntology: ({ sessionId }: { sessionId: string }) => (
+    <div data-testid="chat-ontology">{sessionId}</div>
+  ),
 }));
 vi.mock("./components/chat-input", () => ({
   ChatInput: () => <div>chat-input</div>,
@@ -104,6 +111,7 @@ const storeRef = vi.hoisted(() => ({
 const storeListeners = vi.hoisted(() => new Set<() => void>());
 const availableAgentsRef = vi.hoisted(() => ({ current: [] as Agent[] }));
 const agentsSettledRef = vi.hoisted(() => ({ current: true }));
+const showConversation = vi.hoisted(() => ({ current: false }));
 const mockStartNewChat = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 const mockSetActiveSession = vi.hoisted(() =>
@@ -144,18 +152,22 @@ vi.mock("./components/use-chat-controller", async () => {
         () => storeRef.current,
       ).activeSessionId,
       selectedAgentId: null,
-      currentSession: null,
+      currentSession: showConversation.current && storeRef.current.activeSessionId
+        ? { id: storeRef.current.activeSessionId, agent_id: "agent-1", creator_id: "user-1" }
+        : null,
       isSessionArchived: false,
       isAgentArchived: false,
       isAgentRuntimeBound: true,
       activeAgent: availableAgentsRef.current[0] ?? null,
       noAgent: false,
       availability: "online",
-      messages: [],
+      messages: showConversation.current
+        ? [{ content: `Messages for ${storeRef.current.activeSessionId}` }]
+        : [],
       pendingTask: null,
       pendingTaskId: null,
       showSkeleton: false,
-      hasMessages: false,
+      hasMessages: showConversation.current,
       firstItemIndex: 0,
       hasOlderMessages: false,
       isFetchingOlderMessages: false,
@@ -257,11 +269,27 @@ beforeEach(() => {
   storeListeners.clear();
   availableAgentsRef.current = [agent];
   agentsSettledRef.current = true;
+  showConversation.current = false;
   platformWorkspace.slug = "acme";
   layout.width = DESKTOP;
 });
 
 describe("ChatPage URL synchronization", () => {
+  it.each([DESKTOP, FOLD_INNER])("replaces the previous conversation with the ontology panel mounted at width %i", (width) => {
+    layout.width = width;
+    showConversation.current = true;
+    renderPage("session=session-1");
+
+    for (const sessionId of ["session-2", "session-3", "session-1"]) {
+      act(() => mockSetActiveSession(sessionId));
+
+      expect(screen.getAllByTestId("chat-message-list")).toHaveLength(1);
+      expect(screen.getByTestId("chat-message-list")).toHaveTextContent(`Messages for ${sessionId}`);
+      expect(screen.getAllByTestId("chat-ontology")).toHaveLength(1);
+      expect(screen.getByTestId("chat-ontology")).toHaveTextContent(sessionId);
+    }
+  });
+
   it.each(["/globex/issues", "/acme/issues"])(
     "does not redirect back to chat when the retained page observes %s",
     (pathname) => {
@@ -343,6 +371,18 @@ describe("ChatPage URL synchronization", () => {
       mockSetActiveSession(null);
     });
     expect(replace).toHaveBeenLastCalledWith("/acme/chat");
+  });
+
+  it("supersedes a pending navigation when selecting the session still in the URL", () => {
+    const { replace } = renderPage("session=session-1");
+
+    act(() => mockSetActiveSession("session-2"));
+    expect(replace).toHaveBeenLastCalledWith("/acme/chat?session=session-2");
+
+    // The URL still names session-1 while Next.js fetches the first selection.
+    act(() => mockSetActiveSession("session-1"));
+
+    expect(replace).toHaveBeenLastCalledWith("/acme/chat?session=session-1");
   });
 
   it.each(["pathname", "rehydration"])(

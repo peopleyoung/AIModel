@@ -2544,7 +2544,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// lands on the agent's next task with nothing to restart. Errors —
 	// including a failed read — leave the agent config untouched: a broken
 	// shared entry must never take away servers the agent runs with today.
-	if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), agent.ID); err != nil {
+	if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), db.ListEnabledAgentMcpServersParams{
+		AgentID: agent.ID, UsesOntologyBroker: runtime.Provider == "native",
+	}); err != nil {
 		slog.Warn("daemon claim: load agent mcp servers failed; using agent mcp_config",
 			"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
 	} else if len(bound) > 0 {

@@ -32,6 +32,9 @@ func ParseCapabilities(raw string) (Capabilities, error) {
 // Validate fails startup on malformed configured endpoints or native settings.
 // Error messages deliberately omit operator-provided URLs and credentials.
 func (c Config) Validate() error {
+	if c.UploadTimeout < 0 || c.UploadTimeout > maxModelUploadTimeout {
+		return errors.New("llm: upload timeout must be positive and no greater than 5m, or zero for the default")
+	}
 	if base := strings.TrimSpace(c.BaseURL); base != "" {
 		u, err := url.Parse(base)
 		if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

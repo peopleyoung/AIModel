@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/modelprobe"
@@ -24,6 +25,7 @@ func (h *Handler) TestWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		BaseURL      string           `json:"base_url"`
 		Model        string           `json:"model"`
+		Purpose      string           `json:"purpose"`
 		APIKey       *string          `json:"api_key"`
 		Capabilities llm.Capabilities `json:"capabilities"`
 	}
@@ -45,6 +47,13 @@ func (h *Handler) TestWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 404, "model not found")
 			return
 		}
+		if req.Purpose == "" {
+			req.Purpose = row.Purpose
+		}
+		if req.Purpose != row.Purpose {
+			writeError(w, 400, "model purpose cannot be changed")
+			return
+		}
 		if req.APIKey == nil && len(row.ApiKeyEncrypted) > 0 {
 			if h.ModelSecretBox == nil {
 				writeError(w, 503, "model credential encryption is not configured")
@@ -63,7 +72,15 @@ func (h *Handler) TestWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 	}
 	// A probe must be possible before tool support has been verified. This
 	// temporary capability never changes the saved checkbox or model config.
-	req.Capabilities.StreamingToolCalls = true
+	switch req.Purpose {
+	case "", modelPurposeChat:
+		req.Capabilities.StreamingToolCalls = true
+	case modelPurposeEmbedding:
+		req.Capabilities = llm.Capabilities{}
+	default:
+		writeError(w, 400, "invalid model purpose")
+		return
+	}
 	retries, _ := llm.Retries(0)
 	config := llm.Config{BaseURL: strings.TrimRight(strings.TrimSpace(req.BaseURL), "/"), DefaultModel: strings.TrimSpace(req.Model), APIKey: key, Capabilities: req.Capabilities, Admission: h.ModelAdmission, MaxRetries: retries}
 	if config.BaseURL == "" || len(config.BaseURL) > 2048 || config.DefaultModel == "" || len(config.DefaultModel) > 200 || len(key) > 8192 || config.Validate() != nil {
@@ -71,6 +88,22 @@ func (h *Handler) TestWorkspaceModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := llm.WithCallScope(r.Context(), llm.CallScope{WorkspaceID: workspace, Purpose: "connection_test"})
+	if req.Purpose == modelPurposeEmbedding {
+		started := time.Now()
+		vectors, err := llm.New(config).Embed(ctx, []string{"Multica", "Workspace model connection test"}, 0)
+		if ctx.Err() == context.Canceled {
+			return
+		}
+		result := llm.ConnectionTest{Stage: "embedding", DurationMs: time.Since(started).Milliseconds()}
+		if err != nil {
+			result.Code = llm.FailureCode(err)
+		} else {
+			result.OK, result.Stage, result.Code = true, "complete", "ok"
+			result.Dimensions = len(vectors[0])
+		}
+		writeJSON(w, 200, result)
+		return
+	}
 	// All attempts share the workspace quota and ledger with real executions.
 	check := h.ModelConnectionCheck
 	if check == nil {

@@ -89,6 +89,12 @@ WITH queued_asset_cleanup AS (
  DELETE FROM asset_relation WHERE workspace_id=$1
 ), cleared_asset_audit AS (
  DELETE FROM asset_audit WHERE workspace_id=$1
+), cleared_annotation_datasets AS (
+ DELETE FROM annotation_dataset WHERE workspace_id=$1
+), cleared_nuwa_extractions AS (
+ DELETE FROM nuwa_extraction WHERE workspace_id=$1
+), cleared_nuwa_agent_configs AS (
+ DELETE FROM nuwa_agent_config WHERE workspace_id=$1
 ), cleared_preannotation_units AS (
  DELETE FROM preannotation_unit WHERE workspace_id=$1
 ), cleared_preannotation_items AS (

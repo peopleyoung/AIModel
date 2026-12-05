@@ -34,6 +34,7 @@ import { SkillsTab } from "./tabs/skills-tab";
 import { NativeRuntimeConfigTab } from "./tabs/native-runtime-config-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { McpConfigTab } from "./tabs/mcp-config-tab";
+import { AgentOntology } from "../../ontology/agent-ontology";
 import { AgentMcpTab } from "./tabs/agent-mcp-tab";
 import { IntegrationsTab } from "./tabs/integrations-tab";
 import { AgentDetailInspector } from "./agent-detail-inspector";
@@ -462,14 +463,19 @@ export function AgentOverviewPane({
                     />
                   )}
                   {effectiveView === "mcp_config" && (
-                    <McpConfigTab
-                      agent={agent}
-                      runtime={runtime}
-                      currentUserId={currentUserId}
-                      canEdit={canEdit}
-                      onSave={(updates) => onUpdate(agent.id, updates)}
-                      onDirtyChange={setActiveDirty}
-                    />
+                    <>
+                      <McpConfigTab
+                        agent={agent}
+                        runtime={runtime}
+                        currentUserId={currentUserId}
+                        canEdit={canEdit}
+                        onSave={(updates) => onUpdate(agent.id, updates)}
+                        onDirtyChange={setActiveDirty}
+                      />
+                      {runtime?.provider === "native" && agent.workspace_id && (
+                        <AgentOntology workspaceId={agent.workspace_id} agentId={agent.id} canEdit={canEdit} />
+                      )}
+                    </>
                   )}
                   {effectiveView === "composio_mcp" && (
                     <AgentMcpTab agent={agent} />

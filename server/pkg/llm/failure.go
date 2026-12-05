@@ -14,6 +14,10 @@ import (
 // upstream errors can contain credentials, request bodies or private URLs.
 func FailureCode(err error) string {
 	switch {
+	case errors.Is(err, ErrInvalidEmbedding):
+		return "model_embedding_response_invalid"
+	case errors.Is(err, ErrRequestTooLarge):
+		return "model_request_too_large"
 	case errors.Is(err, ErrUploadTimeout):
 		return "model_transport_error"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

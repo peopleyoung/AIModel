@@ -981,5 +981,29 @@
   "actions": {
     "selected_other": "{{count}} 件選択中",
     "clear_selection": "選択を解除"
+  },
+  "ontology": {
+    "remote_mcp": "HTTP MCP ツール",
+    "mcp_server": "MCP サーバー",
+    "choose_mcp_server": "サーバーを選択",
+    "mcp_unavailable": "サーバーを利用できません",
+    "mcp_tool": "ツール名",
+    "title": "業務オントロジー",
+    "enable_extraction": "チャットで Nuwa 抽出を有効にする",
+    "project": "プロジェクト",
+    "choose_project": "プロジェクトを選択",
+    "version": "公開済みのオントロジー",
+    "unbound": "未連携",
+    "missing_tool": "ツール未設定",
+    "save": "保存",
+    "load_failed": "オントロジーを読み込めません。",
+    "tools": {
+      "annotation_datasets": "データセット一覧",
+      "annotation_preview": "画像をプレビュー",
+      "annotation_create": "サブセットを作成",
+      "annotation_submit": "レビューを依頼",
+      "annotation_task": "タスクを表示",
+      "annotation_writeback": "承認済みの結果を書き込む"
+    }
   }
 }

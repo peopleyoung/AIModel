@@ -981,5 +981,29 @@
   "actions": {
     "selected_other": "已选 {{count}} 项",
     "clear_selection": "清除选择"
+  },
+  "ontology": {
+    "remote_mcp": "HTTP MCP 工具",
+    "mcp_server": "MCP 服务",
+    "choose_mcp_server": "选择服务",
+    "mcp_unavailable": "服务不可用",
+    "mcp_tool": "工具名称",
+    "title": "业务本体",
+    "enable_extraction": "在聊天中启用女娲抽取",
+    "project": "项目",
+    "choose_project": "选择项目",
+    "version": "已发布的本体",
+    "unbound": "未绑定",
+    "missing_tool": "待接入工具",
+    "save": "保存",
+    "load_failed": "无法加载本体。",
+    "tools": {
+      "annotation_datasets": "列出数据集",
+      "annotation_preview": "预览图片",
+      "annotation_create": "创建子集",
+      "annotation_submit": "提交审核",
+      "annotation_task": "查看子集任务",
+      "annotation_writeback": "回写已审核结果"
+    }
   }
 }

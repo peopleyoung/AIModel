@@ -186,6 +186,44 @@ func SupportedProtocolVersions() []string {
 }
 
 func Discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVersions []string, headers http.Header) ([]Tool, string, error) {
+	return discover(ctx, rawEndpoint, allowedHosts, protocolVersions, headers, nil)
+}
+
+// CallPinnedTool verifies the tool contract in the same session used for the call.
+func CallPinnedTool(ctx context.Context, endpoint string, headers http.Header, name, digest string, arguments map[string]any) (json.RawMessage, error) {
+	var output json.RawMessage
+	_, _, err := discover(ctx, endpoint, nil, nil, headers, func(client *http.Client, url *url.URL, sessionID string, tool Tool) error {
+		if tool.Name != name {
+			return nil
+		}
+		if digest == "" || tool.SchemaDigest != digest {
+			return errors.New("remote MCP tool contract changed")
+		}
+		response, _, err := call(ctx, client, url, headers, sessionID, map[string]any{
+			"jsonrpc": "2.0", "method": "tools/call", "id": "multica-ontology",
+			"params": map[string]any{"name": name, "arguments": arguments},
+		})
+		if err != nil {
+			return err
+		}
+		var result struct {
+			Content           []json.RawMessage `json:"content"`
+			StructuredContent json.RawMessage   `json:"structuredContent"`
+			IsError           bool              `json:"isError"`
+		}
+		if json.Unmarshal(response.Result, &result) != nil || (result.Content == nil && len(result.StructuredContent) == 0) {
+			return errors.New("remote MCP tool returned an invalid result")
+		}
+		output = response.Result
+		return nil
+	})
+	if err == nil && len(output) == 0 {
+		err = errors.New("remote MCP tool is unavailable")
+	}
+	return output, err
+}
+
+func discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVersions []string, headers http.Header, onTool func(*http.Client, *url.URL, string, Tool) error) ([]Tool, string, error) {
 	endpoint, err := ValidatePublicHTTPSEndpoint(ctx, rawEndpoint, allowedHosts, nil)
 	if err != nil {
 		return nil, "", err
@@ -274,6 +312,13 @@ func Discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVer
 	digest, err := ToolSetDigest(tools)
 	if err != nil {
 		return nil, "", err
+	}
+	if onTool != nil {
+		for _, tool := range tools {
+			if err := onTool(client, endpoint, sessionID, tool); err != nil {
+				return nil, "", err
+			}
+		}
 	}
 	return tools, digest, nil
 }

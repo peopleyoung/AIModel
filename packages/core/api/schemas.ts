@@ -13,11 +13,12 @@ export const ModelCapabilitiesSchema = z.object({
 
 export const WorkspaceModelSchema = z.object({
   id: z.string().min(1), name: z.string(), base_url: z.string(), model: z.string(),
+  purpose: z.enum(["chat", "embedding", "unknown"]).catch("unknown").default("chat"),
   has_api_key: z.boolean().default(false), capabilities: ModelCapabilitiesSchema,
   is_default: z.boolean().default(false), enabled: z.boolean().default(false),
 });
 
-const ModelConnectionStageSchema = z.enum(["runtime", "text", "tool_call", "tool_result", "image_input", "image_result", "complete", "unknown"]).catch("unknown").default("unknown");
+const ModelConnectionStageSchema = z.enum(["runtime", "text", "tool_call", "tool_result", "image_input", "image_result", "embedding", "complete", "unknown"]).catch("unknown").default("unknown");
 
 export const ModelConnectionResultSchema = z.object({
   ok: z.boolean(),
@@ -29,6 +30,7 @@ export const ModelConnectionResultSchema = z.object({
     code: z.string().default("unknown"), duration_ms: z.number().int().nonnegative(),
   })).optional(),
   runtime_version: z.string().optional(),
+  dimensions: z.number().int().positive().optional(),
 }).refine((value) => !value.ok || (value.stage === "complete" && value.code === "ok" && (value.checks?.every((check) => check.ok && check.code === "ok") ?? true)));
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {

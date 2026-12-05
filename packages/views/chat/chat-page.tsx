@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatOntology } from "../ontology/chat-ontology";
 import { useEffect, useRef, useState } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import { ArrowLeft, MessageSquare } from "lucide-react";
@@ -107,9 +108,12 @@ export function ChatPage() {
   // value the sibling effect just wrote, so the reconciliation converges in one
   // pass and is idempotent under StrictMode's double-invoke.
 
+  const pendingSessionReplacement = useRef<string | null | undefined>(undefined);
+
   // URL → store: deep link, refresh, notification click, back/forward.
   useEffect(() => {
     if (!isCurrentChatRoute || getCurrentSlug() !== workspaceSlug) return;
+    pendingSessionReplacement.current = undefined;
     if (urlSession !== useChatStore.getState().activeSessionId) {
       c.setActiveSession(urlSession);
     }
@@ -121,8 +125,14 @@ export function ChatPage() {
     if (!isCurrentChatRoute || getCurrentSlug() !== workspaceSlug) return;
     const live = useChatStore.getState().activeSessionId;
     const current = searchParams.get("session") || null;
-    if (live !== current) {
+    // Returning to the session still in the URL must also supersede an earlier
+    // replace that has not committed yet, or that navigation reopens the old choice.
+    if (
+      live !== current ||
+      (pendingSessionReplacement.current !== undefined && pendingSessionReplacement.current !== live)
+    ) {
       const base = wsPaths.chat();
+      pendingSessionReplacement.current = live;
       replace(live ? `${base}?session=${live}` : base);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reconcile store/route changes, not URL updates
@@ -328,6 +338,16 @@ export function ChatPage() {
         onClear={c.handleClearQueuedTasks}
       />
 
+      {c.currentSession && c.currentSession.creator_id === c.user?.id && (
+        <ChatOntology
+          key={`ontology:${c.currentSession.id}`}
+          workspaceId={c.wsId}
+          sessionId={c.currentSession.id}
+          agentId={c.currentSession.agent_id}
+          projectId={c.currentSession.project_id}
+          running={Boolean(c.pendingTaskId)}
+        />
+      )}
       <ChatInput
         onSend={c.handleSend}
         restoreDraftRequest={c.restoreDraftRequest}

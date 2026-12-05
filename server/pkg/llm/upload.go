@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,21 @@ import (
 // ModelUploadTimeout bounds connection establishment and request transmission,
 // after quota admission. Model reasoning and streaming retain their own limits.
 const ModelUploadTimeout = time.Minute
+
+const maxModelUploadTimeout = 5 * time.Minute
+
+// ParseUploadTimeout accepts a bounded connection/upload budget, independent of
+// model reasoning and streaming. Empty configuration retains the default.
+func ParseUploadTimeout(raw string) (time.Duration, error) {
+	if strings.TrimSpace(raw) == "" {
+		return ModelUploadTimeout, nil
+	}
+	timeout, err := time.ParseDuration(strings.TrimSpace(raw))
+	if err != nil || timeout <= 0 || timeout > maxModelUploadTimeout {
+		return 0, errors.New("llm: upload timeout must be a positive duration no greater than 5m")
+	}
+	return timeout, nil
+}
 
 var ErrUploadTimeout = errors.New("llm: model request upload timed out")
 

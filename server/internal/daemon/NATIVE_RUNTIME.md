@@ -52,9 +52,12 @@ image introduces a new occurrence. Pixel dimensions and per-image encoding
 targets retain the upstream defaults. Submission-only preannotation retains the
 upstream image budget because it cannot re-read omitted input. Provider retries
 are bounded to one after the initial attempt; connection probes still use zero.
-The shared HTTP client bounds connection/upload to 60 seconds after admission,
-disarming that timer when the complete request is written. It does not shorten
-reasoning or streaming. An incomplete upload returns a fixed OpenAI-shaped HTTP
+The shared HTTP client bounds connection/upload after admission with
+`MULTICA_LLM_UPLOAD_TIMEOUT` (default `60s`, positive durations up to `5m`). This
+applies to deployment and workspace models. Increase it for measured slow upload
+links; it does not repair transport failures. The timer disarms when the complete
+request is written. It does not shorten reasoning or streaming. An incomplete
+upload returns a fixed OpenAI-shaped HTTP
 408 `model_upload_timeout` error and `X-Should-Retry: false`; the official retry
 policy may still make its single retry. No business tool or whole task is replayed.
 

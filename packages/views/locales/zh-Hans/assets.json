@@ -1,4 +1,13 @@
 {
+  "annotation": {
+    "register": "登记标注数据集",
+    "manifest_help": "上传 JSON 清单，填写标注规范和此资产版本中的图片相对路径。",
+    "manifest": "标注清单",
+    "example": "清单示例",
+    "registered": "已登记标注数据集。",
+    "invalid": "请选择有效的标注清单。",
+    "missing_image": "此资产版本未登记图片 {{path}}。"
+  },
   "title": "资产管理",
   "create": "登记资产",
   "name": "名称",
