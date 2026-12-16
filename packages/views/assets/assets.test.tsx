@@ -9,7 +9,7 @@ import { renderWithI18n } from "../test/i18n";
 import { AssetsPage } from "./assets-page";
 import { AssetDetail } from "./asset-detail";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), commitZip: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), filesSummary: vi.fn(), fetchThumb: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), commitZip: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), mintExport: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn() }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/auth", () => ({ useAuthStore: Object.assign((selector: (s: { user: { id: string } }) => unknown) => selector({ user: { id: "u" } }), { getState: () => ({ user: { id: "u" } }) }) }));
 vi.mock("@multica/core/paths", async importOriginal => {
@@ -19,15 +19,15 @@ vi.mock("@multica/core/paths", async importOriginal => {
 vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/api")>(), api: {
   getAssetTrainingCapabilities: vi.fn(async () => ({ enabled: false, runners: [] })), getAssetTrainingApproval: vi.fn(async () => ({ approval: null })), listAssetTrainingRuns: vi.fn(async () => ({ items: [], nextCursor: "" })), getAssetEvaluations: vi.fn(async () => ({ items: [] })),
   getBaseUrl: () => "", listAssets: mocks.list, getAsset: mocks.detail, listMembers: mocks.members, listProjects: mocks.projects,
-  listAssetFiles: mocks.files, listAssetVersions: mocks.versions, publishAssetVersion: mocks.publish,
-  archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, commitAssetZipImport: mocks.commitZip, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
+  listAssetFiles: mocks.files, getAssetFilesSummary: mocks.filesSummary, fetchAssetFileThumbnail: mocks.fetchThumb, listAssetVersions: mocks.versions, publishAssetVersion: mocks.publish,
+  archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, commitAssetZipImport: mocks.commitZip, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, mintDatasetExportDownload: mocks.mintExport, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
 } }));
 vi.mock("@multica/core/assets", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/assets")>(), prepareAssetUpload: mocks.prepare, runAssetUpload: mocks.run, reserveDeclaredAssetUpload: mocks.reserveDeclaration }));
 vi.mock("../platform/download-url", () => ({ downloadURL: mocks.download }));
 const detail: Detail = {
   asset: { id: "a", workspaceId: "ws", kind: "dataset", name: "Survey data", description: "", ownerId: "u", projectId: null, tags: [], archivedAt: null, createdAt: "2026-11-30", updatedAt: "2026-11-30" },
   version: { id: "v", workspaceId: "ws", assetId: "a", label: "v1", revision: 2, publicationStatus: "draft", verificationStatus: "pending", reviewStatus: "unknown", metadata: emptyAssetMetadata, sourceSummary: "Legacy source", manifestDigest: null, verifiedAt: null, createdAt: "2026-11-30", publishedAt: null, filesManaged: false },
-  locations: [], relations: [],
+  locations: [], relations: [], datasetExport: { available: false, formats: [] },
 };
 function mount(children: ReactNode, search = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -44,6 +44,8 @@ beforeEach(() => {
   mocks.members.mockResolvedValue([{ user_id: "u", name: "Owner", role: "owner" }]);
   mocks.projects.mockResolvedValue({ projects: [] });
   mocks.files.mockResolvedValue({ items: [], nextCursor: "" });
+  mocks.filesSummary.mockResolvedValue({ totalFiles: 0, totalBytes: 0, imageFiles: 0, annotationFiles: 0, byRole: [], byVerification: [], byContentType: [] });
+  mocks.fetchThumb.mockResolvedValue(new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }));
   mocks.versions.mockResolvedValue({ items: [detail.version], nextCursor: "" });
   mocks.publish.mockRejectedValue(new ApiError("Conflict", 409, "Conflict"));
 });
@@ -216,3 +218,133 @@ it("imports a dataset ZIP in one step and auto-publishes for workspace admins", 
    expect(nav.push).toHaveBeenCalledWith("/ml/assets/a-zip?version=v-zip");
  });
 });
+
+describe("dataset ZIP export panel", () => {
+  it("hides the export section when datasetExport.available is false", async () => {
+    mount(<AssetDetail assetId="a" />);
+    await screen.findByText("Survey data");
+    expect(screen.queryByRole("heading", { name: "Dataset export" })).not.toBeInTheDocument();
+  });
+
+  it("mints a dataset export grant with selected format and includeImages toggle and triggers download", async () => {
+    mocks.detail.mockResolvedValue({
+      ...detail,
+      datasetExport: { available: true, formats: ["coco", "voc", "yolo", "yolo_seg"] },
+    });
+    mocks.mintExport.mockResolvedValue({
+      downloadPath: "/api/workspaces/ws/assets/a/versions/v/dataset-export/signed-content?actor=u&exp=1&format=coco&include_images=false&sig=abc",
+      expiresAt: "2026-12-01T00:05:00Z",
+    });
+    mocks.download.mockResolvedValue(undefined);
+    mount(<AssetDetail assetId="a" />);
+
+    expect(await screen.findByRole("heading", { name: "Dataset export" })).toBeVisible();
+    const includeCheckbox = screen.getByRole("checkbox", { name: "Include images" });
+    expect(includeCheckbox).toBeChecked();
+    fireEvent.click(includeCheckbox);
+    expect(includeCheckbox).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download ZIP" }));
+    await waitFor(() => {
+      expect(mocks.mintExport).toHaveBeenCalledWith("ws", "a", "v", "coco", false);
+      expect(mocks.download).toHaveBeenCalledWith(expect.stringContaining("/dataset-export/signed-content?"));
+    });
+  });
+
+  it("surfaces server error details (e.g. stem collision 409) inline", async () => {
+    mocks.detail.mockResolvedValue({
+      ...detail,
+      datasetExport: { available: true, formats: ["coco", "voc", "yolo"] },
+    });
+    mocks.mintExport.mockRejectedValue(new ApiError("image stem collision prevents voc export", 409, "Conflict"));
+    mount(<AssetDetail assetId="a" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Download ZIP" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("image stem collision prevents voc export");
+  });
+});
+
+describe("version summary, filtered file browser, and image preview drawer", () => {
+  it("renders version file summary stats and verification breakdown", async () => {
+    mocks.filesSummary.mockResolvedValue({
+      totalFiles: 38,
+      totalBytes: 2 * 1024 * 1024,
+      imageFiles: 35,
+      annotationFiles: 3,
+      byRole: [{ key: "data", count: 35, totalBytes: 1_900_000 }, { key: "annotation", count: 3, totalBytes: 100_000 }],
+      byVerification: [{ key: "verified", count: 38, totalBytes: 2 * 1024 * 1024 }],
+      byContentType: [{ key: "image/jpeg", count: 35, totalBytes: 1_900_000 }],
+    });
+    mount(<AssetDetail assetId="a" />);
+    const summarySection = await screen.findByRole("region", { name: "Version summary" });
+    expect(within(summarySection).getByText("38")).toBeVisible();
+    expect(within(summarySection).getByText("35")).toBeVisible();
+    expect(within(summarySection).getByText("2.0 MB")).toBeVisible();
+    expect(within(summarySection).getByText(/Verified · 38/)).toBeVisible();
+  });
+
+  it("paginates forward and backward with cursor stack and debounces search filters into URL and API", async () => {
+    const fileA = { id: "f1", relativePath: "images/a.jpg", role: "data", sizeBytes: 1024, sha256: "a".repeat(64), contentType: "image/jpeg", verificationStatus: "verified", managed: true, mediaWidth: 640, mediaHeight: 480 };
+    const fileB = { id: "f2", relativePath: "images/b.jpg", role: "data", sizeBytes: 2048, sha256: "b".repeat(64), contentType: "image/jpeg", verificationStatus: "verified", managed: true, mediaWidth: 800, mediaHeight: 600 };
+    mocks.files.mockImplementation(async (_ws: string, _id: string, _v: string, cursor = "", _limit = 50, filters?: { q?: string }) => {
+      if (filters?.q === "b.jpg") return { items: [fileB], nextCursor: "" };
+      if (cursor === "cur-2") return { items: [fileB], nextCursor: "" };
+      return { items: [fileA], nextCursor: "cur-2" };
+    });
+
+    const { nav } = mount(<AssetDetail assetId="a" />);
+    expect(await screen.findByText("images/a.jpg")).toBeVisible();
+    expect(screen.getByText("Page 1")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("images/b.jpg")).toBeVisible();
+    expect(screen.queryByText("images/a.jpg")).not.toBeInTheDocument();
+    expect(screen.getByText("Page 2")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByText("images/a.jpg")).toBeVisible();
+    expect(screen.getByText("Page 1")).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Search file paths…"), { target: { value: "b.jpg" } });
+    await waitFor(() => {
+      expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 50, expect.objectContaining({ q: "b.jpg" }));
+    });
+    expect(nav.replace).toHaveBeenCalledWith(expect.stringContaining("file_q=b.jpg"));
+    expect(await screen.findByText("images/b.jpg")).toBeVisible();
+  });
+
+  it("switches to grid view with 60/page thumbnails and opens the signed-URL preview drawer", async () => {
+    const fileA = { id: "f1", relativePath: "images/a.jpg", role: "data", sizeBytes: 1024, sha256: "a".repeat(64), contentType: "image/jpeg", verificationStatus: "verified", managed: true, mediaWidth: 640, mediaHeight: 480 };
+    mocks.files.mockResolvedValue({ items: [fileA], nextCursor: "" });
+    mocks.mint.mockResolvedValue({ downloadPath: "/api/workspaces/ws/assets/a/versions/v/files/f1/signed-content?sig=preview" });
+    const createObj = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:thumb-f1");
+    const revokeObj = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    try {
+      mount(<AssetDetail assetId="a" />);
+      await screen.findByText("images/a.jpg");
+
+      fireEvent.click(screen.getByRole("button", { name: "Grid" }));
+      await waitFor(() => {
+        expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 60, {});
+        expect(mocks.fetchThumb).toHaveBeenCalledWith("ws", "a", "v", "f1", 256, expect.any(AbortSignal));
+      });
+
+      const thumbImg = await screen.findByRole("img", { name: "images/a.jpg" });
+      expect(thumbImg).toHaveAttribute("src", "blob:thumb-f1");
+
+      fireEvent.click(thumbImg.closest("button")!);
+      await waitFor(() => {
+        expect(mocks.mint).toHaveBeenCalledWith("ws", "a", "v", "f1");
+      });
+      expect(await screen.findByText("640 × 480")).toBeVisible();
+      expect(screen.getByText("a".repeat(64))).toBeVisible();
+    } finally {
+      cleanup();
+      expect(revokeObj).toHaveBeenCalledWith("blob:thumb-f1");
+      createObj.mockRestore();
+      revokeObj.mockRestore();
+    }
+  });
+});
+

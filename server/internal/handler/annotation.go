@@ -14,6 +14,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/assetimport"
+	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/annotation"
@@ -339,29 +341,29 @@ func formatAnnotationTaskRow(row db.ListAnnotationTasksRow) map[string]any {
 	var spec annotation.SpecPayload
 	_ = json.Unmarshal(row.SpecSnapshot, &spec)
 	return map[string]any{
-		"id":              uuidToString(row.ID),
-		"workspace_id":    uuidToString(row.WorkspaceID),
-		"project_id":      uuidToString(row.ProjectID),
-		"chat_session_id": uuidToString(row.ChatSessionID),
-		"asset_id":        uuidToString(row.AssetID),
-		"asset_name":      row.AssetName,
-		"version_id":      uuidToString(row.VersionID),
-		"version_label":   row.VersionLabel,
-		"spec_id":         uuidToString(row.SpecID),
-		"title":           row.Title,
-		"annotator_id":    uuidToString(row.AnnotatorID),
-		"reviewer_id":     uuidToString(row.ReviewerID),
-		"status":          row.Status,
-		"spec":            spec,
-		"total_items":     row.TotalItems,
-		"completed_items": row.CompletedItems,
-		"approved_items":  row.ApprovedItems,
+		"id":                uuidToString(row.ID),
+		"workspace_id":      uuidToString(row.WorkspaceID),
+		"project_id":        uuidToString(row.ProjectID),
+		"chat_session_id":   uuidToString(row.ChatSessionID),
+		"asset_id":          uuidToString(row.AssetID),
+		"asset_name":        row.AssetName,
+		"version_id":        uuidToString(row.VersionID),
+		"version_label":     row.VersionLabel,
+		"spec_id":           uuidToString(row.SpecID),
+		"title":             row.Title,
+		"annotator_id":      uuidToString(row.AnnotatorID),
+		"reviewer_id":       uuidToString(row.ReviewerID),
+		"status":            row.Status,
+		"spec":              spec,
+		"total_items":       row.TotalItems,
+		"completed_items":   row.CompletedItems,
+		"approved_items":    row.ApprovedItems,
 		"output_version_id": uuidToString(row.OutputVersionID),
-		"revision":        row.Revision,
-		"created_by":      uuidToString(row.CreatedBy),
-		"created_by_type": row.CreatedByType,
-		"created_at":      timestampToString(row.CreatedAt),
-		"updated_at":      timestampToString(row.UpdatedAt),
+		"revision":          row.Revision,
+		"created_by":        uuidToString(row.CreatedBy),
+		"created_by_type":   row.CreatedByType,
+		"created_at":        timestampToString(row.CreatedAt),
+		"updated_at":        timestampToString(row.UpdatedAt),
 	}
 }
 
@@ -1494,11 +1496,12 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Load source receipts for zero-copy reuse.
-	srcFiles, err := h.Queries.ListAssetFiles(ctx, db.ListAssetFilesParams{
-		WorkspaceID: ws, AssetID: task.AssetID, VersionID: task.VersionID, PageLimit: 2001,
-	})
+	// Load source files and receipts for zero-copy reuse. Page through every
+	// source file: a single bounded page silently dropped images past the limit,
+	// which then failed below as "lacks a verified managed object receipt".
+	srcFiles, err := service.ListAllAssetFiles(ctx, h.Queries, ws, task.AssetID, task.VersionID)
 	if err != nil {
+		slog.Error("publish annotated version: read source files failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "version_id", uuidToString(task.VersionID))...)
 		writeError(w, http.StatusInternalServerError, "failed to read source files")
 		return
 	}
@@ -1506,16 +1509,33 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 	for _, f := range srcFiles {
 		srcFileByID[uuidToString(f.ID)] = f
 	}
+	// Read outside the publish transaction without FOR SHARE. That is safe only
+	// because the source version is published and verified (enforced when the
+	// task is created) and receipts are detached solely by draft edits
+	// (AssetService.retainDraftFiles). If published versions ever become
+	// retractable or editable, re-read these FOR SHARE inside the transaction:
+	// otherwise the sweeper could delete a source object between this read and
+	// the commit that links the new version's receipts to it.
 	srcReceipts, err := h.Queries.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{
 		WorkspaceID: ws, AssetID: task.AssetID, VersionID: task.VersionID,
 	})
 	if err != nil {
+		slog.Error("publish annotated version: read source receipts failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "version_id", uuidToString(task.VersionID))...)
 		writeError(w, http.StatusInternalServerError, "failed to read source receipts")
 		return
 	}
 	srcReceiptByFile := make(map[string]db.AssetObjectReceipt, len(srcReceipts))
 	for _, rec := range srcReceipts {
 		srcReceiptByFile[uuidToString(rec.FileID)] = rec
+	}
+	for _, it := range items {
+		fidStr := uuidToString(it.AssetFileID)
+		sf, okFile := srcFileByID[fidStr]
+		sr, okRec := srcReceiptByFile[fidStr]
+		if !okFile || !okRec || !sf.SizeBytes.Valid || !sf.Sha256.Valid || sf.SizeBytes.Int64 != sr.SizeBytes || sf.Sha256.String != sr.Sha256 {
+			writeError(w, http.StatusConflict, fmt.Sprintf("source image %s lacks a verified managed object receipt", it.RelativePath))
+			return
+		}
 	}
 
 	newVersionUUID := uuid.New()
@@ -1551,18 +1571,55 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		sha256  string
 		size    int64
 	}
-	storedArtifacts := make([]storedArtifact, 0, len(artifacts))
+	if svc.Bytes == nil {
+		assetTransferError(w, service.ErrAssetStorageDisabled)
+		return
+	}
+	// Register cleanup for every exported object before writing any of them.
+	// StoreBytes runs outside the publish transaction, so without this a failure
+	// anywhere before commit, or a crash, would orphan the bytes. The publish
+	// transaction marks these intents complete; otherwise the sweeper reclaims
+	// the objects once not_before passes. One hour comfortably exceeds the
+	// 10-minute request deadline, so the sweeper never races a running publish.
+	// Delete is idempotent, so intents for keys never written finish cleanly.
+	type plannedArtifact struct {
+		generatedArtifact
+		fileID pgtype.UUID
+		key    string
+	}
+	storeID := svc.Bytes.ID()
+	cleanupNotBefore := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
+	planned := make([]plannedArtifact, 0, len(artifacts))
+	cleanupIDs := make([]pgtype.UUID, 0, len(artifacts))
 	for _, art := range artifacts {
 		fid := uuid.New()
-		key := fmt.Sprintf("assets/%s/%s/%s/%s", uuidToString(ws), uuidToString(task.AssetID), newVersionUUID.String(), fid.String())
-		receipt, err := svc.StoreBytes(ctx, key, art.data)
+		p := plannedArtifact{
+			generatedArtifact: art,
+			fileID:            pgtype.UUID{Bytes: fid, Valid: true},
+			key:               fmt.Sprintf("assets/%s/%s/%s/%s", uuidToString(ws), uuidToString(task.AssetID), newVersionUUID.String(), fid.String()),
+		}
+		if err := h.Queries.ScheduleAssetCleanup(ctx, db.ScheduleAssetCleanupParams{
+			ID: p.fileID, WorkspaceID: ws, StoreID: storeID, ObjectKey: p.key, NotBefore: cleanupNotBefore,
+		}); err != nil {
+			slog.Error("publish annotated version: schedule cleanup failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "object_key", p.key)...)
+			writeError(w, http.StatusInternalServerError, "failed to reserve exported annotation artifact cleanup")
+			return
+		}
+		planned = append(planned, p)
+		cleanupIDs = append(cleanupIDs, p.fileID)
+	}
+
+	storedArtifacts := make([]storedArtifact, 0, len(planned))
+	for _, p := range planned {
+		receipt, err := svc.StoreBytes(ctx, p.key, p.data)
 		if err != nil {
+			slog.Error("publish annotated version: store artifact failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "rel_path", p.relPath)...)
 			writeError(w, http.StatusInternalServerError, "failed to store exported annotation artifact")
 			return
 		}
 		storedArtifacts = append(storedArtifacts, storedArtifact{
-			generatedArtifact: art,
-			fileID:            pgtype.UUID{Bytes: fid, Valid: true},
+			generatedArtifact: p.generatedArtifact,
+			fileID:            p.fileID,
 			storeID:           receipt.StoreID,
 			key:               receipt.Key,
 			sha256:            receipt.SHA256,
@@ -1590,6 +1647,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
+		slog.Error("publish annotated version: begin tx failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
 		writeError(w, http.StatusInternalServerError, "cannot publish labeled version")
 		return
 	}
@@ -1602,6 +1660,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, err := q.LockAsset(ctx, db.LockAssetParams{WorkspaceID: ws, ID: task.AssetID}); err != nil {
+		slog.Error("publish annotated version: lock asset failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "asset_id", uuidToString(task.AssetID))...)
 		writeError(w, http.StatusInternalServerError, "cannot lock asset")
 		return
 	}
@@ -1620,44 +1679,61 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Zero-copy link all source images + their verified object receipts.
-	for _, it := range items {
-		fidStr := uuidToString(it.AssetFileID)
-		sf, okFile := srcFileByID[fidStr]
-		sr, okRec := srcReceiptByFile[fidStr]
-		if !okFile || !okRec {
-			writeError(w, http.StatusConflict, fmt.Sprintf("source image %s lacks a verified managed object receipt", it.RelativePath))
-			return
+	// Zero-copy link all source images + their verified object receipts using
+	// set-based batched INSERT ... SELECT queries instead of 4 round-trips per image.
+	const publishSourceBatchSize = 5000
+	for start := 0; start < len(items); start += publishSourceBatchSize {
+		end := min(start+publishSourceBatchSize, len(items))
+		batch := items[start:end]
+		newFileIDs := make([]pgtype.UUID, len(batch))
+		newReceiptIDs := make([]pgtype.UUID, len(batch))
+		sourceFileIDs := make([]pgtype.UUID, len(batch))
+		mediaWidths := make([]int32, len(batch))
+		mediaHeights := make([]int32, len(batch))
+		for i, it := range batch {
+			newFileIDs[i] = pgtype.UUID{Bytes: uuid.New(), Valid: true}
+			newReceiptIDs[i] = pgtype.UUID{Bytes: uuid.New(), Valid: true}
+			sourceFileIDs[i] = it.AssetFileID
+			mediaWidths[i] = it.ImageWidth
+			mediaHeights[i] = it.ImageHeight
 		}
-		newFileID := pgtype.UUID{Bytes: uuid.New(), Valid: true}
-		if err := q.CreateAssetFile(ctx, db.CreateAssetFileParams{
-			ID:           newFileID,
-			WorkspaceID:  ws,
-			AssetID:      task.AssetID,
-			VersionID:    newVersionID,
-			RelativePath: sf.RelativePath,
-			Role:         sf.Role,
-			SizeBytes:    sf.SizeBytes,
-			Sha256:       sf.Sha256,
-			ContentType:  sf.ContentType,
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to copy source image file declaration")
-			return
-		}
-		_ = q.UpdateAssetFileDimensions(ctx, db.UpdateAssetFileDimensionsParams{
-			WorkspaceID: ws, AssetID: task.AssetID, VersionID: newVersionID, ID: newFileID,
-			MediaWidth: pgtype.Int4{Int32: it.ImageWidth, Valid: true}, MediaHeight: pgtype.Int4{Int32: it.ImageHeight, Valid: true},
+		copiedFiles, err := q.BulkCopyAnnotatedSourceFiles(ctx, db.BulkCopyAnnotatedSourceFilesParams{
+			WorkspaceID:     ws,
+			AssetID:         task.AssetID,
+			TargetVersionID: newVersionID,
+			SourceVersionID: task.VersionID,
+			NewFileIds:      newFileIDs,
+			SourceFileIds:   sourceFileIDs,
+			MediaWidths:     mediaWidths,
+			MediaHeights:    mediaHeights,
 		})
-		if _, err := q.CreateAssetObjectReceipt(ctx, db.CreateAssetObjectReceiptParams{
-			ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, WorkspaceID: ws, AssetID: task.AssetID, VersionID: newVersionID,
-			FileID: newFileID, StoreID: sr.StoreID, ObjectKey: sr.ObjectKey, SizeBytes: sr.SizeBytes, Sha256: sr.Sha256,
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to link source image receipt")
+		if err != nil {
+			slog.Error("publish annotated version: bulk copy source files failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "batch_size", len(batch))...)
+			writeError(w, http.StatusInternalServerError, "failed to copy source image file declarations")
 			return
 		}
-		_ = q.VerifyAssetFile(ctx, db.VerifyAssetFileParams{
-			WorkspaceID: ws, ID: newFileID, SizeBytes: pgtype.Int8{Int64: sr.SizeBytes, Valid: true}, Sha256: pgtype.Text{String: sr.Sha256, Valid: true},
+		if copiedFiles != int64(len(batch)) {
+			writeError(w, http.StatusConflict, "one or more source image declarations disappeared concurrently")
+			return
+		}
+		copiedReceipts, err := q.BulkCopyAnnotatedSourceReceipts(ctx, db.BulkCopyAnnotatedSourceReceiptsParams{
+			WorkspaceID:     ws,
+			AssetID:         task.AssetID,
+			TargetVersionID: newVersionID,
+			SourceVersionID: task.VersionID,
+			NewReceiptIds:   newReceiptIDs,
+			NewFileIds:      newFileIDs,
+			SourceFileIds:   sourceFileIDs,
 		})
+		if err != nil {
+			slog.Error("publish annotated version: bulk link source receipts failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "batch_size", len(batch))...)
+			writeError(w, http.StatusInternalServerError, "failed to link source image receipts")
+			return
+		}
+		if copiedReceipts != int64(len(batch)) {
+			writeError(w, http.StatusConflict, "one or more source image receipts were detached concurrently")
+			return
+		}
 	}
 
 	// Register exported annotation files + receipts.
@@ -1673,6 +1749,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 			Sha256:       pgtype.Text{String: sa.sha256, Valid: true},
 			ContentType:  sa.contentType,
 		}); err != nil {
+			slog.Error("publish annotated version: register export file failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "rel_path", sa.relPath)...)
 			writeError(w, http.StatusInternalServerError, "failed to register annotation export file")
 			return
 		}
@@ -1680,12 +1757,27 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 			ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, WorkspaceID: ws, AssetID: task.AssetID, VersionID: newVersionID,
 			FileID: sa.fileID, StoreID: sa.storeID, ObjectKey: sa.key, SizeBytes: sa.size, Sha256: sa.sha256,
 		}); err != nil {
+			slog.Error("publish annotated version: create export receipt failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "rel_path", sa.relPath)...)
 			writeError(w, http.StatusInternalServerError, "failed to create annotation export receipt")
 			return
 		}
-		_ = q.VerifyAssetFile(ctx, db.VerifyAssetFileParams{
+		if err := q.VerifyAssetFile(ctx, db.VerifyAssetFileParams{
 			WorkspaceID: ws, ID: sa.fileID, SizeBytes: pgtype.Int8{Int64: sa.size, Valid: true}, Sha256: pgtype.Text{String: sa.sha256, Valid: true},
-		})
+		}); err != nil {
+			slog.Error("publish annotated version: verify export file failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "rel_path", sa.relPath)...)
+			writeError(w, http.StatusInternalServerError, "failed to verify annotation export file")
+			return
+		}
+	}
+
+	// The exported objects now have live receipts; settle their pre-registered
+	// cleanup in the same transaction. A count mismatch means the sweeper claimed
+	// one, so its bytes may already be gone: fail closed rather than publish a
+	// version that points at a deleted object.
+	if n, err := q.CompleteAssetCleanupIntents(ctx, db.CompleteAssetCleanupIntentsParams{WorkspaceID: ws, Ids: cleanupIDs}); err != nil || n != int64(len(cleanupIDs)) {
+		slog.Error("publish annotated version: settle artifact cleanup failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "settled", n, "expected", len(cleanupIDs))...)
+		writeError(w, http.StatusInternalServerError, "failed to settle exported annotation artifact cleanup")
+		return
 	}
 
 	// Establish lineage: labeled version derived_from source version.
@@ -1693,6 +1785,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, WorkspaceID: ws, AssetID: task.AssetID,
 		VersionID: newVersionID, SourceVersionID: task.VersionID, Kind: "derived_from",
 	}); err != nil {
+		slog.Error("publish annotated version: create lineage relation failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
 		writeError(w, http.StatusInternalServerError, "failed to record dataset lineage")
 		return
 	}
@@ -1700,6 +1793,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 	// Recompute deterministic manifest digest via the shared asset manifest algorithm.
 	verifiedVersion, err := service.RefreshAssetManifest(ctx, q, createdVersion)
 	if err != nil || !verifiedVersion.ManifestDigest.Valid || verifiedVersion.VerificationStatus != "verified" {
+		slog.Error("publish annotated version: verify manifest failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID), "verification_status", verifiedVersion.VerificationStatus)...)
 		writeError(w, http.StatusInternalServerError, "failed to verify exported dataset manifest")
 		return
 	}
@@ -1708,11 +1802,13 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		WorkspaceID: ws, AssetID: task.AssetID, ID: newVersionID, ManifestDigest: verifiedVersion.ManifestDigest,
 	})
 	if err != nil {
+		slog.Error("publish annotated version: finalize published version failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
 		writeError(w, http.StatusInternalServerError, "failed to finalize published dataset version")
 		return
 	}
 
 	if err := q.ReleaseTaskItemLocks(ctx, db.ReleaseTaskItemLocksParams{WorkspaceID: ws, TaskID: task.ID}); err != nil {
+		slog.Error("publish annotated version: release locks failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
 		writeError(w, http.StatusInternalServerError, "failed to release locks")
 		return
 	}
@@ -1736,6 +1832,7 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 	})
 
 	if err := tx.Commit(ctx); err != nil {
+		slog.Error("publish annotated version: commit tx failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
 		writeError(w, http.StatusInternalServerError, "failed to commit published version")
 		return
 	}

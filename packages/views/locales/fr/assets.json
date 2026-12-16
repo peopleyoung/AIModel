@@ -190,5 +190,44 @@
     "source": "Source du rapport",
     "executor_reported": "Rapporté par l’exécuteur ; comparer uniquement des contextes identiques.",
     "device": "Appareil d’évaluation"
+  },
+  "dataset_export": {
+    "title": "Export du jeu de données",
+    "format": "Format",
+    "include_images": "Inclure les images",
+    "download_zip": "Télécharger le ZIP",
+    "downloading": "Préparation du ZIP…",
+    "failed": "L’export n’a pas pu démarrer. Vérifiez l’intégrité du jeu de données et réessayez.",
+    "formats": {
+      "coco": "COCO 1.0",
+      "voc": "Pascal VOC (XML)",
+      "yolo": "YOLO (Détection)",
+      "yolo_seg": "YOLO (Segmentation)"
+    }
+  },
+  "file_summary": {
+    "title": "Résumé de la version",
+    "total_files": "Total des fichiers",
+    "image_files": "Images",
+    "annotation_files": "Annotations",
+    "total_size": "Taille totale",
+    "by_verification": "Répartition des vérifications"
+  },
+  "file_browser": {
+    "view_list": "Liste",
+    "view_grid": "Grille",
+    "role_all": "Tous les rôles",
+    "path_prefix_placeholder": "Préfixe de chemin (ex. images/train/)",
+    "search_placeholder": "Rechercher un chemin…",
+    "clear_filters": "Effacer les filtres",
+    "empty_filtered": "Aucun fichier ne correspond aux filtres.",
+    "prev_page": "Précédent",
+    "next_page": "Suivant",
+    "page_indicator": "Page {{page}}",
+    "preview": "Aperçu",
+    "preview_title": "Aperçu du fichier",
+    "dimensions": "Dimensions",
+    "content_type": "Type de contenu",
+    "preview_unavailable": "Aperçu indisponible"
   }
 }

@@ -10,8 +10,9 @@ const detail: AssetDetail = {
   version: { id: "v", assetId: "a", workspaceId: "ws", label: "v1", revision: 3, publicationStatus: "draft", verificationStatus: "pending", reviewStatus: "unknown", metadata: emptyAssetMetadata, sourceSummary: "source", manifestDigest: null, verifiedAt: null, publishedAt: null, createdAt: "", filesManaged: false },
   locations: [{ id: "l", kind: "external", referenceId: null, node: "gpu", path: "/data", description: "source", availability: "unknown", checkedAt: null, sourceReferenceExists: true }],
   relations: [{ id: "r", versionId: "v", sourceVersionId: "base", kind: "derived_from", sourceAssetId: "base-a", sourceName: "Base", sourceLabel: "v1" }],
+  datasetExport: { available: false, formats: [] },
 };
-const declaration: AssetFile = { id: "f", relativePath: "data.json", role: "data", sizeBytes: 3, sha256: digest, contentType: "application/json", managed: false, verificationStatus: "pending" };
+const declaration: AssetFile = { id: "f", relativePath: "data.json", role: "data", sizeBytes: 3, sha256: digest, contentType: "application/json", managed: false, verificationStatus: "pending", mediaWidth: null, mediaHeight: null };
 const intent: AssetUpload = { id: "upload", assetId: "a", versionId: "v", fileId: "f", revision: 3, state: "uploading", sizeBytes: 3, sha256: digest, partSize: 2, partCount: 2, completedParts: [1], sourceKind: "", sourceReferenceId: null, expiresAt: "2026-12-01T00:00:00Z" };
 function setup() {
   const client = new ApiClient("https://example.test");

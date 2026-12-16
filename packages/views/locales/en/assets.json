@@ -190,5 +190,44 @@
     "source": "Report source",
     "executor_reported": "Executor reported; compare only evaluations with identical context.",
     "device": "Evaluation device"
+  },
+  "dataset_export": {
+    "title": "Dataset export",
+    "format": "Format",
+    "include_images": "Include images",
+    "download_zip": "Download ZIP",
+    "downloading": "Preparing ZIP…",
+    "failed": "Export could not start. Check dataset integrity and retry.",
+    "formats": {
+      "coco": "COCO 1.0",
+      "voc": "Pascal VOC (XML)",
+      "yolo": "YOLO (Detection)",
+      "yolo_seg": "YOLO (Segmentation)"
+    }
+  },
+  "file_summary": {
+    "title": "Version summary",
+    "total_files": "Total files",
+    "image_files": "Images",
+    "annotation_files": "Annotations",
+    "total_size": "Total size",
+    "by_verification": "Verification breakdown"
+  },
+  "file_browser": {
+    "view_list": "List",
+    "view_grid": "Grid",
+    "role_all": "All roles",
+    "path_prefix_placeholder": "Path prefix (e.g. images/train/)",
+    "search_placeholder": "Search file paths…",
+    "clear_filters": "Clear filters",
+    "empty_filtered": "No files match the current filters.",
+    "prev_page": "Previous",
+    "next_page": "Next",
+    "page_indicator": "Page {{page}}",
+    "preview": "Preview",
+    "preview_title": "File preview",
+    "dimensions": "Dimensions",
+    "content_type": "Content type",
+    "preview_unavailable": "Preview unavailable"
   }
 }

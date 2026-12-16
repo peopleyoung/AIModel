@@ -1503,6 +1503,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	r.Get("/api/attachments/{id}/signed-download", h.DownloadAttachmentWithCapability)
 	r.Get("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/files/{fileId}/signed-content", h.DownloadAssetFileWithCapability)
 	r.Head("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/files/{fileId}/signed-content", h.DownloadAssetFileWithCapability)
+	r.Get("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/dataset-export/signed-content", h.DownloadDatasetExportWithCapability)
+	r.Head("/api/workspaces/{id}/assets/{assetId}/versions/{versionId}/dataset-export/signed-content", h.DownloadDatasetExportWithCapability)
 
 	// Avatar serving. Public for the same reason as the capability download
 	// above: the auth cookie is SameSite=Strict, so an auth-gated URL cannot
@@ -1780,6 +1782,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Put("/{assetId}/versions/{versionId}", h.SaveAssetVersion)
 						r.Post("/{assetId}/versions/{versionId}/publish", h.PublishAssetVersion)
 						r.Get("/{assetId}/versions/{versionId}/files", h.ListAssetFiles)
+						r.Get("/{assetId}/versions/{versionId}/files/summary", h.GetAssetFilesSummary)
 						r.Post("/{assetId}/versions/{versionId}/annotation-spec", h.SaveAnnotationSpec)
 						r.Get("/{assetId}/versions/{versionId}/annotation-spec", h.GetAnnotationSpec)
 						r.Post("/{assetId}/versions/{versionId}/uploads", h.ReserveAssetUpload)
@@ -1790,8 +1793,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Post("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
 						r.Get("/{assetId}/versions/{versionId}/evaluations", h.ListAssetEvaluations)
 						r.Get("/{assetId}/versions/{versionId}/files/{fileId}/content", h.DownloadAssetFile)
+						r.Get("/{assetId}/versions/{versionId}/files/{fileId}/thumbnail", h.GetAssetFileThumbnail)
 						r.Post("/{assetId}/versions/{versionId}/files/{fileId}/download", h.MintAssetDownload)
 						r.Head("/{assetId}/versions/{versionId}/files/{fileId}/content", h.DownloadAssetFile)
+						r.Post("/{assetId}/versions/{versionId}/dataset-export/download", h.MintDatasetExportDownload)
 						r.Get("/{assetId}/lineage", h.GetAssetLineage)
 					})
 					// Installed Plugins are member-visible so a member can

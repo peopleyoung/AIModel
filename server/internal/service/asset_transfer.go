@@ -587,12 +587,42 @@ func assetManifest(kind string, metadata []byte, files []db.AssetFile, receipts 
 	return hex.EncodeToString(digest[:]), true, nil
 }
 
+// AssetFileScanPageLimit controls the page size used when scanning every file
+// in a version. Tests may override it to exercise multi-page boundaries.
+var AssetFileScanPageLimit int32 = 1000
+
+// ListAllAssetFiles pages through every file belonging to an asset version in
+// relative_path order so large versions (>2000 files) are never truncated.
+func ListAllAssetFiles(ctx context.Context, q *db.Queries, ws, assetID, versionID pgtype.UUID) ([]db.AssetFile, error) {
+	pageLimit := AssetFileScanPageLimit
+	if pageLimit <= 0 {
+		pageLimit = 1000
+	}
+	var all []db.AssetFile
+	var afterPath pgtype.Text
+	for {
+		page, err := q.ListAssetFiles(ctx, db.ListAssetFilesParams{
+			WorkspaceID: ws, AssetID: assetID, VersionID: versionID, BeforePath: afterPath, PageLimit: pageLimit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if int32(len(page)) < pageLimit {
+			break
+		}
+		// ListAssetFiles' before_path is an exclusive lower bound on relative_path.
+		afterPath = pgtype.Text{String: page[len(page)-1].RelativePath, Valid: true}
+	}
+	return all, nil
+}
+
 func refreshAssetManifest(ctx context.Context, q *db.Queries, v db.AssetVersion) (db.AssetVersion, error) {
 	a, err := q.GetAsset(ctx, db.GetAssetParams{WorkspaceID: v.WorkspaceID, ID: v.AssetID})
 	if err != nil {
 		return v, err
 	}
-	files, err := q.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: v.WorkspaceID, AssetID: v.AssetID, VersionID: v.ID, PageLimit: 2001})
+	files, err := ListAllAssetFiles(ctx, q, v.WorkspaceID, v.AssetID, v.ID)
 	if err != nil {
 		return v, err
 	}

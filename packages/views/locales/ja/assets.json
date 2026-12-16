@@ -190,5 +190,44 @@
     "source": "レポートの出所",
     "executor_reported": "実行環境の報告。同一の評価条件の結果のみ比較してください。",
     "device": "評価デバイス"
+  },
+  "dataset_export": {
+    "title": "データセットのエクスポート",
+    "format": "形式",
+    "include_images": "画像を含める",
+    "download_zip": "ZIP をダウンロード",
+    "downloading": "ZIP を準備中…",
+    "failed": "エクスポートを開始できませんでした。データセットの整合性を確認して再試行してください。",
+    "formats": {
+      "coco": "COCO 1.0",
+      "voc": "Pascal VOC (XML)",
+      "yolo": "YOLO (物体検出)",
+      "yolo_seg": "YOLO (セグメンテーション)"
+    }
+  },
+  "file_summary": {
+    "title": "バージョン概要",
+    "total_files": "ファイル総数",
+    "image_files": "画像数",
+    "annotation_files": "アノテーション",
+    "total_size": "合計サイズ",
+    "by_verification": "検証状態の内訳"
+  },
+  "file_browser": {
+    "view_list": "リスト",
+    "view_grid": "グリッド",
+    "role_all": "すべての役割",
+    "path_prefix_placeholder": "パス接頭辞（例: images/train/）",
+    "search_placeholder": "ファイルパスを検索…",
+    "clear_filters": "フィルターをクリア",
+    "empty_filtered": "条件に一致するファイルがありません。",
+    "prev_page": "前へ",
+    "next_page": "次へ",
+    "page_indicator": "{{page}} ページ",
+    "preview": "プレビュー",
+    "preview_title": "ファイルプレビュー",
+    "dimensions": "画像サイズ",
+    "content_type": "コンテンツタイプ",
+    "preview_unavailable": "プレビュー不可"
   }
 }

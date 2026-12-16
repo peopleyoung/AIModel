@@ -165,6 +165,14 @@ var concurrentIndexCleanups = map[string]string{
 	"675_annotation_task_item_ord_idx":                          "annotation_task_item_ord_idx",
 	"676_annotation_task_item_active_file_idx":                  "annotation_task_item_active_file_idx",
 	"677_annotation_review_event_task_idx":                      "annotation_review_event_task_idx",
+	"678_asset_receipt_object_key_idx":                          "asset_receipt_object_key_idx",
+	"647_workspace_model_purpose_default_idx":                   "workspace_model_purpose_default_idx",
+	"651_ontology_extraction_id":                                "nuwa_extraction_id_idx",
+	"652_ontology_extraction_chat":                              "nuwa_extraction_chat_idx",
+	"653_agent_ontology_config_id":                              "nuwa_agent_config_id_idx",
+	"654_ontology_extraction_published":                         "nuwa_extraction_published_idx",
+	"658_annotation_dataset_version":                            "annotation_dataset_version_idx",
+	"659_annotation_dataset_project":                            "annotation_dataset_project_idx",
 	"621_asset_upload_client_unique":                            "asset_upload_client_unique",
 	"622_asset_upload_active_file_unique":                       "asset_upload_active_file_unique",
 	"623_asset_upload_workspace":                                "asset_upload_workspace",
@@ -453,6 +461,8 @@ var concurrentDownIndexCleanups = map[string]string{
 	"463_drop_issue_description_bigm_index":                 "idx_issue_description_bigm",
 	"464_drop_issue_description_trgm_index":                 "idx_issue_description_trgm",
 	"473_drop_agent_task_queue_chat_with_session_index":     "idx_agent_task_queue_chat_with_session_created_at",
+	"679_drop_asset_receipt_object_unique":                  "asset_receipt_object_unique",
+	"648_workspace_model_default_idx_remove":                "workspace_model_default_idx",
 }
 
 var preMigrationHooks = func() map[string]preMigrationHook {

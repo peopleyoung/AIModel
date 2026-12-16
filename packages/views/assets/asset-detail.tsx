@@ -16,11 +16,11 @@ import { AppLink, useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import { AssetStatuses, useAssetLabels, useAssetError } from "./asset-controls";
 import { AssetFormDialog } from "./asset-form";
-import { AssetAttachmentImportDialog } from "./asset-attachment-import";
-import { AssetUploadDialog, AssetDownloadButton } from "./asset-transfer";
 import { AssetTrainingPanel } from "./asset-training";
 import { AssetAnnotationDialog } from "./asset-annotation";
-import { AssetZipImportDialog } from "./asset-zip-import";
+import { AssetDatasetExport } from "./asset-dataset-export";
+import { AssetVersionSummary } from "./asset-version-summary";
+import { AssetFileBrowser } from "./asset-file-browser";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -44,8 +44,6 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
   const storage = useQuery({ queryKey: [...assetKeys.all(wsId), "storage"], queryFn: () => api.getAssetStorage(wsId) });
   const versions = useInfiniteQuery({ queryKey: [...assetKeys.all(wsId), asset.id, "versions"], initialPageParam: "",
     queryFn: ({ pageParam }) => api.listAssetVersions(wsId, asset.id, pageParam), getNextPageParam: page => page.nextCursor || undefined });
-  const files = useInfiniteQuery({ queryKey: [...assetKeys.detail(wsId, asset.id, version.id), "files"], initialPageParam: "",
-    queryFn: ({ pageParam }) => api.listAssetFiles(wsId, asset.id, version.id, pageParam), getNextPageParam: page => page.nextCursor || undefined });
   const metadata: [string, string | number | null][] = [
     [t($ => $.kind), label(asset.kind)], [t($ => $.owner), members.data?.find(m => m.user_id === asset.ownerId)?.name ?? asset.ownerId],
     [t($ => $.format), version.metadata.format], [t($ => $.task_type), version.metadata.taskType],
@@ -95,22 +93,19 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
           <ul className="space-y-2 text-body">{detail.relations.map(r => <li key={r.id}>{label(r.kind)}: <AppLink href={paths.assetDetail(r.sourceAssetId, r.sourceVersionId)} className="underline">{r.sourceName} · {r.sourceLabel}</AppLink></li>)}</ul>
         </section>
       )}
+      <AssetVersionSummary detail={detail} />
       {!asset.archivedAt && asset.kind === "dataset" && version.publicationStatus === "published" && version.verificationStatus === "verified" && (
         <AssetAnnotationDialog detail={detail} workspaceId={wsId} />
       )}
+      <AssetDatasetExport detail={detail} />
       <AssetTrainingPanel detail={detail} admin={admin} userId={userId} />
-      <section className="space-y-3"><div className="flex flex-wrap items-center gap-3"><h2 className="text-title-sm font-medium">{t($ => $.files)}</h2>
-        {version.publicationStatus === "draft" && !asset.archivedAt && storage.data?.enabled && <><AssetUploadDialog detail={detail} storage={storage.data} /><AssetZipImportDialog detail={detail} /><AssetAttachmentImportDialog detail={detail} storage={storage.data} /></>}</div>
-        {version.publicationStatus === "draft" && !asset.archivedAt && storage.isSuccess && !storage.data.enabled && <p className="text-caption text-muted-foreground">{t($ => $.storage_disabled)}</p>}
-        {storage.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => storage.refetch()}>{t($ => $.retry)}</Button></p>}
-        {files.isPending && <p role="status">{t($ => $.loading)}</p>}
-        {files.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => files.refetch()}>{t($ => $.retry)}</Button></p>}
-        {files.isSuccess && !files.data.pages.some(p => p.items.length) && <p className="text-body text-muted-foreground">{t($ => $.unknown)}</p>}
-        {files.data?.pages.some(p => p.items.length) && <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-body"><thead><tr className="border-b">{[t($ => $.relative_path), t($ => $.role), t($ => $.size), t($ => $.sha256), t($ => $.verification), t($ => $.download)].map(title => <th className="px-3 py-2 font-medium" key={title} scope="col">{title}</th>)}</tr></thead>
-          <tbody>{files.data.pages.flatMap(p => p.items).map(f => <tr key={f.id} className="border-b last:border-0"><td className="max-w-80 break-all px-3 py-2">{f.relativePath}</td><td className="px-3 py-2">{f.role}</td><td className="px-3 py-2 tabular-nums">{f.sizeBytes ?? t($ => $.unknown)}</td><td className="max-w-64 break-all px-3 py-2 font-mono text-caption">{f.sha256 ?? t($ => $.unknown)}</td><td className="px-3 py-2">{label(f.verificationStatus)}</td><td className="px-3 py-2">{f.managed ? <AssetDownloadButton assetId={asset.id} versionId={version.id} fileId={f.id} /> : <span className="text-caption text-muted-foreground">{t($ => $.unmanaged)}</span>}</td></tr>)}</tbody>
-        </table></div>}
-        {files.hasNextPage && <Button variant="outline" disabled={files.isFetchingNextPage} onClick={() => files.fetchNextPage()}>{t($ => $.more)}</Button>}
-      </section>
+      <AssetFileBrowser
+        detail={detail}
+        storage={storage.data}
+        storageSuccess={storage.isSuccess}
+        storageError={storage.isError}
+        onRetryStorage={() => { void storage.refetch(); }}
+      />
     </div>
   </div>;
 }

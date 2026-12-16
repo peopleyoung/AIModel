@@ -47,10 +47,14 @@ func (q *Queries) DeleteAssetBackupPin(ctx context.Context, id pgtype.UUID) erro
 }
 
 const listAssetBackupObjects = `-- name: ListAssetBackupObjects :many
-SELECT id, workspace_id, asset_id, version_id, file_id, store_id, object_key, size_bytes, sha256, verified_at, detached_at, deleted_at FROM asset_object_receipt
-WHERE store_id=$1 AND deleted_at IS NULL
-AND ($2::uuid IS NULL OR id>$2::uuid)
-ORDER BY id LIMIT 100
+SELECT r.id, r.workspace_id, r.asset_id, r.version_id, r.file_id, r.store_id, r.object_key, r.size_bytes, r.sha256, r.verified_at, r.detached_at, r.deleted_at FROM asset_object_receipt r
+WHERE r.store_id=$1 AND r.deleted_at IS NULL
+AND NOT EXISTS (
+  SELECT 1 FROM asset_object_receipt d
+  WHERE d.store_id=r.store_id AND d.object_key=r.object_key AND d.deleted_at IS NULL AND d.id<r.id
+)
+AND ($2::uuid IS NULL OR r.id>$2::uuid)
+ORDER BY r.id LIMIT 100
 `
 
 type ListAssetBackupObjectsParams struct {

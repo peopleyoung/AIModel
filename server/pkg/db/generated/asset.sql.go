@@ -39,6 +39,68 @@ func (q *Queries) ArchiveAsset(ctx context.Context, arg ArchiveAssetParams) (Ass
 	return i, err
 }
 
+const bulkCopyAnnotatedSourceFiles = `-- name: BulkCopyAnnotatedSourceFiles :execrows
+WITH mapping AS (
+  SELECT
+    unnest($5::uuid[]) AS new_file_id,
+    unnest($6::uuid[]) AS source_file_id,
+    unnest($7::int4[]) AS media_width,
+    unnest($8::int4[]) AS media_height
+)
+INSERT INTO asset_file (
+  id, workspace_id, asset_id, version_id,
+  relative_path, role, size_bytes, sha256, content_type,
+  verification_status, media_width, media_height
+)
+SELECT
+  m.new_file_id,
+  $1,
+  $2,
+  $3,
+  sf.relative_path,
+  sf.role,
+  sf.size_bytes,
+  sf.sha256,
+  sf.content_type,
+  'verified',
+  m.media_width,
+  m.media_height
+FROM mapping m
+JOIN asset_file sf
+  ON sf.workspace_id = $1
+ AND sf.asset_id = $2
+ AND sf.version_id = $4
+ AND sf.id = m.source_file_id
+`
+
+type BulkCopyAnnotatedSourceFilesParams struct {
+	WorkspaceID     pgtype.UUID   `json:"workspace_id"`
+	AssetID         pgtype.UUID   `json:"asset_id"`
+	TargetVersionID pgtype.UUID   `json:"target_version_id"`
+	SourceVersionID pgtype.UUID   `json:"source_version_id"`
+	NewFileIds      []pgtype.UUID `json:"new_file_ids"`
+	SourceFileIds   []pgtype.UUID `json:"source_file_ids"`
+	MediaWidths     []int32       `json:"media_widths"`
+	MediaHeights    []int32       `json:"media_heights"`
+}
+
+func (q *Queries) BulkCopyAnnotatedSourceFiles(ctx context.Context, arg BulkCopyAnnotatedSourceFilesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bulkCopyAnnotatedSourceFiles,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.TargetVersionID,
+		arg.SourceVersionID,
+		arg.NewFileIds,
+		arg.SourceFileIds,
+		arg.MediaWidths,
+		arg.MediaHeights,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createAsset = `-- name: CreateAsset :one
 INSERT INTO asset (id,workspace_id,kind,name,description,project_id,owner_id,tags)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, workspace_id, kind, name, description, project_id, owner_id, tags, archived_at, created_at, updated_at
@@ -390,6 +452,43 @@ func (q *Queries) GetAssetVersionByID(ctx context.Context, arg GetAssetVersionBy
 	return i, err
 }
 
+const hasManagedAssetFileAtPath = `-- name: HasManagedAssetFileAtPath :one
+SELECT EXISTS (
+  SELECT 1
+  FROM asset_file f
+  JOIN asset_object_receipt r
+    ON r.workspace_id = f.workspace_id
+   AND r.asset_id = f.asset_id
+   AND r.version_id = f.version_id
+   AND r.file_id = f.id
+   AND r.detached_at IS NULL
+   AND r.deleted_at IS NULL
+  WHERE f.workspace_id = $1
+    AND f.asset_id = $2
+    AND f.version_id = $3
+    AND f.relative_path = $4
+) AS exists
+`
+
+type HasManagedAssetFileAtPathParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	AssetID      pgtype.UUID `json:"asset_id"`
+	VersionID    pgtype.UUID `json:"version_id"`
+	RelativePath string      `json:"relative_path"`
+}
+
+func (q *Queries) HasManagedAssetFileAtPath(ctx context.Context, arg HasManagedAssetFileAtPathParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasManagedAssetFileAtPath,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.VersionID,
+		arg.RelativePath,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAllAssetVersionImageFiles = `-- name: ListAllAssetVersionImageFiles :many
 SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file
 WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND content_type LIKE 'image/%'
@@ -504,6 +603,72 @@ func (q *Queries) ListAssetFiles(ctx context.Context, arg ListAssetFilesParams) 
 		arg.AssetID,
 		arg.VersionID,
 		arg.BeforePath,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssetFile{}
+	for rows.Next() {
+		var i AssetFile
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AssetID,
+			&i.VersionID,
+			&i.RelativePath,
+			&i.Role,
+			&i.SizeBytes,
+			&i.Sha256,
+			&i.ContentType,
+			&i.VerificationStatus,
+			&i.MediaWidth,
+			&i.MediaHeight,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetFilesFiltered = `-- name: ListAssetFilesFiltered :many
+SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file
+WHERE workspace_id = $1
+  AND asset_id = $2
+  AND version_id = $3
+  AND ($4::text IS NULL OR relative_path > $4::text)
+  AND ($5::text = '' OR role = $5::text)
+  AND ($6::text = '' OR relative_path LIKE $6::text ESCAPE '\')
+  AND ($7::text = '' OR relative_path ILIKE $7::text ESCAPE '\')
+ORDER BY relative_path
+LIMIT $8
+`
+
+type ListAssetFilesFilteredParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	AssetID        pgtype.UUID `json:"asset_id"`
+	VersionID      pgtype.UUID `json:"version_id"`
+	BeforePath     pgtype.Text `json:"before_path"`
+	Role           string      `json:"role"`
+	PathPrefixLike string      `json:"path_prefix_like"`
+	QueryLike      string      `json:"query_like"`
+	PageLimit      int32       `json:"page_limit"`
+}
+
+func (q *Queries) ListAssetFilesFiltered(ctx context.Context, arg ListAssetFilesFilteredParams) ([]AssetFile, error) {
+	rows, err := q.db.Query(ctx, listAssetFilesFiltered,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.VersionID,
+		arg.BeforePath,
+		arg.Role,
+		arg.PathPrefixLike,
+		arg.QueryLike,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -1010,6 +1175,69 @@ func (q *Queries) PublishAssetVersion(ctx context.Context, arg PublishAssetVersi
 		&i.PublishedAt,
 	)
 	return i, err
+}
+
+const summarizeAssetFiles = `-- name: SummarizeAssetFiles :many
+SELECT
+  COALESCE(role, '')::text AS role,
+  COALESCE(verification_status, '')::text AS verification_status,
+  COALESCE(content_type, '')::text AS content_type,
+  GROUPING(role)::int4 AS g_role,
+  GROUPING(verification_status)::int4 AS g_verification,
+  GROUPING(content_type)::int4 AS g_content_type,
+  COUNT(*)::bigint AS file_count,
+  COALESCE(SUM(size_bytes), 0)::bigint AS total_bytes
+FROM asset_file
+WHERE workspace_id = $1
+  AND asset_id = $2
+  AND version_id = $3
+GROUP BY GROUPING SETS ((role), (verification_status), (content_type), ())
+`
+
+type SummarizeAssetFilesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AssetID     pgtype.UUID `json:"asset_id"`
+	VersionID   pgtype.UUID `json:"version_id"`
+}
+
+type SummarizeAssetFilesRow struct {
+	Role               string `json:"role"`
+	VerificationStatus string `json:"verification_status"`
+	ContentType        string `json:"content_type"`
+	GRole              int32  `json:"g_role"`
+	GVerification      int32  `json:"g_verification"`
+	GContentType       int32  `json:"g_content_type"`
+	FileCount          int64  `json:"file_count"`
+	TotalBytes         int64  `json:"total_bytes"`
+}
+
+func (q *Queries) SummarizeAssetFiles(ctx context.Context, arg SummarizeAssetFilesParams) ([]SummarizeAssetFilesRow, error) {
+	rows, err := q.db.Query(ctx, summarizeAssetFiles, arg.WorkspaceID, arg.AssetID, arg.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummarizeAssetFilesRow{}
+	for rows.Next() {
+		var i SummarizeAssetFilesRow
+		if err := rows.Scan(
+			&i.Role,
+			&i.VerificationStatus,
+			&i.ContentType,
+			&i.GRole,
+			&i.GVerification,
+			&i.GContentType,
+			&i.FileCount,
+			&i.TotalBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchAsset = `-- name: TouchAsset :exec

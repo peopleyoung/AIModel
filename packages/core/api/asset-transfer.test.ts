@@ -49,6 +49,29 @@ describe("asset transfer API boundary", () => {
     expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ received: null }));
     expect(JSON.stringify(warn.mock.calls)).not.toContain("never-log-this");
   });
+  it("validates dataset export capability grants and redacts invalid responses", async () => {
+    const client = new ApiClient("https://api.example.test");
+    const path = `/api/workspaces/${id}/assets/${id}/versions/${id}/dataset-export/signed-content`;
+    const query = `?actor=${id}&exp=1796083200&format=yolo_seg&include_images=1&sig=${"a".repeat(64)}`;
+    const fetch = respond({ download_path: path + query, url: path + query, expires_at: state.expires_at, filename: "ds-v1-yolo_seg.zip" });
+    const out = await client.mintDatasetExportDownload(id, id, id, "yolo_seg", true);
+    expect(out.downloadPath).toBe(path + query);
+    expect(out.filename).toBe("ds-v1-yolo_seg.zip");
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ format: "yolo_seg", include_images: true });
+    for (const value of [
+      "https://evil.example/" + query,
+      path + query.replace("format=yolo_seg", "format=voc"),
+      path + query.replace("include_images=1", "include_images=0"),
+      path + query + "&extra=1",
+    ]) {
+      respond({ download_path: value, expires_at: state.expires_at });
+      await expect(client.mintDatasetExportDownload(id, id, id, "yolo_seg", true)).rejects.toThrow("Invalid dataset export download");
+    }
+    const warn = vi.fn(); setSchemaLogger({ ...noopLogger, warn });
+    respond({ download_path: path + query, expires_at: 123, secret: "never-log-export-secret" });
+    await expect(client.mintDatasetExportDownload(id, id, id, "yolo_seg", true)).rejects.toThrow("Invalid dataset export download response");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("never-log-export-secret");
+  });
 });
 
 it("binds an attachment preview at reserve and refuses an incomplete import response", async () => {
@@ -58,4 +81,51 @@ it("binds an attachment preview at reserve and refuses an incomplete import resp
  await expect(client.importAssetAttachment(id,id,"preview.signature")).rejects.toThrow("Invalid asset attachment import response");
  respond({ ...state, state: "complete", source_kind: "attachment", source_reference_id: other });
  expect((await client.importAssetAttachment(id,id,"preview.signature")).sourceReferenceId).toBe(other);
+});
+
+it("parses asset file summaries and passes filter query params on listAssetFiles", async () => {
+  const client = new ApiClient("https://api.example.test");
+  const fetchSummary = respond({
+    total_files: 42,
+    total_bytes: 102400,
+    image_files: 35,
+    annotation_files: 3,
+    by_role: [{ key: "data", count: 35, total_bytes: 100000 }],
+    by_verification: [{ key: "verified", count: 42, total_bytes: 102400 }],
+    by_content_type: [{ key: "image/jpeg", count: 35, total_bytes: 100000 }],
+  });
+  const summary = await client.getAssetFilesSummary(id, id, id);
+  expect(summary.totalFiles).toBe(42);
+  expect(summary.imageFiles).toBe(35);
+  expect(summary.annotationFiles).toBe(3);
+  expect(String(fetchSummary.mock.calls[0]?.[0])).toContain(`/versions/${id}/files/summary`);
+
+  const fetchFiles = respond({
+    items: [{
+      id,
+      relative_path: "images/train/a.jpg",
+      role: "data",
+      size_bytes: 1234,
+      managed: true,
+      sha256: "a".repeat(64),
+      content_type: "image/jpeg",
+      verification_status: "verified",
+      media_width: 640,
+      media_height: 480,
+    }],
+    next_cursor: "cur2",
+  });
+  const page = await client.listAssetFiles(id, id, id, "cur1", 60, {
+    role: "data",
+    pathPrefix: "images/train/",
+    q: "a.jpg",
+  });
+  expect(page.items[0]?.mediaWidth).toBe(640);
+  expect(page.items[0]?.mediaHeight).toBe(480);
+  const url = new URL(String(fetchFiles.mock.calls[0]?.[0]));
+  expect(url.searchParams.get("cursor")).toBe("cur1");
+  expect(url.searchParams.get("limit")).toBe("60");
+  expect(url.searchParams.get("role")).toBe("data");
+  expect(url.searchParams.get("path_prefix")).toBe("images/train/");
+  expect(url.searchParams.get("q")).toBe("a.jpg");
 });

@@ -32,14 +32,61 @@ export const AssetLocationSchema = z.object({
 export const AssetFileSchema = z.object({
   id: z.string(), relative_path: z.string(), role: z.string(), size_bytes: z.number().nullable().default(null),
   managed: z.boolean().default(false), sha256: optionalText, content_type: z.string().default(""), verification_status: status,
+  media_width: z.number().int().positive().nullable().optional().transform((v) => v ?? null),
+  media_height: z.number().int().positive().nullable().optional().transform((v) => v ?? null),
 }).transform((v) => ({ id: v.id, relativePath: v.relative_path, role: v.role, sizeBytes: v.size_bytes,
-  managed: v.managed, sha256: v.sha256, contentType: v.content_type, verificationStatus: v.verification_status }));
+  managed: v.managed, sha256: v.sha256, contentType: v.content_type, verificationStatus: v.verification_status,
+  mediaWidth: v.media_width, mediaHeight: v.media_height }));
+export const AssetFileBucketSchema = z.object({
+  key: z.string().default(""),
+  count: z.number().int().nonnegative().default(0),
+  total_bytes: z.number().int().nonnegative().default(0),
+}).transform((v) => ({ key: v.key, count: v.count, totalBytes: v.total_bytes }));
+export const AssetFilesSummarySchema = z.object({
+  total_files: z.number().int().nonnegative().default(0),
+  total_bytes: z.number().int().nonnegative().default(0),
+  image_files: z.number().int().nonnegative().default(0),
+  annotation_files: z.number().int().nonnegative().default(0),
+  by_role: z.array(AssetFileBucketSchema).default([]),
+  by_verification: z.array(AssetFileBucketSchema).default([]),
+  by_content_type: z.array(AssetFileBucketSchema).default([]),
+}).transform((v) => ({
+  totalFiles: v.total_files,
+  totalBytes: v.total_bytes,
+  imageFiles: v.image_files,
+  annotationFiles: v.annotation_files,
+  byRole: v.by_role,
+  byVerification: v.by_verification,
+  byContentType: v.by_content_type,
+}));
 export const AssetRelationSchema = z.object({
   id: z.string(), version_id: z.string(), source_version_id: z.string(), kind: z.string(),
   source_asset_id: z.string().default(""), source_label: z.string().default(""), source_name: z.string().default(""),
 }).transform((v) => ({ id: v.id, versionId: v.version_id, sourceVersionId: v.source_version_id, kind: v.kind, sourceAssetId: v.source_asset_id, sourceLabel: v.source_label, sourceName: v.source_name }));
+export const DATASET_EXPORT_FORMATS = ["coco", "voc", "yolo", "yolo_seg"] as const;
+export type DatasetExportFormat = (typeof DATASET_EXPORT_FORMATS)[number];
+const KNOWN_EXPORT_FORMATS = new Set<string>(DATASET_EXPORT_FORMATS);
+export const DatasetExportInfoSchema = z.object({
+  available: z.boolean().default(false),
+  formats: z.array(z.string()).default([]),
+}).transform((v) => ({
+  available: v.available,
+  formats: v.formats.filter((f): f is DatasetExportFormat => KNOWN_EXPORT_FORMATS.has(f)),
+}));
 export const AssetRecordSchema = z.object({ asset: AssetSchema, version: AssetVersionSchema });
-export const AssetDetailSchema = z.object({ asset: AssetSchema, version: AssetVersionSchema, locations: z.array(AssetLocationSchema), relations: z.array(AssetRelationSchema) });
+export const AssetDetailSchema = z.object({
+  asset: AssetSchema,
+  version: AssetVersionSchema,
+  locations: z.array(AssetLocationSchema),
+  relations: z.array(AssetRelationSchema),
+  dataset_export: DatasetExportInfoSchema.optional(),
+}).transform((v) => ({
+  asset: v.asset,
+  version: v.version,
+  locations: v.locations,
+  relations: v.relations,
+  datasetExport: v.dataset_export ?? { available: false, formats: [] as DatasetExportFormat[] },
+}));
 export const assetPageSchema = <T extends z.ZodType>(schema: T) => z.object({
   items: z.array(schema), next_cursor: z.string().default(""),
 }).transform((v) => ({ items: v.items, nextCursor: v.next_cursor }));

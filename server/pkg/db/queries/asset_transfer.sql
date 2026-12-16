@@ -19,7 +19,9 @@ SELECT * FROM asset_upload_session WHERE workspace_id=$1 AND id=$2 FOR UPDATE;
 -- name: AssetStorageUsage :one
 SELECT
  (COALESCE((SELECT sum(u.expected_size) FROM asset_upload_session u WHERE u.workspace_id=sqlc.arg(workspace_id) AND u.state<>'complete' AND u.cleaned_at IS NULL),0)
- +COALESCE((SELECT sum(r.size_bytes) FROM asset_object_receipt r WHERE r.workspace_id=sqlc.arg(workspace_id) AND r.deleted_at IS NULL),0))::bigint AS reserved_bytes,
+ -- Receipts may share one stored object (annotation publish links the source
+ -- version's bytes), so count each physical object once.
+ +COALESCE((SELECT sum(o.size_bytes) FROM (SELECT DISTINCT ON (r.store_id,r.object_key) r.size_bytes FROM asset_object_receipt r WHERE r.workspace_id=sqlc.arg(workspace_id) AND r.deleted_at IS NULL ORDER BY r.store_id,r.object_key) o),0))::bigint AS reserved_bytes,
  (SELECT count(*) FROM asset_upload_session u WHERE u.workspace_id=sqlc.arg(workspace_id) AND u.state IN ('initializing','uploading','sealing'))::bigint AS active_uploads;
 
 -- name: CreateAssetUpload :one
@@ -86,6 +88,45 @@ SELECT * FROM asset_object_receipt WHERE workspace_id=$1 AND asset_id=$2 AND ver
 -- name: ListActiveAssetObjectReceipts :many
 SELECT * FROM asset_object_receipt WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND detached_at IS NULL AND deleted_at IS NULL ORDER BY file_id;
 
+-- name: ListActiveAssetObjectReceiptsByFiles :many
+SELECT * FROM asset_object_receipt
+WHERE workspace_id=$1
+  AND asset_id=$2
+  AND version_id=$3
+  AND file_id=ANY(sqlc.arg(file_ids)::uuid[])
+  AND detached_at IS NULL
+  AND deleted_at IS NULL;
+
+-- name: BulkCopyAnnotatedSourceReceipts :execrows
+WITH mapping AS (
+  SELECT
+    unnest(sqlc.arg(new_receipt_ids)::uuid[]) AS new_receipt_id,
+    unnest(sqlc.arg(new_file_ids)::uuid[]) AS new_file_id,
+    unnest(sqlc.arg(source_file_ids)::uuid[]) AS source_file_id
+)
+INSERT INTO asset_object_receipt (
+  id, workspace_id, asset_id, version_id, file_id,
+  store_id, object_key, size_bytes, sha256
+)
+SELECT
+  m.new_receipt_id,
+  sqlc.arg(workspace_id),
+  sqlc.arg(asset_id),
+  sqlc.arg(target_version_id),
+  m.new_file_id,
+  sr.store_id,
+  sr.object_key,
+  sr.size_bytes,
+  sr.sha256
+FROM mapping m
+JOIN asset_object_receipt sr
+  ON sr.workspace_id = sqlc.arg(workspace_id)
+ AND sr.asset_id = sqlc.arg(asset_id)
+ AND sr.version_id = sqlc.arg(source_version_id)
+ AND sr.file_id = m.source_file_id
+ AND sr.detached_at IS NULL
+ AND sr.deleted_at IS NULL;
+
 -- name: DetachAssetObjectReceiptsExcept :many
 UPDATE asset_object_receipt SET detached_at=now()
 WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND NOT(file_id=ANY(sqlc.arg(keep_ids)::uuid[]))
@@ -136,6 +177,14 @@ WHERE u.store_id=c.store_id AND u.object_key=c.object_key AND u.state IN ('cance
 -- name: RetryAssetCleanup :exec
 UPDATE asset_cleanup_intent SET state='pending',not_before=$3,lease_until=NULL,lease_token=NULL,updated_at=now()
 WHERE id=$1 AND lease_token=$2;
+
+-- name: CompleteAssetCleanupIntents :execrows
+-- Annotation publish registers cleanup for the objects it writes before its
+-- transaction, so a failed or crashed publish leaves no orphans. The publish
+-- transaction completes them on success; otherwise the sweeper would find the
+-- objects in use and retry the intents hourly forever.
+UPDATE asset_cleanup_intent SET state='complete',completed_at=now(),lease_token=NULL,lease_until=NULL,updated_at=now()
+WHERE workspace_id=sqlc.arg(workspace_id) AND id=ANY(sqlc.arg(ids)::uuid[]) AND state='pending';
 
 -- name: ListAssetUploadsByActor :many
 SELECT * FROM asset_upload_session

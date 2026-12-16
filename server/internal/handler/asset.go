@@ -269,6 +269,19 @@ func (h *Handler) ArchiveAsset(w http.ResponseWriter, r *http.Request) {
 	h.publish(protocol.EventAssetChanged, uuidToString(ws), "member", uuidToString(actor), map[string]any{"asset_id": uuidToString(a.ID)})
 	writeJSON(w, 200, out)
 }
+func assetFilePageLimit(w http.ResponseWriter, r *http.Request) (int32, bool) {
+	raw := r.URL.Query().Get("limit")
+	if raw == "" {
+		return 50, true
+	}
+	n, e := strconv.Atoi(raw)
+	if e != nil || n < 1 || n > 200 {
+		writeError(w, 400, "limit must be between 1 and 200")
+		return 0, false
+	}
+	return int32(n), true
+}
+
 func (h *Handler) ListAssetFiles(w http.ResponseWriter, r *http.Request) {
 	ws, _, ok := h.assetAccess(w, r, false, false)
 	if !ok {
@@ -286,11 +299,49 @@ func (h *Handler) ListAssetFiles(w http.ResponseWriter, r *http.Request) {
 		assetAPIError(w, e)
 		return
 	}
-	n, ok := assetPageLimit(w, r)
+	q := r.URL.Query()
+	allowed := map[string]bool{"cursor": true, "limit": true, "role": true, "path_prefix": true, "q": true}
+	for key, values := range q {
+		if !allowed[key] || len(values) != 1 {
+			writeError(w, 400, "unsupported or repeated asset file filter")
+			return
+		}
+	}
+	n, ok := assetFilePageLimit(w, r)
 	if !ok {
 		return
 	}
-	out, e := h.assets().Files(r.Context(), ws, a.ID, version, r.URL.Query().Get("cursor"), n)
+	filters := service.AssetFileFilters{
+		Role:       q.Get("role"),
+		PathPrefix: q.Get("path_prefix"),
+		Query:      q.Get("q"),
+	}
+	out, e := h.assets().FilesFiltered(r.Context(), ws, a.ID, version, filters, q.Get("cursor"), n)
+	if e != nil {
+		assetAPIError(w, e)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (h *Handler) GetAssetFilesSummary(w http.ResponseWriter, r *http.Request) {
+	ws, _, ok := h.assetAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	a, ok := h.assetTarget(w, r, ws)
+	if !ok {
+		return
+	}
+	version, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "versionId"), "version_id")
+	if !ok {
+		return
+	}
+	if _, e := h.Queries.GetAssetVersion(r.Context(), db.GetAssetVersionParams{WorkspaceID: ws, AssetID: a.ID, ID: version}); e != nil {
+		assetAPIError(w, e)
+		return
+	}
+	out, e := h.assets().SummarizeFiles(r.Context(), ws, a.ID, version)
 	if e != nil {
 		assetAPIError(w, e)
 		return

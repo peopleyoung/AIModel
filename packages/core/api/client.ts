@@ -1,8 +1,8 @@
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
-import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload } from "./asset-transfer-schemas";
-import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetDatasetExportDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload, type AssetDatasetExportDownload } from "./asset-transfer-schemas";
+import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
-import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
+import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
 import {
   agentCapabilityPolicySchema,
@@ -3109,11 +3109,51 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/archive`, { method: "POST" });
     return parseWithFallback<Asset | null>(raw, AssetSchema, null, { endpoint: "ARCHIVE asset" });
   }
-  async listAssetFiles(wsId: string, id: string, versionId: string, cursor = ""): Promise<AssetPage<AssetFile>> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/files?${assetQueryParams({}, cursor)}`);
+  async listAssetFiles(
+    wsId: string,
+    id: string,
+    versionId: string,
+    cursor = "",
+    limit = 50,
+    filters: AssetFileFilters = {},
+  ): Promise<AssetPage<AssetFile>> {
+    const params = new URLSearchParams();
+    if (cursor) params.set("cursor", cursor);
+    params.set("limit", String(limit));
+    if (filters.role) params.set("role", filters.role);
+    if (filters.pathPrefix) params.set("path_prefix", filters.pathPrefix);
+    if (filters.q) params.set("q", filters.q);
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/files?${params}`,
+    );
     const page = parseWithFallback<AssetPage<AssetFile> | null>(raw, assetPageSchema(AssetFileSchema), null, { endpoint: "GET asset files" });
     if (!page) throw new Error("Invalid asset file declaration response");
     return page;
+  }
+  async getAssetFilesSummary(wsId: string, id: string, versionId: string): Promise<AssetFilesSummary> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/files/summary`,
+    );
+    return parseWithFallback<AssetFilesSummary>(
+      raw,
+      AssetFilesSummarySchema,
+      { totalFiles: 0, totalBytes: 0, imageFiles: 0, annotationFiles: 0, byRole: [], byVerification: [], byContentType: [] },
+      { endpoint: "GET asset files summary" },
+    );
+  }
+  async fetchAssetFileThumbnail(
+    wsId: string,
+    assetId: string,
+    versionId: string,
+    fileId: string,
+    width: AssetThumbnailWidth = 256,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const res = await this.fetchRaw(
+      `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/files/${encodeURIComponent(fileId)}/thumbnail?w=${width}`,
+      { method: "GET", signal },
+    );
+    return res.blob();
   }
   async getAssetLineage(wsId: string, id: string, cursor = ""): Promise<AssetPage<AssetRelation>> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/lineage?${assetQueryParams({}, cursor)}`);
@@ -3169,6 +3209,45 @@ export class ApiClient {
         keys.join(",") !== "actor,exp,sig" || !/^[0-9a-f-]{36}$/.test(url.searchParams.get("actor") ?? "") ||
         !/^[0-9]{1,12}$/.test(url.searchParams.get("exp") ?? "") || !/^[0-9a-f]{64}$/.test(url.searchParams.get("sig") ?? "")) {
       throw new Error("Invalid asset download target");
+    }
+    return out;
+  }
+
+  async mintDatasetExportDownload(
+    wsId: string,
+    assetId: string,
+    versionId: string,
+    format: DatasetExportFormat,
+    includeImages = true,
+  ): Promise<AssetDatasetExportDownload> {
+    const basePath = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/dataset-export`;
+    const raw = await this.fetch<unknown>(`${basePath}/download`, {
+      method: "POST",
+      body: JSON.stringify({ format, include_images: includeImages }),
+    });
+    // Never pass unvalidated grant samples to schema diagnostics.
+    const out = parseWithFallback<AssetDatasetExportDownload | null>(
+      AssetDatasetExportDownloadSchema.safeParse(raw).success ? raw : null,
+      AssetDatasetExportDownloadSchema,
+      null,
+      { endpoint: "POST dataset export download" },
+    );
+    if (!out) throw new Error("Invalid dataset export download response");
+    const url = new URL(out.downloadPath, "https://asset.invalid");
+    const keys = [...url.searchParams.keys()].sort();
+    const expectedInc = includeImages ? "1" : "0";
+    if (
+      url.origin !== "https://asset.invalid" ||
+      url.pathname !== `${basePath}/signed-content` ||
+      url.hash ||
+      keys.join(",") !== "actor,exp,format,include_images,sig" ||
+      !/^[0-9a-f-]{36}$/.test(url.searchParams.get("actor") ?? "") ||
+      !/^[0-9]{1,12}$/.test(url.searchParams.get("exp") ?? "") ||
+      url.searchParams.get("format") !== format ||
+      url.searchParams.get("include_images") !== expectedInc ||
+      !/^[0-9a-f]{64}$/.test(url.searchParams.get("sig") ?? "")
+    ) {
+      throw new Error("Invalid dataset export download target");
     }
     return out;
   }

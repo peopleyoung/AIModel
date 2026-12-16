@@ -190,5 +190,44 @@
     "source": "보고서 출처",
     "executor_reported": "실행기 보고 값입니다. 동일한 평가 조건의 결과만 비교하세요.",
     "device": "평가 장치"
+  },
+  "dataset_export": {
+    "title": "데이터셋 내보내기",
+    "format": "형식",
+    "include_images": "이미지 포함",
+    "download_zip": "ZIP 다운로드",
+    "downloading": "ZIP 준비 중…",
+    "failed": "내보내기를 시작하지 못했습니다. 데이터셋 무결성을 확인하고 다시 시도하세요.",
+    "formats": {
+      "coco": "COCO 1.0",
+      "voc": "Pascal VOC (XML)",
+      "yolo": "YOLO (객체 탐지)",
+      "yolo_seg": "YOLO (세그멘테이션)"
+    }
+  },
+  "file_summary": {
+    "title": "버전 요약",
+    "total_files": "전체 파일",
+    "image_files": "이미지",
+    "annotation_files": "어노테이션",
+    "total_size": "전체 크기",
+    "by_verification": "검증 상태 분포"
+  },
+  "file_browser": {
+    "view_list": "목록",
+    "view_grid": "그리드",
+    "role_all": "모든 역할",
+    "path_prefix_placeholder": "경로 접두사 (예: images/train/)",
+    "search_placeholder": "파일 경로 검색…",
+    "clear_filters": "필터 초기화",
+    "empty_filtered": "현재 필터와 일치하는 파일이 없습니다.",
+    "prev_page": "이전",
+    "next_page": "다음",
+    "page_indicator": "{{page}}페이지",
+    "preview": "미리보기",
+    "preview_title": "파일 미리보기",
+    "dimensions": "이미지 크기",
+    "content_type": "콘텐츠 유형",
+    "preview_unavailable": "미리보기를 사용할 수 없음"
   }
 }

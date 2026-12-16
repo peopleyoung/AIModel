@@ -13,6 +13,7 @@ import (
 	"math"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/pkg/annotation"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
 )
@@ -109,11 +111,16 @@ type AssetRecord struct {
 	Asset   db.Asset             `json:"asset"`
 	Version AssetVersionResponse `json:"version"`
 }
+type DatasetExportInfo struct {
+	Available bool     `json:"available"`
+	Formats   []string `json:"formats"`
+}
 type AssetDetail struct {
-	Asset     db.Asset                          `json:"asset"`
-	Version   AssetVersionResponse              `json:"version"`
-	Locations []db.ListAssetLocationsRow        `json:"locations"`
-	Relations []db.ListAssetVersionRelationsRow `json:"relations"`
+	Asset         db.Asset                          `json:"asset"`
+	Version       AssetVersionResponse              `json:"version"`
+	Locations     []db.ListAssetLocationsRow        `json:"locations"`
+	Relations     []db.ListAssetVersionRelationsRow `json:"relations"`
+	DatasetExport DatasetExportInfo                 `json:"dataset_export"`
 }
 type AssetPage[T any] struct {
 	Items      []T    `json:"items"`
@@ -673,7 +680,27 @@ func (s *AssetService) Detail(ctx context.Context, ws, asset, version pgtype.UUI
 		return out, e
 	}
 	out.Relations, e = s.Queries.ListAssetVersionRelations(ctx, db.ListAssetVersionRelationsParams{WorkspaceID: ws, AssetID: asset, VersionID: v.ID})
-	return out, e
+	if e != nil {
+		return out, e
+	}
+	out.DatasetExport = DatasetExportInfo{Formats: []string{}}
+	if a.Kind == "dataset" {
+		hasCoco, err := s.Queries.HasManagedAssetFileAtPath(ctx, db.HasManagedAssetFileAtPathParams{
+			WorkspaceID: ws, AssetID: asset, VersionID: v.ID, RelativePath: "annotations/coco.json",
+		})
+		if err != nil {
+			return out, err
+		}
+		if hasCoco {
+			formats := []string{annotation.FormatCOCO, annotation.FormatVOC, annotation.FormatYOLO}
+			var meta AssetMetadata
+			if json.Unmarshal(v.Metadata, &meta) == nil && strings.EqualFold(meta.TaskType, "segmentation") {
+				formats = append(formats, annotation.FormatYOLOSeg)
+			}
+			out.DatasetExport = DatasetExportInfo{Available: true, Formats: formats}
+		}
+	}
+	return out, nil
 }
 
 type AssetFileResponse struct {
@@ -681,17 +708,131 @@ type AssetFileResponse struct {
 	Managed bool `json:"managed"`
 }
 
+type AssetFileFilters struct {
+	Role       string `json:"role"`
+	PathPrefix string `json:"path_prefix"`
+	Query      string `json:"q"`
+}
+
+type AssetFileBucket struct {
+	Key        string `json:"key"`
+	Count      int64  `json:"count"`
+	TotalBytes int64  `json:"total_bytes"`
+}
+
+type AssetFilesSummary struct {
+	TotalFiles      int64             `json:"total_files"`
+	TotalBytes      int64             `json:"total_bytes"`
+	ImageFiles      int64             `json:"image_files"`
+	AnnotationFiles int64             `json:"annotation_files"`
+	ByRole          []AssetFileBucket `json:"by_role"`
+	ByVerification  []AssetFileBucket `json:"by_verification"`
+	ByContentType   []AssetFileBucket `json:"by_content_type"`
+}
+
+func escapeLikePattern(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
+func NormalizeAssetFileFilters(f AssetFileFilters) (AssetFileFilters, error) {
+	f.Role = strings.TrimSpace(f.Role)
+	f.PathPrefix = strings.TrimPrefix(strings.TrimSpace(f.PathPrefix), "/")
+	f.Query = strings.TrimSpace(f.Query)
+	if len(f.Role) > 100 || len(f.PathPrefix) > 500 || len(f.Query) > 200 {
+		return f, ErrAssetInvalid
+	}
+	if f.PathPrefix != "" && (strings.Contains(f.PathPrefix, "..") || strings.ContainsRune(f.PathPrefix, '\\')) {
+		return f, ErrAssetInvalid
+	}
+	return f, nil
+}
+
+func sortAssetFileBuckets(buckets []AssetFileBucket) {
+	slices.SortFunc(buckets, func(a, b AssetFileBucket) int {
+		if a.Count != b.Count {
+			if a.Count > b.Count {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
+}
+
+func (s *AssetService) SummarizeFiles(ctx context.Context, ws, asset, version pgtype.UUID) (AssetFilesSummary, error) {
+	out := AssetFilesSummary{
+		ByRole:         []AssetFileBucket{},
+		ByVerification: []AssetFileBucket{},
+		ByContentType:  []AssetFileBucket{},
+	}
+	rows, err := s.Queries.SummarizeAssetFiles(ctx, db.SummarizeAssetFilesParams{
+		WorkspaceID: ws, AssetID: asset, VersionID: version,
+	})
+	if err != nil {
+		return out, err
+	}
+	for _, r := range rows {
+		switch {
+		case r.GRole == 1 && r.GVerification == 1 && r.GContentType == 1:
+			out.TotalFiles = r.FileCount
+			out.TotalBytes = r.TotalBytes
+		case r.GRole == 0:
+			out.ByRole = append(out.ByRole, AssetFileBucket{Key: r.Role, Count: r.FileCount, TotalBytes: r.TotalBytes})
+			if r.Role == "annotation" || r.Role == "mask" || r.Role == "receipt" {
+				out.AnnotationFiles += r.FileCount
+			}
+		case r.GVerification == 0:
+			out.ByVerification = append(out.ByVerification, AssetFileBucket{Key: r.VerificationStatus, Count: r.FileCount, TotalBytes: r.TotalBytes})
+		case r.GContentType == 0:
+			out.ByContentType = append(out.ByContentType, AssetFileBucket{Key: r.ContentType, Count: r.FileCount, TotalBytes: r.TotalBytes})
+			if strings.HasPrefix(strings.ToLower(r.ContentType), "image/") {
+				out.ImageFiles += r.FileCount
+			}
+		}
+	}
+	sortAssetFileBuckets(out.ByRole)
+	sortAssetFileBuckets(out.ByVerification)
+	sortAssetFileBuckets(out.ByContentType)
+	return out, nil
+}
+
 func (s *AssetService) Files(ctx context.Context, ws, asset, version pgtype.UUID, cursor string, limit int32) (AssetPage[AssetFileResponse], error) {
+	return s.FilesFiltered(ctx, ws, asset, version, AssetFileFilters{}, cursor, limit)
+}
+
+func (s *AssetService) FilesFiltered(ctx context.Context, ws, asset, version pgtype.UUID, f AssetFileFilters, cursor string, limit int32) (AssetPage[AssetFileResponse], error) {
 	out := AssetPage[AssetFileResponse]{Items: []AssetFileResponse{}}
-	if limit < 1 || limit > 100 {
+	if limit < 1 || limit > 200 {
 		return out, ErrAssetInvalid
 	}
-	scope := assetScope(ws, asset, version, "files")
+	f, e := NormalizeAssetFileFilters(f)
+	if e != nil {
+		return out, e
+	}
+	scope := assetScope(ws, asset, version, "files", f.Role, f.PathPrefix, f.Query)
 	c, e := readAssetCursor(cursor, scope)
 	if e != nil {
 		return out, e
 	}
-	rows, e := s.Queries.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: ws, AssetID: asset, VersionID: version, BeforePath: assetText(c.Path), PageLimit: limit + 1})
+	prefixLike := ""
+	if f.PathPrefix != "" {
+		prefixLike = escapeLikePattern(f.PathPrefix) + "%"
+	}
+	queryLike := ""
+	if f.Query != "" {
+		queryLike = "%" + escapeLikePattern(f.Query) + "%"
+	}
+	rows, e := s.Queries.ListAssetFilesFiltered(ctx, db.ListAssetFilesFilteredParams{
+		WorkspaceID:    ws,
+		AssetID:        asset,
+		VersionID:      version,
+		BeforePath:     assetText(c.Path),
+		Role:           f.Role,
+		PathPrefixLike: prefixLike,
+		QueryLike:      queryLike,
+		PageLimit:      limit + 1,
+	})
 	if e != nil {
 		return out, e
 	}
@@ -699,7 +840,16 @@ func (s *AssetService) Files(ctx context.Context, ws, asset, version pgtype.UUID
 		rows = rows[:limit]
 		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, Path: rows[len(rows)-1].RelativePath})
 	}
-	receipts, e := s.Queries.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: asset, VersionID: version})
+	if len(rows) == 0 {
+		return out, nil
+	}
+	fileIDs := make([]pgtype.UUID, len(rows))
+	for i, f := range rows {
+		fileIDs[i] = f.ID
+	}
+	receipts, e := s.Queries.ListActiveAssetObjectReceiptsByFiles(ctx, db.ListActiveAssetObjectReceiptsByFilesParams{
+		WorkspaceID: ws, AssetID: asset, VersionID: version, FileIds: fileIDs,
+	})
 	if e != nil {
 		return out, e
 	}

@@ -37,7 +37,9 @@ func (q *Queries) AssetObjectInUse(ctx context.Context, arg AssetObjectInUsePara
 const assetStorageUsage = `-- name: AssetStorageUsage :one
 SELECT
  (COALESCE((SELECT sum(u.expected_size) FROM asset_upload_session u WHERE u.workspace_id=$1 AND u.state<>'complete' AND u.cleaned_at IS NULL),0)
- +COALESCE((SELECT sum(r.size_bytes) FROM asset_object_receipt r WHERE r.workspace_id=$1 AND r.deleted_at IS NULL),0))::bigint AS reserved_bytes,
+ -- Receipts may share one stored object (annotation publish links the source
+ -- version's bytes), so count each physical object once.
+ +COALESCE((SELECT sum(o.size_bytes) FROM (SELECT DISTINCT ON (r.store_id,r.object_key) r.size_bytes FROM asset_object_receipt r WHERE r.workspace_id=$1 AND r.deleted_at IS NULL ORDER BY r.store_id,r.object_key) o),0))::bigint AS reserved_bytes,
  (SELECT count(*) FROM asset_upload_session u WHERE u.workspace_id=$1 AND u.state IN ('initializing','uploading','sealing'))::bigint AS active_uploads
 `
 
@@ -96,6 +98,63 @@ func (q *Queries) BindAssetUploadAttachmentSource(ctx context.Context, arg BindA
 		&i.SourceReferenceID,
 	)
 	return i, err
+}
+
+const bulkCopyAnnotatedSourceReceipts = `-- name: BulkCopyAnnotatedSourceReceipts :execrows
+WITH mapping AS (
+  SELECT
+    unnest($5::uuid[]) AS new_receipt_id,
+    unnest($6::uuid[]) AS new_file_id,
+    unnest($7::uuid[]) AS source_file_id
+)
+INSERT INTO asset_object_receipt (
+  id, workspace_id, asset_id, version_id, file_id,
+  store_id, object_key, size_bytes, sha256
+)
+SELECT
+  m.new_receipt_id,
+  $1,
+  $2,
+  $3,
+  m.new_file_id,
+  sr.store_id,
+  sr.object_key,
+  sr.size_bytes,
+  sr.sha256
+FROM mapping m
+JOIN asset_object_receipt sr
+  ON sr.workspace_id = $1
+ AND sr.asset_id = $2
+ AND sr.version_id = $4
+ AND sr.file_id = m.source_file_id
+ AND sr.detached_at IS NULL
+ AND sr.deleted_at IS NULL
+`
+
+type BulkCopyAnnotatedSourceReceiptsParams struct {
+	WorkspaceID     pgtype.UUID   `json:"workspace_id"`
+	AssetID         pgtype.UUID   `json:"asset_id"`
+	TargetVersionID pgtype.UUID   `json:"target_version_id"`
+	SourceVersionID pgtype.UUID   `json:"source_version_id"`
+	NewReceiptIds   []pgtype.UUID `json:"new_receipt_ids"`
+	NewFileIds      []pgtype.UUID `json:"new_file_ids"`
+	SourceFileIds   []pgtype.UUID `json:"source_file_ids"`
+}
+
+func (q *Queries) BulkCopyAnnotatedSourceReceipts(ctx context.Context, arg BulkCopyAnnotatedSourceReceiptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bulkCopyAnnotatedSourceReceipts,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.TargetVersionID,
+		arg.SourceVersionID,
+		arg.NewReceiptIds,
+		arg.NewFileIds,
+		arg.SourceFileIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const cancelAssetUpload = `-- name: CancelAssetUpload :one
@@ -272,6 +331,28 @@ func (q *Queries) ClaimAssetUploadPart(ctx context.Context, arg ClaimAssetUpload
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const completeAssetCleanupIntents = `-- name: CompleteAssetCleanupIntents :execrows
+UPDATE asset_cleanup_intent SET state='complete',completed_at=now(),lease_token=NULL,lease_until=NULL,updated_at=now()
+WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND state='pending'
+`
+
+type CompleteAssetCleanupIntentsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+// Annotation publish registers cleanup for the objects it writes before its
+// transaction, so a failed or crashed publish leaves no orphans. The publish
+// transaction completes them on success; otherwise the sweeper would find the
+// objects in use and retry the intents hourly forever.
+func (q *Queries) CompleteAssetCleanupIntents(ctx context.Context, arg CompleteAssetCleanupIntentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeAssetCleanupIntents, arg.WorkspaceID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const completeAssetUploadPart = `-- name: CompleteAssetUploadPart :one
@@ -847,6 +928,61 @@ type ListActiveAssetObjectReceiptsParams struct {
 
 func (q *Queries) ListActiveAssetObjectReceipts(ctx context.Context, arg ListActiveAssetObjectReceiptsParams) ([]AssetObjectReceipt, error) {
 	rows, err := q.db.Query(ctx, listActiveAssetObjectReceipts, arg.WorkspaceID, arg.AssetID, arg.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssetObjectReceipt{}
+	for rows.Next() {
+		var i AssetObjectReceipt
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AssetID,
+			&i.VersionID,
+			&i.FileID,
+			&i.StoreID,
+			&i.ObjectKey,
+			&i.SizeBytes,
+			&i.Sha256,
+			&i.VerifiedAt,
+			&i.DetachedAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveAssetObjectReceiptsByFiles = `-- name: ListActiveAssetObjectReceiptsByFiles :many
+SELECT id, workspace_id, asset_id, version_id, file_id, store_id, object_key, size_bytes, sha256, verified_at, detached_at, deleted_at FROM asset_object_receipt
+WHERE workspace_id=$1
+  AND asset_id=$2
+  AND version_id=$3
+  AND file_id=ANY($4::uuid[])
+  AND detached_at IS NULL
+  AND deleted_at IS NULL
+`
+
+type ListActiveAssetObjectReceiptsByFilesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	AssetID     pgtype.UUID   `json:"asset_id"`
+	VersionID   pgtype.UUID   `json:"version_id"`
+	FileIds     []pgtype.UUID `json:"file_ids"`
+}
+
+func (q *Queries) ListActiveAssetObjectReceiptsByFiles(ctx context.Context, arg ListActiveAssetObjectReceiptsByFilesParams) ([]AssetObjectReceipt, error) {
+	rows, err := q.db.Query(ctx, listActiveAssetObjectReceiptsByFiles,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.VersionID,
+		arg.FileIds,
+	)
 	if err != nil {
 		return nil, err
 	}

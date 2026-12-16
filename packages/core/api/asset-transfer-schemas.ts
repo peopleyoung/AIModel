@@ -29,9 +29,21 @@ export const AssetUploadSchema = z.object({
 export const AssetDownloadSchema = z.object({
   download_path: z.string().startsWith("/api/workspaces/"), expires_at: z.string().datetime({ offset: true }),
 }).transform(v => ({ downloadPath: v.download_path, expiresAt: v.expires_at }));
+export const AssetDatasetExportDownloadSchema = z.object({
+  download_path: z.string().startsWith("/api/workspaces/"),
+  url: z.string().startsWith("/api/workspaces/").optional(),
+  expires_at: z.string().datetime({ offset: true }),
+  filename: z.string().default(""),
+}).transform(v => ({
+  downloadPath: v.download_path,
+  url: v.url ?? v.download_path,
+  expiresAt: v.expires_at,
+  filename: v.filename,
+}));
 export type AssetStorage = z.infer<typeof AssetStorageSchema>;
 export type AssetUpload = z.infer<typeof AssetUploadSchema>;
 export type AssetDownload = z.infer<typeof AssetDownloadSchema>;
+export type AssetDatasetExportDownload = z.infer<typeof AssetDatasetExportDownloadSchema>;
 
 export const AssetAttachmentPreviewSchema = z.object({
   preview_token: z.string().min(20).max(16384).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),

@@ -21,7 +21,7 @@ vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<
 const digest = "a".repeat(64);
 const detail: AssetDetail = {
   asset: { id: "a", workspaceId: "ws", kind: "dataset", name: "Fixed dataset", description: "", ownerId: "u", projectId: null, tags: [], archivedAt: null, createdAt: "2026-11-30", updatedAt: "2026-11-30" },
-  version: { id: "v", workspaceId: "ws", assetId: "a", label: "v1", revision: 1, publicationStatus: "published", verificationStatus: "verified", reviewStatus: "unknown", metadata: emptyAssetMetadata, sourceSummary: "Synthetic input", manifestDigest: digest, verifiedAt: "2026-11-30", createdAt: "2026-11-30", publishedAt: "2026-11-30", filesManaged: true }, locations: [], relations: [],
+  version: { id: "v", workspaceId: "ws", assetId: "a", label: "v1", revision: 1, publicationStatus: "published", verificationStatus: "verified", reviewStatus: "unknown", metadata: emptyAssetMetadata, sourceSummary: "Synthetic input", manifestDigest: digest, verifiedAt: "2026-11-30", createdAt: "2026-11-30", publishedAt: "2026-11-30", filesManaged: true }, locations: [], relations: [], datasetExport: { available: false, formats: [] },
 };
 const run: AssetTrainingRun = { id: "run", actorId: "u", runnerId: "test", state: "running", specDigest: digest, configSHA256: digest, codeSHA256: digest, environmentSHA256: digest,
   inputs: [{ role: "dataset", assetId: "a", versionId: "v", manifestDigest: digest, approvalId: "approval" }], outputAssetId: null, outputVersionId: null, errorCode: "", cancelReason: "", createdAt: "2026-11-30T00:00:00Z", finishedAt: null };

@@ -1,6 +1,8 @@
 import type { z } from "zod";
 import type { AssetSchema, AssetVersionSchema, AssetDetailSchema, AssetRecordSchema, AssetMetadataSchema,
-  AssetLocationSchema, AssetFileSchema, AssetRelationSchema, AssetListSchema } from "../api/asset-schemas";
+  AssetLocationSchema, AssetFileSchema, AssetFileBucketSchema, AssetFilesSummarySchema, AssetRelationSchema, AssetListSchema, DatasetExportFormat, DatasetExportInfoSchema } from "../api/asset-schemas";
+export type { DatasetExportFormat };
+export type DatasetExportInfo = z.infer<typeof DatasetExportInfoSchema>;
 export type Asset = z.infer<typeof AssetSchema>;
 export type AssetVersion = z.infer<typeof AssetVersionSchema>;
 export type AssetDetail = z.infer<typeof AssetDetailSchema>;
@@ -8,9 +10,17 @@ export type AssetRecord = z.infer<typeof AssetRecordSchema>;
 export type AssetMetadata = z.infer<typeof AssetMetadataSchema>;
 export type AssetLocation = z.infer<typeof AssetLocationSchema>;
 export type AssetFile = z.infer<typeof AssetFileSchema>;
+export type AssetFileBucket = z.infer<typeof AssetFileBucketSchema>;
+export type AssetFilesSummary = z.infer<typeof AssetFilesSummarySchema>;
 export type AssetRelation = z.infer<typeof AssetRelationSchema>;
 export type AssetList = z.infer<typeof AssetListSchema>;
 export interface AssetPage<T> { items: T[]; nextCursor: string }
+export interface AssetFileFilters {
+  role?: string;
+  pathPrefix?: string;
+  q?: string;
+}
+export type AssetThumbnailWidth = 128 | 256 | 512;
 export interface AssetFilters {
   search?: string; kind?: string; publication?: string; format?: string; framework?: string; taskType?: string;
   verification?: string; review?: string; projectId?: string; tag?: string; sort?: string;

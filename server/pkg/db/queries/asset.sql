@@ -151,3 +151,81 @@ SET publication_status='published',
     revision=revision+1
 WHERE workspace_id=$1 AND asset_id=$2 AND id=$3
 RETURNING *;
+
+-- name: HasManagedAssetFileAtPath :one
+SELECT EXISTS (
+  SELECT 1
+  FROM asset_file f
+  JOIN asset_object_receipt r
+    ON r.workspace_id = f.workspace_id
+   AND r.asset_id = f.asset_id
+   AND r.version_id = f.version_id
+   AND r.file_id = f.id
+   AND r.detached_at IS NULL
+   AND r.deleted_at IS NULL
+  WHERE f.workspace_id = $1
+    AND f.asset_id = $2
+    AND f.version_id = $3
+    AND f.relative_path = $4
+) AS exists;
+
+-- name: SummarizeAssetFiles :many
+SELECT
+  COALESCE(role, '')::text AS role,
+  COALESCE(verification_status, '')::text AS verification_status,
+  COALESCE(content_type, '')::text AS content_type,
+  GROUPING(role)::int4 AS g_role,
+  GROUPING(verification_status)::int4 AS g_verification,
+  GROUPING(content_type)::int4 AS g_content_type,
+  COUNT(*)::bigint AS file_count,
+  COALESCE(SUM(size_bytes), 0)::bigint AS total_bytes
+FROM asset_file
+WHERE workspace_id = $1
+  AND asset_id = $2
+  AND version_id = $3
+GROUP BY GROUPING SETS ((role), (verification_status), (content_type), ());
+
+-- name: ListAssetFilesFiltered :many
+SELECT * FROM asset_file
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND asset_id = sqlc.arg(asset_id)
+  AND version_id = sqlc.arg(version_id)
+  AND (sqlc.narg(before_path)::text IS NULL OR relative_path > sqlc.narg(before_path)::text)
+  AND (sqlc.arg(role)::text = '' OR role = sqlc.arg(role)::text)
+  AND (sqlc.arg(path_prefix_like)::text = '' OR relative_path LIKE sqlc.arg(path_prefix_like)::text ESCAPE '\')
+  AND (sqlc.arg(query_like)::text = '' OR relative_path ILIKE sqlc.arg(query_like)::text ESCAPE '\')
+ORDER BY relative_path
+LIMIT sqlc.arg(page_limit);
+
+-- name: BulkCopyAnnotatedSourceFiles :execrows
+WITH mapping AS (
+  SELECT
+    unnest(sqlc.arg(new_file_ids)::uuid[]) AS new_file_id,
+    unnest(sqlc.arg(source_file_ids)::uuid[]) AS source_file_id,
+    unnest(sqlc.arg(media_widths)::int4[]) AS media_width,
+    unnest(sqlc.arg(media_heights)::int4[]) AS media_height
+)
+INSERT INTO asset_file (
+  id, workspace_id, asset_id, version_id,
+  relative_path, role, size_bytes, sha256, content_type,
+  verification_status, media_width, media_height
+)
+SELECT
+  m.new_file_id,
+  sqlc.arg(workspace_id),
+  sqlc.arg(asset_id),
+  sqlc.arg(target_version_id),
+  sf.relative_path,
+  sf.role,
+  sf.size_bytes,
+  sf.sha256,
+  sf.content_type,
+  'verified',
+  m.media_width,
+  m.media_height
+FROM mapping m
+JOIN asset_file sf
+  ON sf.workspace_id = sqlc.arg(workspace_id)
+ AND sf.asset_id = sqlc.arg(asset_id)
+ AND sf.version_id = sqlc.arg(source_version_id)
+ AND sf.id = m.source_file_id;

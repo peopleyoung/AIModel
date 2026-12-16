@@ -287,9 +287,9 @@ func (s Snapshot) AllowsRoute(method, path string) bool {
 		case "assets":
 			// Allow GET /assets, /assets/{id}, /assets/{id}/versions, /assets/{id}/versions/{vid},
 			// /assets/{id}/versions/{vid}/files, /assets/{id}/versions/{vid}/annotation-spec
-			// Forbid signed-content download bypass or training approval reads.
+			// Forbid signed-content download bypass, dataset-export, or training approval reads.
 			for _, seg := range parts[2:] {
-				if seg == "training-approval" || seg == "evaluations" {
+				if seg == "training-approval" || seg == "evaluations" || seg == "signed-content" || seg == "dataset-export" {
 					return false
 				}
 			}
