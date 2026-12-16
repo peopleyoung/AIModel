@@ -207,6 +207,11 @@ export function useSettingsSearchIndex(
         title: t(($) => $.page.tabs.mcp),
         description: t(($) => $.mcp.description),
       },
+      {
+        tab: "capability-policies",
+        title: t(($) => $.page.tabs.capability_policies),
+        description: t(($) => $.capability_policies.description),
+      },
     ];
     // Rows without an anchor describe a whole page: fold their copy into the
     // page entry so each page is indexed once, with its description.

@@ -13,8 +13,14 @@ import {
   assetImportProposalSchema,
   assetZipCommitResultSchema,
   assetZipPreviewSchema,
+  capabilityBrokerAuditItemSchema,
   capabilityPolicyTemplateSchema,
+  capabilityPolicyValidateResultSchema,
+  discoverWorkspaceMcpResultSchema,
   publishAnnotatedVersionSchema,
+  workspaceCapabilityPolicyListSchema,
+  workspaceCapabilityPolicyVersionSchema,
+  workspaceMcpToolPinSchema,
   type AgentCapabilityPolicy,
   type AnnotationMark,
   type AnnotationSpecPayload,
@@ -25,9 +31,16 @@ import {
   type AssetImportProposal,
   type AssetZipCommitResult,
   type AssetZipPreview,
+  type CapabilityBrokerAuditItem,
   type CapabilityPolicyMode,
   type CapabilityPolicyTemplate,
+  type CapabilityPolicyValidateResult,
+  type DiscoverWorkspaceMcpResult,
   type PublishAnnotatedVersionResult,
+  type WorkspaceCapabilityPolicyList,
+  type WorkspaceCapabilityPolicyVersion,
+  type WorkspaceMcpToolPin,
+  type WorkspaceMcpToolRisk,
 } from "../annotations";
 import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
 import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
@@ -3324,6 +3337,143 @@ export class ApiClient {
     return parseWithFallback<CapabilityPolicyTemplate[]>(raw?.policies ?? [], capabilityPolicyTemplateSchema.array(), [], { endpoint });
   }
 
+  async listWorkspaceCapabilityPolicies(wsId: string): Promise<WorkspaceCapabilityPolicyList> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/capability-policies`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<WorkspaceCapabilityPolicyList>(
+      raw,
+      workspaceCapabilityPolicyListSchema,
+      { builtins: [], custom_policies: [], strict_builtin_tools: [] },
+      { endpoint },
+    );
+  }
+
+  async validateWorkspaceCapabilityPolicy(
+    wsId: string,
+    source: string,
+    sourceFormat?: "yaml" | "json",
+  ): Promise<CapabilityPolicyValidateResult> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/capability-policies/validate`;
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ source, source_format: sourceFormat ?? "" }),
+    });
+    return parseWithFallback<CapabilityPolicyValidateResult>(
+      raw,
+      capabilityPolicyValidateResultSchema,
+      { valid: false, source_format: sourceFormat ?? "yaml", content_sha256: "", policy: null, errors: [] },
+      { endpoint },
+    );
+  }
+
+  async createWorkspaceCapabilityPolicy(
+    wsId: string,
+    source: string,
+    sourceFormat?: "yaml" | "json",
+  ): Promise<WorkspaceCapabilityPolicyVersion> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/capability-policies`;
+    const raw = await this.fetch<{ version?: unknown }>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ source, source_format: sourceFormat ?? "" }),
+    });
+    const parsed = parseWithFallback<WorkspaceCapabilityPolicyVersion | null>(
+      raw?.version ?? null,
+      workspaceCapabilityPolicyVersionSchema.nullable(),
+      null,
+      { endpoint },
+    );
+    if (!parsed) throw new Error("Invalid capability policy publish response");
+    return parsed;
+  }
+
+  async deprecateWorkspaceCapabilityPolicy(
+    wsId: string,
+    policyVersionId: string,
+  ): Promise<{ version: WorkspaceCapabilityPolicyVersion; bound_agent_count: number }> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/capability-policies/${encodeURIComponent(policyVersionId)}/deprecate`;
+    const raw = await this.fetch<{ version?: unknown; bound_agent_count?: unknown }>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const version = parseWithFallback<WorkspaceCapabilityPolicyVersion | null>(
+      raw?.version ?? null,
+      workspaceCapabilityPolicyVersionSchema.nullable(),
+      null,
+      { endpoint },
+    );
+    if (!version) throw new Error("Invalid capability policy deprecate response");
+    return {
+      version,
+      bound_agent_count: typeof raw?.bound_agent_count === "number" ? raw.bound_agent_count : 0,
+    };
+  }
+
+  async discoverWorkspaceMcpTools(wsId: string, serverId: string): Promise<DiscoverWorkspaceMcpResult> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/mcp-servers/${encodeURIComponent(serverId)}/discover`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify({}) });
+    return parseWithFallback<DiscoverWorkspaceMcpResult>(
+      raw,
+      discoverWorkspaceMcpResultSchema,
+      { server_id: serverId, server_name: "", protocol_version: "", tools: [], removed_pins: [] },
+      { endpoint },
+    );
+  }
+
+  async listWorkspaceMcpPinnedTools(wsId: string, serverId: string): Promise<WorkspaceMcpToolPin[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/mcp-servers/${encodeURIComponent(serverId)}/pinned-tools`;
+    const raw = await this.fetch<{ tools?: unknown }>(endpoint);
+    return parseWithFallback<WorkspaceMcpToolPin[]>(raw?.tools ?? [], workspaceMcpToolPinSchema.array(), [], { endpoint });
+  }
+
+  async saveWorkspaceMcpPinnedTools(
+    wsId: string,
+    serverId: string,
+    tools: Array<{
+      tool_name: string;
+      description: string;
+      input_schema: Record<string, unknown>;
+      schema_digest: string;
+      risk: WorkspaceMcpToolRisk;
+      approved: boolean;
+    }>,
+  ): Promise<WorkspaceMcpToolPin[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/mcp-servers/${encodeURIComponent(serverId)}/pinned-tools`;
+    const raw = await this.fetch<{ tools?: unknown }>(endpoint, {
+      method: "PUT",
+      body: JSON.stringify({ tools }),
+    });
+    return parseWithFallback<WorkspaceMcpToolPin[]>(raw?.tools ?? [], workspaceMcpToolPinSchema.array(), [], { endpoint });
+  }
+
+  async listWorkspaceCapabilityAudit(
+    wsId: string,
+    filters?: {
+      agent_id?: string;
+      task_id?: string;
+      status?: string;
+      server_name?: string;
+      tool_name?: string;
+      limit?: number;
+    },
+  ): Promise<CapabilityBrokerAuditItem[]> {
+    const params = new URLSearchParams();
+    if (filters?.agent_id) params.set("agent_id", filters.agent_id);
+    if (filters?.task_id) params.set("task_id", filters.task_id);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.server_name) params.set("server_name", filters.server_name);
+    if (filters?.tool_name) params.set("tool_name", filters.tool_name);
+    if (filters?.limit) params.set("limit", String(filters.limit));
+    const qs = params.toString();
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/capability-audit${qs ? `?${qs}` : ""}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<CapabilityBrokerAuditItem[]>(
+      raw?.items ?? [],
+      capabilityBrokerAuditItemSchema.array(),
+      [],
+      { endpoint },
+    );
+  }
+
   async getAgentCapabilityPolicy(agentId: string): Promise<AgentCapabilityPolicy | null> {
     const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policy`;
     const raw = await this.fetch<unknown>(endpoint);
@@ -3332,7 +3482,13 @@ export class ApiClient {
 
   async saveAgentCapabilityPolicy(
     agentId: string,
-    input: { policy_id: string; mode: CapabilityPolicyMode; project_id?: string; overrides?: Record<string, unknown> },
+    input: {
+      policy_id: string;
+      policy_version_id?: string;
+      mode: CapabilityPolicyMode;
+      project_id?: string;
+      overrides?: Record<string, unknown>;
+    },
   ): Promise<AgentCapabilityPolicy> {
     const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policy`;
     const raw = await this.fetch<unknown>(endpoint, { method: "PUT", body: JSON.stringify(input) });

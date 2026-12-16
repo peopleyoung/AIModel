@@ -324,6 +324,14 @@ func (h *Handler) DeleteWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to delete the MCP server")
 		return
 	}
+	if err := qtx.DeleteWorkspaceMcpToolPinsByServer(r.Context(), db.DeleteWorkspaceMcpToolPinsByServerParams{
+		WorkspaceID: idUUID,
+		ServerID:    serverUUID,
+	}); err != nil {
+		slog.Warn("sweep workspace mcp tool pins failed", append(logger.RequestAttrs(r), "error", err, "workspace_id", workspaceID)...)
+		writeError(w, http.StatusInternalServerError, "failed to delete the MCP server")
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete the MCP server")
 		return

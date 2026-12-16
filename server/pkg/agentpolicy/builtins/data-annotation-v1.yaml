@@ -1,0 +1,57 @@
+schema_version: 2
+policy_id: data-annotation-v1
+domain: data_annotation
+mode: strict_allowlist
+title: Data & Annotation Policy (v1)
+description: >-
+  Restricts the agent strictly to built-in data annotation and dataset inspection:
+  inspect ZIP attachments, list workspace members, query dataset assets, propose
+  imports/tasks, and write AI preannotation drafts (bbox/polygon/mask). Forbids
+  shell, file writes, external MCPs, generic multica_request, direct asset
+  mutations, and human review actions.
+
+sandbox:
+  shell: false
+  write_files: false
+  read_files: false
+  skills: false
+  generic_multica_request: false
+
+scope:
+  workspace_bound: true
+  project_scope: all
+  asset_kinds:
+    - dataset
+
+allowed_builtin_tools:
+  - multica_read_attachment
+  - multica_inspect_zip_attachment
+  - multica_list_members
+  - multica_search_assets
+  - multica_get_asset
+  - multica_list_asset_versions
+  - annotation_get_spec
+  - annotation_list_tasks
+  - annotation_get_task
+  - name: annotation_read_image
+    max_calls: 200
+  - name: annotation_propose_asset_import
+    max_calls: 10
+  - name: annotation_propose_task
+    max_calls: 10
+  - name: annotation_save_ai_draft
+    max_calls: 200
+
+allowed_custom_tools: []
+
+state_guards:
+  forbid_asset_direct_write: true
+  forbid_human_mark_overwrite: true
+  forbid_review_actions: true
+  allowed_geometry_types:
+    - bbox
+    - polygon
+    - mask
+  require_human_confirmations:
+    - annotation_propose_asset_import
+    - annotation_propose_task

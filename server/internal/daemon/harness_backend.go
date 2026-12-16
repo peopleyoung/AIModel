@@ -63,23 +63,51 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		return nil, nil, err
 	}
 	strictPolicy := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
+	var (
+		auditRecorder *capabilityAuditRecorder
+		customBrokers *remoteMCPBrokerSet
+	)
 	if strictPolicy {
 		config = harness.Config{}
 		mcp = nil
+		auditRecorder = newCapabilityAuditRecorder(client, task.RemoteMCPDaemonToken, task.ID, d.logger)
+		if len(task.CapabilityPolicy.CustomConnections) > 0 {
+			resolveCustomCred := func(resolveCtx context.Context, contributionID string) (http.Header, error) {
+				return client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
+			}
+			customMCPConfig, _, brokerSet, brokerErr := startTaskRemoteMCPBrokersWithAudit(
+				ctx, ctx, task.ID, "native", task.CapabilityPolicy.CustomConnections, resolveCustomCred, d.logger, auditRecorder,
+			)
+			if brokerErr != nil {
+				auditRecorder.Close()
+				return nil, nil, fmt.Errorf("start approved custom HTTP MCP brokers: %w", brokerErr)
+			}
+			customBrokers = brokerSet
+			mcp = customMCPConfig
+		}
 	}
-	available := map[string]bool{"model.tool_calls": true, "model.image_input": model.Capabilities.ImageInput, "workspace.read": true, "workspace.image_input": model.Capabilities.ImageInput, "workspace.write": config.WriteFiles, "process.shell": config.Shell, "integrations.mcp": !strictPolicy, "attachments.text_read": true, "attachments.download": config.WriteFiles, "artifacts.upload": taskCanUploadArtifact(task)}
+	available := map[string]bool{"model.tool_calls": true, "model.image_input": model.Capabilities.ImageInput, "workspace.read": true, "workspace.image_input": model.Capabilities.ImageInput, "workspace.write": config.WriteFiles, "process.shell": config.Shell, "integrations.mcp": !strictPolicy || len(task.CapabilityPolicy.CustomConnections) > 0, "attachments.text_read": true, "attachments.download": config.WriteFiles, "artifacts.upload": taskCanUploadArtifact(task)}
 	for _, required := range task.RequiredCapabilities {
 		if !available[required] {
+			customBrokers.Close()
+			auditRecorder.Close()
 			return nil, nil, fmt.Errorf("DeepSeek Harness capability is unavailable: %s", required)
 		}
 	}
-	platformConfig, platform, err := startTaskHarnessPlatform(ctx, task, client, d.client.baseURL, env, workDir, config)
+	platformConfig, platform, err := startTaskHarnessPlatformWithAudit(ctx, task, client, d.client.baseURL, env, workDir, config, auditRecorder)
 	if err != nil {
+		customBrokers.Close()
+		auditRecorder.Close()
 		return nil, nil, err
+	}
+	cleanup := func() {
+		platform.Close()
+		customBrokers.Close()
+		auditRecorder.Close()
 	}
 	merged, err := mergeTaskRemoteMCPConfig(mcp, platformConfig)
 	if err != nil {
-		platform.Close()
+		cleanup()
 		return nil, nil, err
 	}
 	// Scope directories are product-owned UUIDs, separate from managed checkouts
@@ -124,7 +152,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		}
 	}
 	if len(startupItems) > 4 {
-		platform.Close()
+		cleanup()
 		return nil, nil, errors.New("select at most four input attachments")
 	}
 	imageBytes := 0
@@ -150,17 +178,17 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 				})
 				continue
 			}
-			platform.Close()
+			cleanup()
 			return nil, nil, err
 		}
 		if strings.HasPrefix(attachment.ContentType, "image/") {
 			imageBytes += len(attachment.Data)
 			if imageBytes > 4<<20 {
-				platform.Close()
+				cleanup()
 				return nil, nil, errors.New("input images exceed the 4 MiB combined limit")
 			}
 			if !model.Capabilities.ImageInput {
-				platform.Close()
+				cleanup()
 				return nil, nil, errors.New("input images require a vision-capable model")
 			}
 			blocks = append(blocks, map[string]any{"type": "image", "mimeType": attachment.ContentType, "data": base64.StdEncoding.EncodeToString(attachment.Data)})
@@ -191,7 +219,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	for key, value := range values {
 		launchEnv = append(launchEnv, key+"="+value)
 	}
-	return agent.NewHarness(agent.HarnessOptions{Distribution: distribution, Profile: profile, Env: launchEnv, InputBlocks: blocks}), platform.Close, nil
+	return agent.NewHarness(agent.HarnessOptions{Distribution: distribution, Profile: profile, Env: launchEnv, InputBlocks: blocks}), cleanup, nil
 }
 
 type harnessAttachmentData struct {

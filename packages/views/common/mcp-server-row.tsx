@@ -121,6 +121,7 @@ export function McpServerRow({
   transport,
   status,
   meta,
+  extraActions,
   canManage,
   actionsDisabled = false,
   rename,
@@ -134,6 +135,8 @@ export function McpServerRow({
   status?: ReactNode;
   /** Extra context after the transport, e.g. how many agents use it. */
   meta?: ReactNode;
+  /** Optional leading action controls rendered before rename/configure/remove. */
+  extraActions?: ReactNode;
   canManage: boolean;
   actionsDisabled?: boolean;
   rename?: McpServerRenameState;
@@ -224,6 +227,7 @@ export function McpServerRow({
 
       {canManage && !rename ? (
         <div className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
+          {extraActions}
           <Tooltip>
             <TooltipTrigger
               render={

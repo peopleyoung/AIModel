@@ -240,6 +240,24 @@ func (c *Client) ClaimTask(ctx context.Context, runtimeID string) (*Task, error)
 }
 
 func (c *Client) ResolveRemoteMCPCredential(ctx context.Context, daemonToken, taskID, contributionID string) (http.Header, error) {
+	if strings.HasPrefix(contributionID, remotemcp.WorkspaceMCPContributionPrefix) {
+		serverID := strings.TrimPrefix(contributionID, remotemcp.WorkspaceMCPContributionPrefix)
+		path := fmt.Sprintf("/api/daemon/tasks/%s/custom-mcp/%s/credentials",
+			url.PathEscape(taskID), url.PathEscape(serverID))
+		var response struct {
+			Headers map[string]string `json:"headers"`
+		}
+		if err := c.postJSONWithToken(ctx, path, daemonToken, map[string]any{}, &response); err != nil {
+			return nil, err
+		}
+		headers := make(http.Header, len(response.Headers))
+		for k, v := range response.Headers {
+			if strings.TrimSpace(k) != "" {
+				headers.Set(k, v)
+			}
+		}
+		return headers, nil
+	}
 	var response struct {
 		CredentialHeader string `json:"credential_header"`
 		Credential       string `json:"credential"`
@@ -261,6 +279,14 @@ func (c *Client) ResolveRemoteMCPCredential(ctx context.Context, daemonToken, ta
 		headers.Set(response.CredentialHeader, response.Credential)
 	}
 	return headers, nil
+}
+
+func (c *Client) RecordCapabilityAudit(ctx context.Context, daemonToken, taskID string, events []capabilityAuditEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	path := fmt.Sprintf("/api/daemon/tasks/%s/capability-audit", url.PathEscape(taskID))
+	return c.postJSONWithToken(ctx, path, daemonToken, map[string]any{"events": events}, nil)
 }
 
 // batchClaimRequestTimeout is the short, request-scoped deadline for the

@@ -21,6 +21,9 @@ const (
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"agent_capability_policy":            workspaceDelete,
+	"workspace_capability_policy":        workspaceDelete,
+	"workspace_mcp_tool_pin":             workspaceDelete,
+	"capability_broker_audit":            workspaceDelete,
 	"asset_import_proposal":              workspaceDelete,
 	"annotation_spec":                    workspaceDelete,
 	"annotation_task":                    workspaceDelete,

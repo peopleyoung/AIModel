@@ -134,6 +134,12 @@ WITH queued_asset_cleanup AS (
  DELETE FROM asset_audit WHERE workspace_id=$1
 ), cleared_agent_capability_policies AS (
  DELETE FROM agent_capability_policy WHERE workspace_id=$1
+), cleared_workspace_capability_policies AS (
+ DELETE FROM workspace_capability_policy WHERE workspace_id=$1
+), cleared_workspace_mcp_tool_pins AS (
+ DELETE FROM workspace_mcp_tool_pin WHERE workspace_id=$1
+), cleared_capability_broker_audits AS (
+ DELETE FROM capability_broker_audit WHERE workspace_id=$1
 ), cleared_asset_import_proposals AS (
  DELETE FROM asset_import_proposal WHERE workspace_id=$1
 ), cleared_annotation_review_events AS (

@@ -229,6 +229,10 @@ func discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVer
 		return nil, "", err
 	}
 	client := NewSecureHTTPClient(endpoint)
+	return discoverWithClient(ctx, client, endpoint, protocolVersions, headers, onTool)
+}
+
+func discoverWithClient(ctx context.Context, client *http.Client, endpoint *url.URL, protocolVersions []string, headers http.Header, onTool func(*http.Client, *url.URL, string, Tool) error) ([]Tool, string, error) {
 	sessionID := ""
 	// An empty list means "whatever this build supports", not "nothing is
 	// acceptable". The response is checked against this same slice further

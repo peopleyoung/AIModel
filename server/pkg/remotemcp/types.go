@@ -15,6 +15,7 @@ type Tool struct {
 	InputSchema  json.RawMessage `json:"input_schema"`
 	SchemaDigest string          `json:"schema_digest"`
 	Risk         string          `json:"risk,omitempty"`
+	MaxCalls     int             `json:"max_calls,omitempty"`
 }
 
 // Connection is claim-time, task-scoped connection metadata. Credentials are
@@ -24,6 +25,7 @@ type Connection struct {
 	InstallationID       string          `json:"installation_id"`
 	ContributionID       string          `json:"contribution_id"`
 	ContributionKey      string          `json:"contribution_key"`
+	ServerName           string          `json:"server_name,omitempty"`
 	ConfigID             string          `json:"config_id"`
 	ConfigRevision       int64           `json:"config_revision"`
 	Endpoint             string          `json:"endpoint"`
@@ -47,6 +49,10 @@ type Connection struct {
 // cloud-issued id that happened to contain a colon resolve against the plugin
 // route.
 const PluginContributionPrefix = "plugin:"
+
+// WorkspaceMCPContributionPrefix marks a connection contributed by a workspace
+// HTTP MCP server approved via a strict capability policy.
+const WorkspaceMCPContributionPrefix = "workspace-mcp:"
 
 // DigestBytes is the content digest used to pin approved tool schemas.
 func DigestBytes(content []byte) string {

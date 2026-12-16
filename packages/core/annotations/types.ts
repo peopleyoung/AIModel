@@ -1,5 +1,15 @@
 export type CapabilityPolicyMode = "standard" | "strict_allowlist";
 
+export interface CapabilityToolGrant {
+  name: string;
+  max_calls?: number;
+}
+
+export interface CapabilityCustomServerGrant {
+  server: string;
+  tools: CapabilityToolGrant[];
+}
+
 export interface CapabilityPolicyTemplate {
   schema_version: number;
   policy_id: string;
@@ -21,6 +31,8 @@ export interface CapabilityPolicyTemplate {
     asset_kinds: string[];
   };
   allowed_tools: string[];
+  allowed_builtin_tools?: CapabilityToolGrant[];
+  allowed_custom_tools?: CapabilityCustomServerGrant[];
   state_guards: {
     forbid_asset_direct_write: boolean;
     forbid_human_mark_overwrite: boolean;
@@ -28,15 +40,136 @@ export interface CapabilityPolicyTemplate {
     allowed_geometry_types: string[];
     require_human_confirmations: string[];
   };
+  content_sha256?: string;
+  builtin?: boolean;
+  source_format?: string;
+  raw_source?: string;
 }
 
 export interface AgentCapabilityPolicy {
   policy_id: string;
+  policy_version_id: string;
+  policy_version_num: number;
+  policy_status: string;
   mode: CapabilityPolicyMode;
   project_id: string;
   config: Record<string, unknown>;
   revision: string;
   policy: CapabilityPolicyTemplate | null;
+}
+
+export interface CapabilityPolicyValidationError {
+  path: string;
+  line: number;
+  column: number;
+  code: string;
+  message: string;
+}
+
+export interface CapabilityPolicyValidateResult {
+  valid: boolean;
+  source_format: string;
+  content_sha256: string;
+  policy: CapabilityPolicyTemplate | null;
+  errors: CapabilityPolicyValidationError[];
+}
+
+export interface WorkspaceCapabilityPolicyVersion {
+  id: string;
+  policy_id: string;
+  version_num: number;
+  schema_version: number;
+  title: string;
+  description: string;
+  source_format: "yaml" | "json";
+  raw_source: string;
+  compiled_policy: CapabilityPolicyTemplate;
+  content_sha256: string;
+  status: "active" | "deprecated";
+  created_by: string;
+  created_at: string;
+}
+
+export interface WorkspaceCapabilityPolicyGroup {
+  policy_id: string;
+  title: string;
+  description: string;
+  domain: string;
+  latest_version: number;
+  active_version_id: string;
+  versions: WorkspaceCapabilityPolicyVersion[];
+}
+
+export interface WorkspaceCapabilityPolicyList {
+  builtins: CapabilityPolicyTemplate[];
+  custom_policies: WorkspaceCapabilityPolicyGroup[];
+  strict_builtin_tools: string[];
+}
+
+export type WorkspaceMcpToolRisk = "read" | "write" | "compute";
+
+export interface WorkspaceMcpToolPin {
+  id: string;
+  server_id: string;
+  tool_name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  schema_digest: string;
+  risk: WorkspaceMcpToolRisk;
+  approved: boolean;
+  pinned_by: string;
+  pinned_at: string;
+  updated_at: string;
+}
+
+export type DiscoveredWorkspaceMcpToolStatus = "new" | "unchanged" | "drifted";
+
+export interface DiscoveredWorkspaceMcpTool {
+  tool_name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  schema_digest: string;
+  status: DiscoveredWorkspaceMcpToolStatus;
+  previously_approved: boolean;
+  previous_schema_digest?: string;
+  risk: WorkspaceMcpToolRisk;
+}
+
+export interface DiscoverWorkspaceMcpResult {
+  server_id: string;
+  server_name: string;
+  protocol_version: string;
+  tools: DiscoveredWorkspaceMcpTool[];
+  removed_pins: WorkspaceMcpToolPin[];
+}
+
+export type CapabilityBrokerAuditStatus =
+  | "allowed"
+  | "denied_policy"
+  | "denied_schema"
+  | "denied_drift"
+  | "denied_limit"
+  | "denied_claim"
+  | "credential_revoked"
+  | "upstream_error";
+
+export interface CapabilityBrokerAuditItem {
+  id: string;
+  task_id: string;
+  agent_id: string;
+  policy_id: string;
+  policy_version_id?: string;
+  policy_digest: string;
+  server_id?: string;
+  server_name: string;
+  tool_name: string;
+  schema_digest: string;
+  arguments_sha256: string;
+  arguments_preview: string;
+  status: CapabilityBrokerAuditStatus;
+  error_code: string;
+  duration_ms: number;
+  created_at: string;
 }
 
 export type AnnotationGeometryType = "bbox" | "polygon" | "mask";

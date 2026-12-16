@@ -11,8 +11,13 @@ export const annotationKeys = {
   items: (wsId: string, taskId: string, status = "") =>
     ["annotations", wsId, "task", taskId, "items", status] as const,
   policies: (wsId: string) => ["capability-policies", wsId] as const,
+  workspacePolicies: (wsId: string) => ["workspace-capability-policies", wsId] as const,
   agentPolicy: (wsId: string, agentId: string) =>
     ["capability-policies", wsId, "agent", agentId] as const,
+  mcpPinnedTools: (wsId: string, serverId: string) =>
+    ["workspace-mcp-pinned-tools", wsId, serverId] as const,
+  capabilityAudit: (wsId: string, filters?: Record<string, string>) =>
+    ["capability-broker-audit", wsId, filters ?? {}] as const,
   importProposals: (wsId: string, chatSessionId = "", status = "pending") =>
     ["asset-import-proposals", wsId, chatSessionId, status] as const,
 };
@@ -49,6 +54,37 @@ export const capabilityPoliciesOptions = (wsId: string) =>
   queryOptions({
     queryKey: annotationKeys.policies(wsId),
     queryFn: () => api.listCapabilityPolicies(),
+    enabled: Boolean(wsId),
+  });
+
+export const workspaceCapabilityPoliciesOptions = (wsId: string) =>
+  queryOptions({
+    queryKey: annotationKeys.workspacePolicies(wsId),
+    queryFn: () => api.listWorkspaceCapabilityPolicies(wsId),
+    enabled: Boolean(wsId),
+  });
+
+export const workspaceMcpPinnedToolsOptions = (wsId: string, serverId: string) =>
+  queryOptions({
+    queryKey: annotationKeys.mcpPinnedTools(wsId, serverId),
+    queryFn: () => api.listWorkspaceMcpPinnedTools(wsId, serverId),
+    enabled: Boolean(wsId && serverId),
+  });
+
+export const workspaceCapabilityAuditOptions = (
+  wsId: string,
+  filters?: { agent_id?: string; task_id?: string; status?: string; server_name?: string; tool_name?: string; limit?: number },
+) =>
+  queryOptions({
+    queryKey: annotationKeys.capabilityAudit(
+      wsId,
+      Object.fromEntries(
+        Object.entries(filters ?? {})
+          .filter(([, v]) => v !== undefined && v !== "")
+          .map(([k, v]) => [k, String(v)]),
+      ),
+    ),
+    queryFn: () => api.listWorkspaceCapabilityAudit(wsId, filters),
     enabled: Boolean(wsId),
   });
 

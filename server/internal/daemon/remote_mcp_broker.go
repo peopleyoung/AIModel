@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
@@ -53,6 +54,10 @@ func (set *remoteMCPBrokerSet) Close() {
 }
 
 func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
+	return startTaskRemoteMCPBrokersWithAudit(setupCtx, lifetimeCtx, taskID, provider, connections, resolveCredential, logger, nil)
+}
+
+func startTaskRemoteMCPBrokersWithAudit(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger, audit capabilityAuditSink) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
 	if len(connections) == 0 {
 		return nil, nil, nil, nil
 	}
@@ -69,8 +74,10 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 			set.Close()
 			return nil, diagnostics, nil, errors.New(message)
 		}
+		isCustomWorkspace := strings.HasPrefix(connection.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
+		needsCredentialResolve := isCustomWorkspace || connection.CredentialHeader != ""
 		headers := make(http.Header)
-		if connection.CredentialHeader != "" && resolveCredential != nil {
+		if needsCredentialResolve && resolveCredential != nil {
 			resolvedHeaders, resolveErr := resolveCredential(setupCtx, connection.ContributionID)
 			if resolveErr != nil {
 				message := fmt.Sprintf("Remote MCP %s credential is unavailable", connection.ContributionKey)
@@ -82,7 +89,7 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 				return nil, diagnostics, nil, fmt.Errorf("%s: %w", message, resolveErr)
 			}
 			headers = resolvedHeaders
-		} else if connection.CredentialHeader != "" {
+		} else if needsCredentialResolve {
 			message := fmt.Sprintf("Remote MCP %s credential resolver is unavailable", connection.ContributionKey)
 			if connection.FailurePolicy == "optional" {
 				diagnostics = append(diagnostics, message)
@@ -91,9 +98,36 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 			set.Close()
 			return nil, diagnostics, nil, errors.New(message)
 		}
-		discovered, _, err := remotemcp.Discover(setupCtx, connection.Endpoint, connection.EndpointAllowedHosts, connection.ProtocolVersions, headers)
-		if err == nil {
-			err = validatePinnedRemoteMCPTools(connection.ApprovedTools, discovered)
+
+		var (
+			discovered []remotemcp.Tool
+			endpoint   *url.URL
+			httpClient *http.Client
+			err        error
+		)
+		if isCustomWorkspace {
+			discovered, _, err = remotemcp.DiscoverCustomMCP(setupCtx, connection.Endpoint, headers)
+			if err == nil {
+				err = validatePinnedRemoteMCPTools(connection.ApprovedTools, discovered)
+			}
+			if err == nil {
+				var allowPrivate bool
+				endpoint, allowPrivate, err = remotemcp.ValidateCustomMCPEndpoint(setupCtx, connection.Endpoint, nil)
+				if err == nil {
+					httpClient = remotemcp.NewCustomMCPHTTPClient(endpoint, allowPrivate)
+				}
+			}
+		} else {
+			discovered, _, err = remotemcp.Discover(setupCtx, connection.Endpoint, connection.EndpointAllowedHosts, connection.ProtocolVersions, headers)
+			if err == nil {
+				err = validatePinnedRemoteMCPTools(connection.ApprovedTools, discovered)
+			}
+			if err == nil {
+				endpoint, err = remotemcp.ValidatePublicHTTPSEndpoint(setupCtx, connection.Endpoint, connection.EndpointAllowedHosts, nil)
+				if err == nil {
+					httpClient = remotemcp.NewSecureHTTPClient(endpoint)
+				}
+			}
 		}
 		if err != nil {
 			message := fmt.Sprintf("Remote MCP %s failed startup validation", connection.ContributionKey)
@@ -104,11 +138,25 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 			set.Close()
 			return nil, diagnostics, nil, fmt.Errorf("%s: %w", message, err)
 		}
-		endpoint, err := remotemcp.ValidatePublicHTTPSEndpoint(setupCtx, connection.Endpoint, connection.EndpointAllowedHosts, nil)
-		if err != nil {
-			set.Close()
-			return nil, diagnostics, nil, err
+
+		compiledSchemas := make(map[string]*remotemcp.CompiledToolSchema, len(connection.ApprovedTools))
+		toolCalls := make(map[string]*atomic.Int64, len(connection.ApprovedTools))
+		toolLimits := make(map[string]int64, len(connection.ApprovedTools))
+		toolDigests := make(map[string]string, len(connection.ApprovedTools))
+		for _, tool := range connection.ApprovedTools {
+			compiled, compileErr := remotemcp.CompileToolSchema(tool.InputSchema)
+			if compileErr != nil {
+				set.Close()
+				return nil, diagnostics, nil, fmt.Errorf("compile schema for Remote MCP tool %q: %w", tool.Name, compileErr)
+			}
+			compiledSchemas[tool.Name] = compiled
+			toolCalls[tool.Name] = &atomic.Int64{}
+			if tool.MaxCalls > 0 {
+				toolLimits[tool.Name] = int64(tool.MaxCalls)
+			}
+			toolDigests[tool.Name] = tool.SchemaDigest
 		}
+
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			set.Close()
@@ -121,10 +169,21 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 			return nil, diagnostics, nil, err
 		}
 		proxy := &remoteMCPProxy{
-			taskID: taskID, connection: connection, endpoint: endpoint,
-			client: remotemcp.NewSecureHTTPClient(endpoint), credentialHeaders: headers,
-			resolveCredential: resolveCredential, path: "/" + pathToken,
-			semaphore: make(chan struct{}, remoteMCPMaxConcurrency), logger: logger,
+			taskID:            taskID,
+			connection:        connection,
+			endpoint:          endpoint,
+			client:            httpClient,
+			credentialHeaders: headers,
+			resolveCredential: resolveCredential,
+			alwaysResolveCred: needsCredentialResolve,
+			path:              "/" + pathToken,
+			semaphore:         make(chan struct{}, remoteMCPMaxConcurrency),
+			compiledSchemas:   compiledSchemas,
+			toolCalls:         toolCalls,
+			toolLimits:        toolLimits,
+			toolDigests:       toolDigests,
+			audit:             audit,
+			logger:            logger,
 		}
 		server := &http.Server{Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
 		set.servers = append(set.servers, server)
@@ -191,6 +250,14 @@ func randomBrokerToken() (string, error) {
 }
 
 func remoteMCPServerName(connection remotemcp.Connection) string {
+	if strings.HasPrefix(connection.ContributionID, remotemcp.WorkspaceMCPContributionPrefix) {
+		serverID := strings.TrimPrefix(connection.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
+		name := connection.ServerName
+		if name == "" {
+			name = connection.ContributionKey
+		}
+		return agentpolicy.CustomMCPServerKey(name, serverID)
+	}
 	name := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
 			return r
@@ -211,9 +278,15 @@ type remoteMCPProxy struct {
 	client            *http.Client
 	credentialHeaders http.Header
 	resolveCredential remoteMCPCredentialResolver
+	alwaysResolveCred bool
 	path              string
 	semaphore         chan struct{}
 	calls             atomic.Int64
+	compiledSchemas   map[string]*remotemcp.CompiledToolSchema
+	toolCalls         map[string]*atomic.Int64
+	toolLimits        map[string]int64
+	toolDigests       map[string]string
+	audit             capabilityAuditSink
 	logger            *slog.Logger
 }
 
@@ -224,9 +297,37 @@ type remoteMCPRequest struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
+func (proxy *remoteMCPProxy) emitAudit(toolName, schemaDigest, argsSHA, argsPreview, status, errorCode string, started time.Time) {
+	if proxy.audit == nil || toolName == "" {
+		return
+	}
+	serverName := proxy.connection.ServerName
+	if serverName == "" {
+		serverName = proxy.connection.ContributionKey
+	}
+	serverID := strings.TrimPrefix(proxy.connection.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
+	if serverID == proxy.connection.ContributionID {
+		serverID = ""
+	}
+	proxy.audit.Record(capabilityAuditEvent{
+		ServerID:         serverID,
+		ServerName:       serverName,
+		ToolName:         toolName,
+		SchemaDigest:     schemaDigest,
+		ArgumentsSHA256:  argsSHA,
+		ArgumentsPreview: argsPreview,
+		Status:           status,
+		ErrorCode:        errorCode,
+		DurationMs:       int32(time.Since(started).Milliseconds()),
+	})
+}
+
 func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	started := time.Now()
 	toolName := ""
+	argsSHA := ""
+	argsPreview := ""
+	schemaDigest := ""
 	resultClass := "rejected"
 	defer func() {
 		if proxy.logger != nil {
@@ -271,13 +372,37 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	}
 	if rpcRequest.Method == "tools/call" {
 		var params struct {
-			Name string `json:"name"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		}
-		if err := json.Unmarshal(rpcRequest.Params, &params); err != nil || !proxy.toolApproved(params.Name) {
-			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Remote MCP tool is not approved")
+		if err := json.Unmarshal(rpcRequest.Params, &params); err != nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Remote MCP tool call parameters are invalid")
 			return
 		}
 		toolName = params.Name
+		argsSHA, argsPreview = remotemcp.RedactAndPreviewArguments(params.Arguments)
+		if !proxy.toolApproved(params.Name) {
+			proxy.emitAudit(toolName, "", argsSHA, argsPreview, "denied_policy", "tool_not_approved", started)
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Remote MCP tool is not approved")
+			return
+		}
+		schemaDigest = proxy.toolDigests[params.Name]
+		if validator := proxy.compiledSchemas[params.Name]; validator != nil {
+			if valErr := validator.ValidateArguments(params.Arguments); valErr != nil {
+				resultClass = "denied_schema"
+				proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "denied_schema", "arguments_schema_invalid", started)
+				writeRemoteMCPError(w, rpcRequest.ID, -32602, fmt.Sprintf("Remote MCP tool %q arguments failed schema validation: %v", params.Name, valErr))
+				return
+			}
+		}
+		if limit, hasLimit := proxy.toolLimits[params.Name]; hasLimit && limit > 0 {
+			if counter := proxy.toolCalls[params.Name]; counter != nil && counter.Add(1) > limit {
+				resultClass = "denied_limit"
+				proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "denied_limit", "tool_max_calls_exceeded", started)
+				writeRemoteMCPError(w, rpcRequest.ID, -32002, fmt.Sprintf("Remote MCP tool %q exceeded max_calls (%d)", params.Name, limit))
+				return
+			}
+		}
 	}
 	upstream, err := http.NewRequestWithContext(request.Context(), http.MethodPost, proxy.endpoint.String(), bytes.NewReader(raw))
 	if err != nil {
@@ -292,10 +417,11 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 		}
 	}
 	credentialHeaders := proxy.credentialHeaders
-	if proxy.connection.CredentialHeader != "" && proxy.resolveCredential != nil {
+	if (proxy.alwaysResolveCred || proxy.connection.CredentialHeader != "") && proxy.resolveCredential != nil {
 		credentialHeaders, err = proxy.resolveCredential(request.Context(), proxy.connection.ContributionID)
 		if err != nil {
 			resultClass = "credential_revoked"
+			proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "credential_revoked", "credential_unavailable", started)
 			writeRemoteMCPError(w, rpcRequest.ID, -32005, "Remote MCP credential is revoked or unavailable")
 			return
 		}
@@ -308,6 +434,7 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	response, err := proxy.client.Do(upstream)
 	if err != nil {
 		resultClass = "remote_error"
+		proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "upstream_error", "upstream_request_failed", started)
 		writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP service is unavailable")
 		return
 	}
@@ -315,11 +442,13 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, remotemcp.MaxResponseBytes+1))
 	if err != nil || len(responseBody) > remotemcp.MaxResponseBytes {
 		resultClass = "remote_error"
+		proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "upstream_error", "response_too_large", started)
 		writeRemoteMCPError(w, rpcRequest.ID, -32001, "Remote MCP response exceeded the allowed limit")
 		return
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		resultClass = "remote_error"
+		proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "upstream_error", fmt.Sprintf("http_%d", response.StatusCode), started)
 		writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP service returned an error")
 		return
 	}
@@ -333,6 +462,7 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 		responseBody, err = proxy.filterToolsListResponse(responseBody)
 		if err != nil {
 			resultClass = "schema_drift"
+			proxy.emitAudit("tools/list", proxy.connection.ToolSchemaDigest, "", "", "denied_drift", "schema_digest_mismatch", started)
 			writeRemoteMCPError(w, rpcRequest.ID, -32004, "Remote MCP tool schema changed and requires review")
 			return
 		}
@@ -348,6 +478,9 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	w.WriteHeader(response.StatusCode)
 	_, _ = w.Write(responseBody)
 	resultClass = "success"
+	if rpcRequest.Method == "tools/call" {
+		proxy.emitAudit(toolName, schemaDigest, argsSHA, argsPreview, "allowed", "", started)
+	}
 }
 
 func decodeRemoteMCPSSEData(contentType string, raw []byte) ([]byte, error) {

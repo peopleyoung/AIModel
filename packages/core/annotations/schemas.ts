@@ -9,11 +9,28 @@ import type {
   AssetImportProposal,
   AssetZipCommitResult,
   AssetZipPreview,
+  CapabilityBrokerAuditItem,
   CapabilityPolicyTemplate,
+  CapabilityPolicyValidateResult,
+  CapabilityPolicyValidationError,
+  DiscoverWorkspaceMcpResult,
   PublishAnnotatedVersionResult,
+  WorkspaceCapabilityPolicyList,
+  WorkspaceCapabilityPolicyVersion,
+  WorkspaceMcpToolPin,
 } from "./types";
 
 const geometryTypeSchema = z.enum(["bbox", "polygon", "mask"]).catch("bbox");
+
+const capabilityToolGrantSchema = z.object({
+  name: z.string(),
+  max_calls: z.number().optional(),
+});
+
+const capabilityCustomServerGrantSchema = z.object({
+  server: z.string(),
+  tools: z.array(capabilityToolGrantSchema).default([]),
+});
 
 export const capabilityPolicyTemplateSchema: z.ZodType<CapabilityPolicyTemplate> = z.object({
   schema_version: z.number().default(1),
@@ -47,6 +64,8 @@ export const capabilityPolicyTemplateSchema: z.ZodType<CapabilityPolicyTemplate>
     })
     .default({ workspace_bound: true, project_scope: "all", asset_kinds: [] }),
   allowed_tools: z.array(z.string()).default([]),
+  allowed_builtin_tools: z.array(capabilityToolGrantSchema).optional(),
+  allowed_custom_tools: z.array(capabilityCustomServerGrantSchema).optional(),
   state_guards: z
     .object({
       forbid_asset_direct_write: z.boolean().default(true),
@@ -62,15 +81,143 @@ export const capabilityPolicyTemplateSchema: z.ZodType<CapabilityPolicyTemplate>
       allowed_geometry_types: ["bbox", "polygon", "mask"],
       require_human_confirmations: [],
     }),
+  content_sha256: z.string().optional(),
+  builtin: z.boolean().optional(),
+  source_format: z.string().optional(),
+  raw_source: z.string().optional(),
 });
 
 export const agentCapabilityPolicySchema: z.ZodType<AgentCapabilityPolicy> = z.object({
   policy_id: z.string().default(""),
+  policy_version_id: z.string().default(""),
+  policy_version_num: z.number().default(0),
+  policy_status: z.string().default(""),
   mode: z.enum(["standard", "strict_allowlist"]).catch("standard"),
   project_id: z.string().default(""),
   config: z.record(z.string(), z.unknown()).default({}),
   revision: z.string().default(""),
   policy: capabilityPolicyTemplateSchema.nullable().default(null),
+});
+
+export const capabilityPolicyValidationErrorSchema: z.ZodType<CapabilityPolicyValidationError> =
+  z.object({
+    path: z.string().default(""),
+    line: z.number().default(1),
+    column: z.number().default(1),
+    code: z.string().default("validation_error"),
+    message: z.string().default(""),
+  });
+
+export const capabilityPolicyValidateResultSchema: z.ZodType<CapabilityPolicyValidateResult> =
+  z.object({
+    valid: z.boolean().default(false),
+    source_format: z.string().default("yaml"),
+    content_sha256: z.string().default(""),
+    policy: capabilityPolicyTemplateSchema.nullable().default(null),
+    errors: z.array(capabilityPolicyValidationErrorSchema).default([]),
+  });
+
+export const workspaceCapabilityPolicyVersionSchema: z.ZodType<WorkspaceCapabilityPolicyVersion> =
+  z.object({
+    id: z.string(),
+    policy_id: z.string(),
+    version_num: z.number(),
+    schema_version: z.number().default(2),
+    title: z.string().default(""),
+    description: z.string().default(""),
+    source_format: z.enum(["yaml", "json"]).catch("yaml"),
+    raw_source: z.string().default(""),
+    compiled_policy: capabilityPolicyTemplateSchema,
+    content_sha256: z.string().default(""),
+    status: z.enum(["active", "deprecated"]).catch("active"),
+    created_by: z.string().default(""),
+    created_at: z.string().default(""),
+  });
+
+export const workspaceCapabilityPolicyListSchema: z.ZodType<WorkspaceCapabilityPolicyList> =
+  z.object({
+    builtins: z.array(capabilityPolicyTemplateSchema).default([]),
+    custom_policies: z
+      .array(
+        z.object({
+          policy_id: z.string(),
+          title: z.string().default(""),
+          description: z.string().default(""),
+          domain: z.string().default(""),
+          latest_version: z.number().default(1),
+          active_version_id: z.string().default(""),
+          versions: z.array(workspaceCapabilityPolicyVersionSchema).default([]),
+        }),
+      )
+      .default([]),
+    strict_builtin_tools: z.array(z.string()).default([]),
+  });
+
+const mcpToolRiskSchema = z.enum(["read", "write", "compute"]).catch("read");
+
+export const workspaceMcpToolPinSchema: z.ZodType<WorkspaceMcpToolPin> = z.object({
+  id: z.string(),
+  server_id: z.string(),
+  tool_name: z.string(),
+  description: z.string().default(""),
+  input_schema: z.record(z.string(), z.unknown()).default({}),
+  schema_digest: z.string().default(""),
+  risk: mcpToolRiskSchema,
+  approved: z.boolean().default(false),
+  pinned_by: z.string().default(""),
+  pinned_at: z.string().default(""),
+  updated_at: z.string().default(""),
+});
+
+export const discoverWorkspaceMcpResultSchema: z.ZodType<DiscoverWorkspaceMcpResult> = z.object({
+  server_id: z.string(),
+  server_name: z.string().default(""),
+  protocol_version: z.string().default(""),
+  tools: z
+    .array(
+      z.object({
+        tool_name: z.string(),
+        description: z.string().default(""),
+        input_schema: z.record(z.string(), z.unknown()).default({}),
+        schema_digest: z.string().default(""),
+        status: z.enum(["new", "unchanged", "drifted"]).catch("new"),
+        previously_approved: z.boolean().default(false),
+        previous_schema_digest: z.string().optional(),
+        risk: mcpToolRiskSchema,
+      }),
+    )
+    .default([]),
+  removed_pins: z.array(workspaceMcpToolPinSchema).default([]),
+});
+
+export const capabilityBrokerAuditItemSchema: z.ZodType<CapabilityBrokerAuditItem> = z.object({
+  id: z.string(),
+  task_id: z.string(),
+  agent_id: z.string(),
+  policy_id: z.string().default(""),
+  policy_version_id: z.string().optional(),
+  policy_digest: z.string().default(""),
+  server_id: z.string().optional(),
+  server_name: z.string().default("multica-builtin"),
+  tool_name: z.string(),
+  schema_digest: z.string().default(""),
+  arguments_sha256: z.string().default(""),
+  arguments_preview: z.string().default(""),
+  status: z
+    .enum([
+      "allowed",
+      "denied_policy",
+      "denied_schema",
+      "denied_drift",
+      "denied_limit",
+      "denied_claim",
+      "credential_revoked",
+      "upstream_error",
+    ])
+    .catch("upstream_error"),
+  error_code: z.string().default(""),
+  duration_ms: z.number().default(0),
+  created_at: z.string().default(""),
 });
 
 export const annotationLabelSchema = z.object({

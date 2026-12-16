@@ -11,6 +11,84 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countAgentsBoundToCapabilityPolicyVersion = `-- name: CountAgentsBoundToCapabilityPolicyVersion :one
+SELECT count(*)::int
+FROM agent_capability_policy
+WHERE workspace_id = $1 AND policy_version_id = $2
+`
+
+type CountAgentsBoundToCapabilityPolicyVersionParams struct {
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	PolicyVersionID pgtype.UUID `json:"policy_version_id"`
+}
+
+func (q *Queries) CountAgentsBoundToCapabilityPolicyVersion(ctx context.Context, arg CountAgentsBoundToCapabilityPolicyVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countAgentsBoundToCapabilityPolicyVersion, arg.WorkspaceID, arg.PolicyVersionID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createWorkspaceCapabilityPolicy = `-- name: CreateWorkspaceCapabilityPolicy :one
+INSERT INTO workspace_capability_policy (
+    id, workspace_id, policy_id, version_num, schema_version,
+    title, description, source_format, raw_source, compiled_policy,
+    content_sha256, status, created_by
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12)
+RETURNING id, workspace_id, policy_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+`
+
+type CreateWorkspaceCapabilityPolicyParams struct {
+	ID             pgtype.UUID `json:"id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	PolicyID       string      `json:"policy_id"`
+	VersionNum     int32       `json:"version_num"`
+	SchemaVersion  int32       `json:"schema_version"`
+	Title          string      `json:"title"`
+	Description    string      `json:"description"`
+	SourceFormat   string      `json:"source_format"`
+	RawSource      string      `json:"raw_source"`
+	CompiledPolicy []byte      `json:"compiled_policy"`
+	ContentSha256  string      `json:"content_sha256"`
+	CreatedBy      pgtype.UUID `json:"created_by"`
+}
+
+func (q *Queries) CreateWorkspaceCapabilityPolicy(ctx context.Context, arg CreateWorkspaceCapabilityPolicyParams) (WorkspaceCapabilityPolicy, error) {
+	row := q.db.QueryRow(ctx, createWorkspaceCapabilityPolicy,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.PolicyID,
+		arg.VersionNum,
+		arg.SchemaVersion,
+		arg.Title,
+		arg.Description,
+		arg.SourceFormat,
+		arg.RawSource,
+		arg.CompiledPolicy,
+		arg.ContentSha256,
+		arg.CreatedBy,
+	)
+	var i WorkspaceCapabilityPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.PolicyID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteAgentCapabilityPolicy = `-- name: DeleteAgentCapabilityPolicy :exec
 DELETE FROM agent_capability_policy WHERE workspace_id = $1 AND agent_id = $2
 `
@@ -25,8 +103,75 @@ func (q *Queries) DeleteAgentCapabilityPolicy(ctx context.Context, arg DeleteAge
 	return err
 }
 
+const deleteUnlistedWorkspaceMcpToolPins = `-- name: DeleteUnlistedWorkspaceMcpToolPins :exec
+DELETE FROM workspace_mcp_tool_pin
+WHERE workspace_id = $1
+  AND server_id = $2
+  AND NOT (tool_name = ANY($3::text[]))
+`
+
+type DeleteUnlistedWorkspaceMcpToolPinsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+	KeepTools   []string    `json:"keep_tools"`
+}
+
+func (q *Queries) DeleteUnlistedWorkspaceMcpToolPins(ctx context.Context, arg DeleteUnlistedWorkspaceMcpToolPinsParams) error {
+	_, err := q.db.Exec(ctx, deleteUnlistedWorkspaceMcpToolPins, arg.WorkspaceID, arg.ServerID, arg.KeepTools)
+	return err
+}
+
+const deleteWorkspaceMcpToolPinsByServer = `-- name: DeleteWorkspaceMcpToolPinsByServer :exec
+DELETE FROM workspace_mcp_tool_pin
+WHERE workspace_id = $1 AND server_id = $2
+`
+
+type DeleteWorkspaceMcpToolPinsByServerParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+}
+
+func (q *Queries) DeleteWorkspaceMcpToolPinsByServer(ctx context.Context, arg DeleteWorkspaceMcpToolPinsByServerParams) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceMcpToolPinsByServer, arg.WorkspaceID, arg.ServerID)
+	return err
+}
+
+const deprecateWorkspaceCapabilityPolicy = `-- name: DeprecateWorkspaceCapabilityPolicy :one
+UPDATE workspace_capability_policy
+SET status = 'deprecated'
+WHERE workspace_id = $1 AND id = $2
+RETURNING id, workspace_id, policy_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+`
+
+type DeprecateWorkspaceCapabilityPolicyParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) DeprecateWorkspaceCapabilityPolicy(ctx context.Context, arg DeprecateWorkspaceCapabilityPolicyParams) (WorkspaceCapabilityPolicy, error) {
+	row := q.db.QueryRow(ctx, deprecateWorkspaceCapabilityPolicy, arg.WorkspaceID, arg.ID)
+	var i WorkspaceCapabilityPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.PolicyID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getAgentCapabilityPolicy = `-- name: GetAgentCapabilityPolicy :one
-SELECT workspace_id, agent_id, policy_id, mode, project_id, config, revision, updated_by, updated_at FROM agent_capability_policy WHERE workspace_id = $1 AND agent_id = $2
+SELECT workspace_id, agent_id, policy_id, mode, project_id, config, revision, updated_by, updated_at, policy_version_id FROM agent_capability_policy WHERE workspace_id = $1 AND agent_id = $2
 `
 
 type GetAgentCapabilityPolicyParams struct {
@@ -47,6 +192,7 @@ func (q *Queries) GetAgentCapabilityPolicy(ctx context.Context, arg GetAgentCapa
 		&i.Revision,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.PolicyVersionID,
 	)
 	return i, err
 }
@@ -79,6 +225,289 @@ func (q *Queries) GetTaskCapabilityPolicySnapshot(ctx context.Context, id pgtype
 	return i, err
 }
 
+const getWorkspaceCapabilityPolicyByID = `-- name: GetWorkspaceCapabilityPolicyByID :one
+SELECT id, workspace_id, policy_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+FROM workspace_capability_policy
+WHERE workspace_id = $1 AND id = $2
+`
+
+type GetWorkspaceCapabilityPolicyByIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetWorkspaceCapabilityPolicyByID(ctx context.Context, arg GetWorkspaceCapabilityPolicyByIDParams) (WorkspaceCapabilityPolicy, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceCapabilityPolicyByID, arg.WorkspaceID, arg.ID)
+	var i WorkspaceCapabilityPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.PolicyID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertCapabilityBrokerAudit = `-- name: InsertCapabilityBrokerAudit :exec
+INSERT INTO capability_broker_audit (
+    id, workspace_id, task_id, agent_id, policy_id, policy_version_id,
+    policy_digest, server_id, server_name, tool_name, schema_digest,
+    arguments_sha256, arguments_preview, status, error_code, duration_ms
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10, $11,
+    $12, $13, $14, $15, $16
+)
+`
+
+type InsertCapabilityBrokerAuditParams struct {
+	ID               pgtype.UUID `json:"id"`
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	TaskID           pgtype.UUID `json:"task_id"`
+	AgentID          pgtype.UUID `json:"agent_id"`
+	PolicyID         string      `json:"policy_id"`
+	PolicyVersionID  pgtype.UUID `json:"policy_version_id"`
+	PolicyDigest     string      `json:"policy_digest"`
+	ServerID         pgtype.UUID `json:"server_id"`
+	ServerName       string      `json:"server_name"`
+	ToolName         string      `json:"tool_name"`
+	SchemaDigest     string      `json:"schema_digest"`
+	ArgumentsSha256  string      `json:"arguments_sha256"`
+	ArgumentsPreview string      `json:"arguments_preview"`
+	Status           string      `json:"status"`
+	ErrorCode        string      `json:"error_code"`
+	DurationMs       int32       `json:"duration_ms"`
+}
+
+func (q *Queries) InsertCapabilityBrokerAudit(ctx context.Context, arg InsertCapabilityBrokerAuditParams) error {
+	_, err := q.db.Exec(ctx, insertCapabilityBrokerAudit,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.AgentID,
+		arg.PolicyID,
+		arg.PolicyVersionID,
+		arg.PolicyDigest,
+		arg.ServerID,
+		arg.ServerName,
+		arg.ToolName,
+		arg.SchemaDigest,
+		arg.ArgumentsSha256,
+		arg.ArgumentsPreview,
+		arg.Status,
+		arg.ErrorCode,
+		arg.DurationMs,
+	)
+	return err
+}
+
+const listApprovedWorkspaceMcpToolPins = `-- name: ListApprovedWorkspaceMcpToolPins :many
+SELECT id, workspace_id, server_id, tool_name, description, input_schema, schema_digest, risk, approved, pinned_by, pinned_at, updated_at
+FROM workspace_mcp_tool_pin
+WHERE workspace_id = $1 AND approved = true
+ORDER BY server_id ASC, tool_name ASC
+`
+
+func (q *Queries) ListApprovedWorkspaceMcpToolPins(ctx context.Context, workspaceID pgtype.UUID) ([]WorkspaceMcpToolPin, error) {
+	rows, err := q.db.Query(ctx, listApprovedWorkspaceMcpToolPins, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkspaceMcpToolPin{}
+	for rows.Next() {
+		var i WorkspaceMcpToolPin
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ServerID,
+			&i.ToolName,
+			&i.Description,
+			&i.InputSchema,
+			&i.SchemaDigest,
+			&i.Risk,
+			&i.Approved,
+			&i.PinnedBy,
+			&i.PinnedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCapabilityBrokerAudit = `-- name: ListCapabilityBrokerAudit :many
+SELECT id, workspace_id, task_id, agent_id, policy_id, policy_version_id, policy_digest, server_id, server_name, tool_name, schema_digest, arguments_sha256, arguments_preview, status, error_code, duration_ms, created_at
+FROM capability_broker_audit
+WHERE workspace_id = $1
+  AND ($2::uuid IS NULL OR agent_id = $2)
+  AND ($3::uuid IS NULL OR task_id = $3)
+  AND ($4::text IS NULL OR status = $4)
+  AND ($5::text IS NULL OR server_name = $5)
+  AND ($6::text IS NULL OR tool_name = $6)
+ORDER BY created_at DESC, id DESC
+LIMIT $7
+`
+
+type ListCapabilityBrokerAuditParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	TaskID      pgtype.UUID `json:"task_id"`
+	Status      pgtype.Text `json:"status"`
+	ServerName  pgtype.Text `json:"server_name"`
+	ToolName    pgtype.Text `json:"tool_name"`
+	PageLimit   int32       `json:"page_limit"`
+}
+
+func (q *Queries) ListCapabilityBrokerAudit(ctx context.Context, arg ListCapabilityBrokerAuditParams) ([]CapabilityBrokerAudit, error) {
+	rows, err := q.db.Query(ctx, listCapabilityBrokerAudit,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.TaskID,
+		arg.Status,
+		arg.ServerName,
+		arg.ToolName,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CapabilityBrokerAudit{}
+	for rows.Next() {
+		var i CapabilityBrokerAudit
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.TaskID,
+			&i.AgentID,
+			&i.PolicyID,
+			&i.PolicyVersionID,
+			&i.PolicyDigest,
+			&i.ServerID,
+			&i.ServerName,
+			&i.ToolName,
+			&i.SchemaDigest,
+			&i.ArgumentsSha256,
+			&i.ArgumentsPreview,
+			&i.Status,
+			&i.ErrorCode,
+			&i.DurationMs,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceCapabilityPolicies = `-- name: ListWorkspaceCapabilityPolicies :many
+SELECT id, workspace_id, policy_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+FROM workspace_capability_policy
+WHERE workspace_id = $1
+ORDER BY policy_id ASC, version_num DESC
+`
+
+func (q *Queries) ListWorkspaceCapabilityPolicies(ctx context.Context, workspaceID pgtype.UUID) ([]WorkspaceCapabilityPolicy, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceCapabilityPolicies, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkspaceCapabilityPolicy{}
+	for rows.Next() {
+		var i WorkspaceCapabilityPolicy
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.PolicyID,
+			&i.VersionNum,
+			&i.SchemaVersion,
+			&i.Title,
+			&i.Description,
+			&i.SourceFormat,
+			&i.RawSource,
+			&i.CompiledPolicy,
+			&i.ContentSha256,
+			&i.Status,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceMcpToolPinsByServer = `-- name: ListWorkspaceMcpToolPinsByServer :many
+SELECT id, workspace_id, server_id, tool_name, description, input_schema, schema_digest, risk, approved, pinned_by, pinned_at, updated_at
+FROM workspace_mcp_tool_pin
+WHERE workspace_id = $1 AND server_id = $2
+ORDER BY tool_name ASC
+`
+
+type ListWorkspaceMcpToolPinsByServerParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+}
+
+func (q *Queries) ListWorkspaceMcpToolPinsByServer(ctx context.Context, arg ListWorkspaceMcpToolPinsByServerParams) ([]WorkspaceMcpToolPin, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceMcpToolPinsByServer, arg.WorkspaceID, arg.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkspaceMcpToolPin{}
+	for rows.Next() {
+		var i WorkspaceMcpToolPin
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ServerID,
+			&i.ToolName,
+			&i.Description,
+			&i.InputSchema,
+			&i.SchemaDigest,
+			&i.Risk,
+			&i.Approved,
+			&i.PinnedBy,
+			&i.PinnedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAgentCapabilityPolicyRevision = `-- name: LockAgentCapabilityPolicyRevision :one
 SELECT revision FROM agent_capability_policy WHERE workspace_id = $1 AND agent_id = $2 FOR SHARE
 `
@@ -93,6 +522,24 @@ func (q *Queries) LockAgentCapabilityPolicyRevision(ctx context.Context, arg Loc
 	var revision pgtype.UUID
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const nextWorkspaceCapabilityPolicyVersion = `-- name: NextWorkspaceCapabilityPolicyVersion :one
+SELECT (COALESCE(MAX(version_num), 0) + 1)::int AS next_version
+FROM workspace_capability_policy
+WHERE workspace_id = $1 AND policy_id = $2
+`
+
+type NextWorkspaceCapabilityPolicyVersionParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	PolicyID    string      `json:"policy_id"`
+}
+
+func (q *Queries) NextWorkspaceCapabilityPolicyVersion(ctx context.Context, arg NextWorkspaceCapabilityPolicyVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, nextWorkspaceCapabilityPolicyVersion, arg.WorkspaceID, arg.PolicyID)
+	var next_version int32
+	err := row.Scan(&next_version)
+	return next_version, err
 }
 
 const pinTaskCapabilityPolicy = `-- name: PinTaskCapabilityPolicy :one
@@ -116,10 +563,11 @@ func (q *Queries) PinTaskCapabilityPolicy(ctx context.Context, arg PinTaskCapabi
 }
 
 const putAgentCapabilityPolicy = `-- name: PutAgentCapabilityPolicy :one
-INSERT INTO agent_capability_policy (workspace_id, agent_id, policy_id, mode, project_id, config, revision, updated_by, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+INSERT INTO agent_capability_policy (workspace_id, agent_id, policy_id, policy_version_id, mode, project_id, config, revision, updated_by, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 ON CONFLICT (agent_id) DO UPDATE SET
   policy_id = EXCLUDED.policy_id,
+  policy_version_id = EXCLUDED.policy_version_id,
   mode = EXCLUDED.mode,
   project_id = EXCLUDED.project_id,
   config = EXCLUDED.config,
@@ -127,18 +575,19 @@ ON CONFLICT (agent_id) DO UPDATE SET
   updated_by = EXCLUDED.updated_by,
   updated_at = now()
 WHERE agent_capability_policy.workspace_id = EXCLUDED.workspace_id
-RETURNING workspace_id, agent_id, policy_id, mode, project_id, config, revision, updated_by, updated_at
+RETURNING workspace_id, agent_id, policy_id, mode, project_id, config, revision, updated_by, updated_at, policy_version_id
 `
 
 type PutAgentCapabilityPolicyParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	AgentID     pgtype.UUID `json:"agent_id"`
-	PolicyID    string      `json:"policy_id"`
-	Mode        string      `json:"mode"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	Config      []byte      `json:"config"`
-	Revision    pgtype.UUID `json:"revision"`
-	UpdatedBy   pgtype.UUID `json:"updated_by"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	AgentID         pgtype.UUID `json:"agent_id"`
+	PolicyID        string      `json:"policy_id"`
+	PolicyVersionID pgtype.UUID `json:"policy_version_id"`
+	Mode            string      `json:"mode"`
+	ProjectID       pgtype.UUID `json:"project_id"`
+	Config          []byte      `json:"config"`
+	Revision        pgtype.UUID `json:"revision"`
+	UpdatedBy       pgtype.UUID `json:"updated_by"`
 }
 
 func (q *Queries) PutAgentCapabilityPolicy(ctx context.Context, arg PutAgentCapabilityPolicyParams) (AgentCapabilityPolicy, error) {
@@ -146,6 +595,7 @@ func (q *Queries) PutAgentCapabilityPolicy(ctx context.Context, arg PutAgentCapa
 		arg.WorkspaceID,
 		arg.AgentID,
 		arg.PolicyID,
+		arg.PolicyVersionID,
 		arg.Mode,
 		arg.ProjectID,
 		arg.Config,
@@ -162,6 +612,69 @@ func (q *Queries) PutAgentCapabilityPolicy(ctx context.Context, arg PutAgentCapa
 		&i.Config,
 		&i.Revision,
 		&i.UpdatedBy,
+		&i.UpdatedAt,
+		&i.PolicyVersionID,
+	)
+	return i, err
+}
+
+const upsertWorkspaceMcpToolPin = `-- name: UpsertWorkspaceMcpToolPin :one
+INSERT INTO workspace_mcp_tool_pin (
+    id, workspace_id, server_id, tool_name, description,
+    input_schema, schema_digest, risk, approved, pinned_by, pinned_at, updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())
+ON CONFLICT (workspace_id, server_id, tool_name) DO UPDATE SET
+    description = EXCLUDED.description,
+    input_schema = EXCLUDED.input_schema,
+    schema_digest = EXCLUDED.schema_digest,
+    risk = EXCLUDED.risk,
+    approved = EXCLUDED.approved,
+    pinned_by = EXCLUDED.pinned_by,
+    pinned_at = now(),
+    updated_at = now()
+RETURNING id, workspace_id, server_id, tool_name, description, input_schema, schema_digest, risk, approved, pinned_by, pinned_at, updated_at
+`
+
+type UpsertWorkspaceMcpToolPinParams struct {
+	ID           pgtype.UUID `json:"id"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	ServerID     pgtype.UUID `json:"server_id"`
+	ToolName     string      `json:"tool_name"`
+	Description  string      `json:"description"`
+	InputSchema  []byte      `json:"input_schema"`
+	SchemaDigest string      `json:"schema_digest"`
+	Risk         string      `json:"risk"`
+	Approved     bool        `json:"approved"`
+	PinnedBy     pgtype.UUID `json:"pinned_by"`
+}
+
+func (q *Queries) UpsertWorkspaceMcpToolPin(ctx context.Context, arg UpsertWorkspaceMcpToolPinParams) (WorkspaceMcpToolPin, error) {
+	row := q.db.QueryRow(ctx, upsertWorkspaceMcpToolPin,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ServerID,
+		arg.ToolName,
+		arg.Description,
+		arg.InputSchema,
+		arg.SchemaDigest,
+		arg.Risk,
+		arg.Approved,
+		arg.PinnedBy,
+	)
+	var i WorkspaceMcpToolPin
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ServerID,
+		&i.ToolName,
+		&i.Description,
+		&i.InputSchema,
+		&i.SchemaDigest,
+		&i.Risk,
+		&i.Approved,
+		&i.PinnedBy,
+		&i.PinnedAt,
 		&i.UpdatedAt,
 	)
 	return i, err

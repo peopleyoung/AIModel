@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRight, Blocks, Loader2, Plug, Plus, Server } from "lucide-react";
+import { ArrowRight, Blocks, Loader2, Plug, Plus, Server, ShieldCheck } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -16,6 +16,11 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@multica/ui/components/ui/tooltip";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useFeatureEnabled } from "@multica/core/config";
@@ -40,6 +45,7 @@ import {
 } from "./settings-layout";
 import { AppLink, useOptionalNavigation } from "../../navigation";
 import { useComposioAvailable } from "./connected-apps-tab";
+import { McpToolPinDialog } from "./mcp-tool-pin-dialog";
 import { settingsHref } from "./settings-navigation";
 
 /**
@@ -86,6 +92,9 @@ export function McpTab() {
   const [renameError, setRenameError] = useState("");
   const [renamePending, setRenamePending] = useState(false);
   const [deletingServer, setDeletingServer] = useState<WorkspaceMcpServer | null>(
+    null,
+  );
+  const [pinningServer, setPinningServer] = useState<WorkspaceMcpServer | null>(
     null,
   );
 
@@ -265,6 +274,32 @@ export function McpTab() {
                       </Badge>
                     ) : undefined
                   }
+                  extraActions={
+                    server.transport.trim().toLowerCase() === "http" ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => {
+                                cancelRename();
+                                setPinningServer(server);
+                              }}
+                              disabled={renamePending}
+                              aria-label={t(($) => $.mcp.pin_tools_aria, {
+                                name: server.name,
+                              })}
+                            >
+                              <ShieldCheck />
+                            </Button>
+                          }
+                        />
+                        <TooltipContent>{t(($) => $.mcp.pin_tools)}</TooltipContent>
+                      </Tooltip>
+                    ) : undefined
+                  }
                   canManage={canManage}
                   actionsDisabled={renamePending}
                   rename={
@@ -317,6 +352,17 @@ export function McpTab() {
         onOpenChange={setEditorOpen}
         onSave={handleSaveServer}
       />
+
+      {pinningServer ? (
+        <McpToolPinDialog
+          wsId={wsId}
+          server={pinningServer}
+          open
+          onOpenChange={(open) => {
+            if (!open) setPinningServer(null);
+          }}
+        />
+      ) : null}
 
       <AlertDialog
         open={deletingServer !== null}

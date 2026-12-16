@@ -12,15 +12,21 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/harness"
+	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
 // This MCP endpoint exposes product operations using existing authorization.
 // It contains no Harness history, executor, replay or model transport.
 func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseURL string, env map[string]string, workDir string, permissions harness.Config) (json.RawMessage, *pluginHookMCPSet, error) {
+	return startTaskHarnessPlatformWithAudit(ctx, task, run, baseURL, env, workDir, permissions, nil)
+}
+
+func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Client, baseURL string, env map[string]string, workDir string, permissions harness.Config, audit capabilityAuditSink) (json.RawMessage, *pluginHookMCPSet, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, err
@@ -71,6 +77,45 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
 		}
 	}
+	// Pre-compile JSON Schema validators, canonical schema digests, and per-tool
+	// call counters for built-in MCP tools when running under a strict capability policy.
+	strictPolicyMode := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
+	builtinSchemas := make(map[string]*remotemcp.CompiledToolSchema, len(tools))
+	builtinDigests := make(map[string]string, len(tools))
+	builtinCallCounts := make(map[string]*atomic.Int64, len(tools))
+	var totalBuiltinCalls atomic.Int64
+	if strictPolicyMode {
+		for _, t := range tools {
+			name, _ := t["name"].(string)
+			if name == "" {
+				continue
+			}
+			rawSchema, mErr := json.Marshal(t["inputSchema"])
+			if mErr == nil {
+				builtinDigests[name] = remotemcp.DigestBytes(rawSchema)
+				if compiled, cErr := remotemcp.CompileToolSchema(rawSchema); cErr == nil {
+					builtinSchemas[name] = compiled
+				}
+			}
+			builtinCallCounts[name] = &atomic.Int64{}
+		}
+	}
+	emitBuiltinAudit := func(toolName, argsSHA, argsPreview, status, errorCode string, started time.Time) {
+		if audit == nil || !strictPolicyMode || toolName == "" {
+			return
+		}
+		audit.Record(capabilityAuditEvent{
+			ServerName:       "multica-builtin",
+			ToolName:         toolName,
+			SchemaDigest:     builtinDigests[toolName],
+			ArgumentsSHA256:  argsSHA,
+			ArgumentsPreview: argsPreview,
+			Status:           status,
+			ErrorCode:        errorCode,
+			DurationMs:       int32(time.Since(started).Milliseconds()),
+		})
+	}
+
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path || r.Method != http.MethodPost {
 			w.WriteHeader(404)
@@ -90,6 +135,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 		case "tools/list":
 			writePluginHookMCPResult(w, request.ID, map[string]any{"tools": tools})
 		case "tools/call":
+			started := time.Now()
 			var call struct {
 				Name      string          `json:"name"`
 				Arguments json.RawMessage `json:"arguments"`
@@ -105,8 +151,37 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			var err error
 			var operationError string
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
-			strictPolicy := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
+			strictPolicy := strictPolicyMode
 			toolPermitted := !strictPolicy || task.CapabilityPolicy.AllowsTool(call.Name)
+			argsSHA, argsPreview := "", ""
+			if strictPolicy {
+				argsSHA, argsPreview = remotemcp.RedactAndPreviewArguments(call.Arguments)
+				if !toolPermitted {
+					emitBuiltinAudit(call.Name, argsSHA, argsPreview, "denied_policy", "tool_forbidden_by_policy", started)
+					text([]byte("tool is forbidden by agent capability policy"))
+					writePluginHookMCPResult(w, request.ID, map[string]any{"isError": true, "content": content})
+					return
+				}
+				if totalBuiltinCalls.Add(1) > remoteMCPMaxCalls {
+					emitBuiltinAudit(call.Name, argsSHA, argsPreview, "denied_limit", "task_max_calls_exceeded", started)
+					writePluginHookMCPError(w, request.ID, -32002, "built-in MCP task call limit exceeded")
+					return
+				}
+				if validator := builtinSchemas[call.Name]; validator != nil {
+					if valErr := validator.ValidateArguments(call.Arguments); valErr != nil {
+						emitBuiltinAudit(call.Name, argsSHA, argsPreview, "denied_schema", "arguments_schema_invalid", started)
+						writePluginHookMCPError(w, request.ID, -32602, fmt.Sprintf("tool %q arguments failed schema validation: %v", call.Name, valErr))
+						return
+					}
+				}
+				if maxCalls := task.CapabilityPolicy.BuiltinToolMaxCalls(call.Name); maxCalls > 0 {
+					if counter := builtinCallCounts[call.Name]; counter != nil && counter.Add(1) > int64(maxCalls) {
+						emitBuiltinAudit(call.Name, argsSHA, argsPreview, "denied_limit", "tool_max_calls_exceeded", started)
+						writePluginHookMCPError(w, request.ID, -32002, fmt.Sprintf("built-in tool %q exceeded max_calls (%d)", call.Name, maxCalls))
+						return
+					}
+				}
+			}
 			switch {
 			case !toolPermitted:
 				err = errors.New("tool is forbidden by agent capability policy")
@@ -204,7 +279,21 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				if operationError == "" {
 					operationError = harnessPlatformErrorMessage(err)
 				}
+				if strictPolicy {
+					status := "upstream_error"
+					errCode := "tool_execution_error"
+					var reqErr *requestError
+					if errors.As(err, &reqErr) {
+						errCode = fmt.Sprintf("http_%d", reqErr.StatusCode)
+						if reqErr.StatusCode == http.StatusForbidden {
+							status = "denied_claim"
+						}
+					}
+					emitBuiltinAudit(call.Name, argsSHA, argsPreview, status, errCode, started)
+				}
 				text([]byte(operationError))
+			} else if strictPolicy {
+				emitBuiltinAudit(call.Name, argsSHA, argsPreview, "allowed", "", started)
 			}
 			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil, "content": content})
 		default:

@@ -5,13 +5,18 @@ package agentpolicy
 
 import (
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
 const (
@@ -20,6 +25,9 @@ const (
 
 	PolicyDataAnnotationV1 = "data-annotation-v1"
 )
+
+//go:embed builtins/*.yaml
+var builtinFS embed.FS
 
 // SandboxConstraints lock down host execution capabilities. Policy constraints
 // intersect with runtime permissions and can only restrict, never widen.
@@ -40,6 +48,18 @@ type ScopeConstraints struct {
 	AssetKinds     []string `json:"asset_kinds"`   // e.g. ["dataset"]
 }
 
+// ToolGrant grants a single built-in or custom MCP tool, optionally capped by max_calls per task.
+type ToolGrant struct {
+	Name     string `json:"name"`
+	MaxCalls int    `json:"max_calls,omitempty"`
+}
+
+// CustomServerGrant grants specific pinned tools on a workspace HTTP MCP server.
+type CustomServerGrant struct {
+	Server string      `json:"server"`
+	Tools  []ToolGrant `json:"tools"`
+}
+
 // StateGuards express server-side business invariants that cannot be bypassed.
 type StateGuards struct {
 	ForbidAssetDirectWrite    bool     `json:"forbid_asset_direct_write"`
@@ -57,36 +77,77 @@ type RouteRule struct {
 	Exact  bool   `json:"exact,omitempty"`
 }
 
-// Policy is a versioned declarative capability contract.
+// Policy is a versioned declarative capability contract (Schema v2; v1 snapshots remain readable).
 type Policy struct {
-	SchemaVersion int                `json:"schema_version"`
-	PolicyID      string             `json:"policy_id"`
-	Domain        string             `json:"domain"`
-	Mode          string             `json:"mode"`
-	Title         string             `json:"title"`
-	Description   string             `json:"description"`
-	Sandbox       SandboxConstraints `json:"sandbox"`
-	Scope         ScopeConstraints   `json:"scope"`
-	AllowedTools  []string           `json:"allowed_tools"`
-	AllowedRoutes []RouteRule        `json:"allowed_routes"`
-	StateGuards   StateGuards        `json:"state_guards"`
+	SchemaVersion       int                 `json:"schema_version"`
+	PolicyID            string              `json:"policy_id"`
+	Domain              string              `json:"domain"`
+	Mode                string              `json:"mode"`
+	Title               string              `json:"title"`
+	Description         string              `json:"description"`
+	Sandbox             SandboxConstraints  `json:"sandbox"`
+	Scope               ScopeConstraints    `json:"scope"`
+	AllowedTools        []string            `json:"allowed_tools"`
+	AllowedBuiltinTools []ToolGrant         `json:"allowed_builtin_tools,omitempty"`
+	AllowedCustomTools  []CustomServerGrant `json:"allowed_custom_tools,omitempty"`
+	AllowedRoutes       []RouteRule         `json:"allowed_routes"`
+	StateGuards         StateGuards         `json:"state_guards"`
+	ContentSHA256       string              `json:"content_sha256,omitempty"`
+	Builtin             bool                `json:"builtin,omitempty"`
+	SourceFormat        string              `json:"source_format,omitempty"`
+	RawSource           string              `json:"raw_source,omitempty"`
 }
 
-// Config is the agent-level persisted configuration referencing a policy.
+// Config is the agent-level persisted configuration referencing a built-in or
+// workspace-published immutable capability policy version.
 type Config struct {
-	PolicyID  string         `json:"policy_id"`
-	Mode      string         `json:"mode"`
-	ProjectID string         `json:"project_id,omitempty"`
-	Overrides map[string]any `json:"overrides,omitempty"`
+	PolicyID        string         `json:"policy_id"`
+	PolicyVersionID string         `json:"policy_version_id,omitempty"`
+	Mode            string         `json:"mode"`
+	ProjectID       string         `json:"project_id,omitempty"`
+	Overrides       map[string]any `json:"overrides,omitempty"`
 }
 
 // Snapshot is pinned onto agent_task_queue at run claim/start time so mid-run
 // edits cannot drift a running task's permissions.
 type Snapshot struct {
-	Revision  string `json:"revision"`
-	ProjectID string `json:"project_id,omitempty"`
-	Digest    string `json:"digest"`
-	Policy    Policy `json:"policy"`
+	Revision          string                 `json:"revision"`
+	PolicyVersionID   string                 `json:"policy_version_id,omitempty"`
+	ProjectID         string                 `json:"project_id,omitempty"`
+	Digest            string                 `json:"digest"`
+	Policy            Policy                 `json:"policy"`
+	CustomConnections []remotemcp.Connection `json:"custom_connections,omitempty"`
+}
+
+// CustomMCPServerKey computes the deterministic MCP server key registered in
+// Harness (`custom_<sanitized>_<id8>`) for a workspace HTTP MCP server.
+func CustomMCPServerKey(serverName, serverID string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(serverName)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	sanitized := strings.Trim(b.String(), "_")
+	for strings.Contains(sanitized, "__") {
+		sanitized = strings.ReplaceAll(sanitized, "__", "_")
+	}
+	if sanitized == "" {
+		sanitized = "mcp"
+	}
+	if len(sanitized) > 32 {
+		sanitized = sanitized[:32]
+	}
+	shortID := strings.ReplaceAll(strings.TrimSpace(serverID), "-", "")
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
+	if shortID == "" {
+		return "custom_" + sanitized
+	}
+	return "custom_" + sanitized + "_" + shortID
 }
 
 // ToolDescriptor describes an MCP tool exposed by the Harness host.
@@ -99,54 +160,27 @@ type ToolDescriptor struct {
 
 var policyIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-var builtins = map[string]Policy{
-	PolicyDataAnnotationV1: {
-		SchemaVersion: 1,
-		PolicyID:      PolicyDataAnnotationV1,
-		Domain:        "data_annotation",
-		Mode:          ModeStrictAllowlist,
-		Title:         "Data & Annotation Policy (v1)",
-		Description:   "Restricts the agent strictly to built-in data annotation and dataset inspection: inspect ZIP attachments, list workspace members, query dataset assets, propose imports/tasks, and write AI preannotation drafts (bbox/polygon/mask). Forbids shell, file writes, external MCPs, generic multica_request, direct asset mutations, and human review actions.",
-		Sandbox: SandboxConstraints{
-			Shell:                 false,
-			WriteFiles:            false,
-			ReadFiles:             false,
-			Skills:                false,
-			ExternalMCP:           false,
-			GenericMulticaRequest: false,
-		},
-		Scope: ScopeConstraints{
-			WorkspaceBound: true,
-			ProjectScope:   "all",
-			AssetKinds:     []string{"dataset"},
-		},
-		AllowedTools: []string{
-			"multica_read_attachment",
-			"multica_inspect_zip_attachment",
-			"multica_list_members",
-			"multica_search_assets",
-			"multica_get_asset",
-			"multica_list_asset_versions",
-			"annotation_get_spec",
-			"annotation_list_tasks",
-			"annotation_get_task",
-			"annotation_read_image",
-			"annotation_propose_asset_import",
-			"annotation_propose_task",
-			"annotation_save_ai_draft",
-		},
-		AllowedRoutes: []RouteRule{
-			{Method: http.MethodGet, Prefix: "/api/members", Exact: true},
-			{Method: http.MethodGet, Prefix: "/api/workspaces/"}, // further narrowed in AllowsRoute
-		},
-		StateGuards: StateGuards{
-			ForbidAssetDirectWrite:    true,
-			ForbidHumanMarkOverwrite:  true,
-			ForbidReviewActions:       true,
-			AllowedGeometryTypes:      []string{"bbox", "polygon", "mask"},
-			RequireHumanConfirmations: []string{"annotation_propose_asset_import", "annotation_propose_task"},
-		},
-	},
+var builtins = map[string]Policy{}
+
+func init() {
+	entries, err := fs.ReadDir(builtinFS, "builtins")
+	if err != nil {
+		panic(fmt.Sprintf("agentpolicy: read embedded builtins: %v", err))
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") {
+			continue
+		}
+		raw, err := builtinFS.ReadFile("builtins/" + entry.Name())
+		if err != nil {
+			panic(fmt.Sprintf("agentpolicy: read embedded %s: %v", entry.Name(), err))
+		}
+		res := CompileSource(string(raw), "yaml", CompileOptions{AllowBuiltinID: true})
+		if !res.Valid() {
+			panic(fmt.Sprintf("agentpolicy: invalid embedded builtin %s: %+v", entry.Name(), res.Errors))
+		}
+		builtins[res.Policy.PolicyID] = res.Policy
+	}
 }
 
 // Builtins returns all built-in capability policy templates sorted by ID.
@@ -173,13 +207,26 @@ func Lookup(id string) (Policy, bool) {
 func clonePolicy(p Policy) Policy {
 	p.Scope.AssetKinds = slices.Clone(p.Scope.AssetKinds)
 	p.AllowedTools = slices.Clone(p.AllowedTools)
+	p.AllowedBuiltinTools = slices.Clone(p.AllowedBuiltinTools)
+	if len(p.AllowedCustomTools) > 0 {
+		clonedCustom := make([]CustomServerGrant, len(p.AllowedCustomTools))
+		for i, sg := range p.AllowedCustomTools {
+			clonedCustom[i] = CustomServerGrant{
+				Server: sg.Server,
+				Tools:  slices.Clone(sg.Tools),
+			}
+		}
+		p.AllowedCustomTools = clonedCustom
+	}
 	p.AllowedRoutes = slices.Clone(p.AllowedRoutes)
 	p.StateGuards.AllowedGeometryTypes = slices.Clone(p.StateGuards.AllowedGeometryTypes)
 	p.StateGuards.RequireHumanConfirmations = slices.Clone(p.StateGuards.RequireHumanConfirmations)
 	return p
 }
 
-// ValidateConfig checks an agent capability policy configuration before save.
+// ValidateConfig checks an agent capability policy configuration against built-in templates.
+// Custom workspace policy bindings (PolicyVersionID != "") are resolved by the handler
+// against workspace_capability_policy.
 func ValidateConfig(cfg Config) (Policy, error) {
 	if cfg.Mode == "" {
 		cfg.Mode = ModeStandard
@@ -188,10 +235,10 @@ func ValidateConfig(cfg Config) (Policy, error) {
 		return Policy{}, errors.New("mode must be standard or strict_allowlist")
 	}
 	if cfg.Mode == ModeStandard {
-		if cfg.PolicyID != "" {
+		if cfg.PolicyID != "" || cfg.PolicyVersionID != "" {
 			return Policy{}, errors.New("standard mode cannot bind a strict policy_id")
 		}
-		return Policy{SchemaVersion: 1, Mode: ModeStandard}, nil
+		return Policy{SchemaVersion: 2, Mode: ModeStandard}, nil
 	}
 	if !policyIDPattern.MatchString(cfg.PolicyID) {
 		return Policy{}, errors.New("invalid policy_id")
@@ -208,19 +255,34 @@ func ValidateConfig(cfg Config) (Policy, error) {
 
 // BuildSnapshot constructs a pinned run-time snapshot with a stable SHA-256 digest.
 func BuildSnapshot(policy Policy, revision, projectID string) (Snapshot, error) {
-	if policy.Mode == ModeStrictAllowlist && projectID != "" {
-		policy.Scope.ProjectScope = "bound_project"
+	return BuildVersionedSnapshot(policy, revision, "", projectID)
+}
+
+// BuildVersionedSnapshot constructs a pinned run-time snapshot referencing an optional
+// immutable workspace_capability_policy version ID.
+func BuildVersionedSnapshot(policy Policy, revision, policyVersionID, projectID string) (Snapshot, error) {
+	p := clonePolicy(policy)
+	// Strip RawSource from the pinned task snapshot to keep agent_task_queue compact.
+	p.RawSource = ""
+	if p.Mode == ModeStrictAllowlist && projectID != "" {
+		p.Scope.ProjectScope = "bound_project"
 	}
-	raw, err := json.Marshal(policy)
+	canonical := canonicalizePolicy(p)
+	raw, err := json.Marshal(canonical)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	if p.ContentSHA256 == "" {
+		p.ContentSHA256 = "sha256:" + digest
+	}
 	return Snapshot{
-		Revision:  revision,
-		ProjectID: projectID,
-		Digest:    hex.EncodeToString(sum[:]),
-		Policy:    policy,
+		Revision:        revision,
+		PolicyVersionID: policyVersionID,
+		ProjectID:       projectID,
+		Digest:          digest,
+		Policy:          p,
 	}, nil
 }
 
@@ -229,23 +291,84 @@ func (s Snapshot) IsStrict() bool {
 	return s.Policy.Mode == ModeStrictAllowlist && s.Policy.PolicyID != ""
 }
 
-// AllowsTool checks whether an MCP tool name is permitted by this snapshot.
+// EffectiveBuiltinToolNames returns all permitted built-in MCP tool names.
+func (s Snapshot) EffectiveBuiltinToolNames() []string {
+	if len(s.Policy.AllowedBuiltinTools) > 0 {
+		out := make([]string, 0, len(s.Policy.AllowedBuiltinTools))
+		for _, g := range s.Policy.AllowedBuiltinTools {
+			out = append(out, g.Name)
+		}
+		return out
+	}
+	return s.Policy.AllowedTools
+}
+
+// AllowsTool checks whether a built-in MCP tool name is permitted by this snapshot.
 func (s Snapshot) AllowsTool(name string) bool {
 	if !s.IsStrict() {
 		return true
 	}
-	return slices.Contains(s.Policy.AllowedTools, name)
+	return slices.Contains(s.EffectiveBuiltinToolNames(), name)
+}
+
+// BuiltinToolMaxCalls returns the per-task call limit for a permitted built-in tool.
+// Returns 0 if the tool is not permitted.
+func (s Snapshot) BuiltinToolMaxCalls(name string) int {
+	if !s.IsStrict() {
+		return MaxTaskToolCalls
+	}
+	for _, g := range s.Policy.AllowedBuiltinTools {
+		if g.Name == name {
+			if g.MaxCalls > 0 {
+				return g.MaxCalls
+			}
+			return MaxTaskToolCalls
+		}
+	}
+	if slices.Contains(s.Policy.AllowedTools, name) {
+		return MaxTaskToolCalls
+	}
+	return 0
+}
+
+// CustomToolMaxCalls returns the per-task call limit for a permitted custom HTTP MCP tool.
+func (s Snapshot) CustomToolMaxCalls(server, name string) (int, bool) {
+	if !s.IsStrict() {
+		return MaxTaskToolCalls, true
+	}
+	for _, sg := range s.Policy.AllowedCustomTools {
+		if sg.Server != server {
+			continue
+		}
+		for _, g := range sg.Tools {
+			if g.Name == name {
+				if g.MaxCalls > 0 {
+					return g.MaxCalls, true
+				}
+				return MaxTaskToolCalls, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // HarnessAllowedTools returns the fully-qualified DeepSeek Harness MCP tool
-// names (`mcp__multica__<tool>`) permitted for this run.
+// names (`mcp__multica__<tool>` and `mcp__custom_<server>__<tool>`) permitted for this run.
 func (s Snapshot) HarnessAllowedTools() []string {
 	if !s.IsStrict() {
 		return nil
 	}
-	out := make([]string, 0, len(s.Policy.AllowedTools))
-	for _, name := range s.Policy.AllowedTools {
+	names := s.EffectiveBuiltinToolNames()
+	out := make([]string, 0, len(names)+len(s.CustomConnections)*2)
+	for _, name := range names {
 		out = append(out, "mcp__multica__"+name)
+	}
+	for _, conn := range s.CustomConnections {
+		serverID := strings.TrimPrefix(conn.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
+		serverKey := CustomMCPServerKey(conn.ServerName, serverID)
+		for _, tool := range conn.ApprovedTools {
+			out = append(out, "mcp__"+serverKey+"__"+tool.Name)
+		}
 	}
 	slices.Sort(out)
 	return out
@@ -260,34 +383,51 @@ func (s Snapshot) AllowsAssetKind(kind string) bool {
 }
 
 // AllowsRoute enforces Layer-4 HTTP API fail-closed filtering for mat_ task tokens.
-// Any route outside the policy's declared allowlist returns false -> HTTP 403.
+// Any route outside the policy's derived route rules returns false -> HTTP 403.
 func (s Snapshot) AllowsRoute(method, path string) bool {
 	if !s.IsStrict() {
 		return true
 	}
-	// Strip trailing slash for comparison except root.
+	if method != http.MethodGet {
+		return false
+	}
 	clean := strings.TrimRight(path, "/")
 	if clean == "" {
 		clean = "/"
 	}
-	if method == http.MethodGet && clean == "/api/members" {
-		return true
+	// Derive effective allowed route groups from AllowedBuiltinTools / AllowedTools.
+	routes := s.Policy.AllowedRoutes
+	if len(routes) == 0 {
+		routes = DeriveAllowedRoutes(s.EffectiveBuiltinToolNames())
 	}
-	// Allow read-only workspace dataset catalog & member endpoints bound to the task's workspace.
-	if method == http.MethodGet && strings.HasPrefix(clean, "/api/workspaces/") {
+	hasRule := func(prefix string, exact bool) bool {
+		for _, r := range routes {
+			if r.Method == method && r.Prefix == prefix && r.Exact == exact {
+				return true
+			}
+		}
+		return false
+	}
+	// Legacy v1 snapshots stored {Method: GET, Prefix: "/api/workspaces/"} without sub-resource wildcards.
+	legacyWorkspaceAll := hasRule("/api/workspaces/", false)
+
+	if clean == "/api/members" {
+		return hasRule("/api/members", true)
+	}
+	if strings.HasPrefix(clean, "/api/workspaces/") {
 		rest := strings.TrimPrefix(clean, "/api/workspaces/")
 		parts := strings.Split(rest, "/")
 		if len(parts) < 2 {
 			return false
 		}
-		// parts[0] is workspace ID, parts[1] is sub-resource.
 		switch parts[1] {
 		case "members":
-			return len(parts) == 2
+			return len(parts) == 2 && (legacyWorkspaceAll || hasRule("/api/workspaces/*/members", false))
 		case "assets":
-			// Allow GET /assets, /assets/{id}, /assets/{id}/versions, /assets/{id}/versions/{vid},
-			// /assets/{id}/versions/{vid}/files, /assets/{id}/versions/{vid}/annotation-spec
-			// Forbid signed-content download bypass, dataset-export, or training approval reads.
+			if !legacyWorkspaceAll && !hasRule("/api/workspaces/*/assets", false) {
+				return false
+			}
+			// Always forbid signed-content download bypass, dataset-export, or training approval/evaluation reads.
 			for _, seg := range parts[2:] {
 				if seg == "training-approval" || seg == "evaluations" || seg == "signed-content" || seg == "dataset-export" {
 					return false
@@ -295,7 +435,7 @@ func (s Snapshot) AllowsRoute(method, path string) bool {
 			}
 			return true
 		case "annotation-tasks":
-			return true
+			return legacyWorkspaceAll || hasRule("/api/workspaces/*/annotation-tasks", false)
 		}
 		return false
 	}

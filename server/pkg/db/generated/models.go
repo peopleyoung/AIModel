@@ -64,15 +64,16 @@ type AgentBuilderDraft struct {
 }
 
 type AgentCapabilityPolicy struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	AgentID     pgtype.UUID        `json:"agent_id"`
-	PolicyID    string             `json:"policy_id"`
-	Mode        string             `json:"mode"`
-	ProjectID   pgtype.UUID        `json:"project_id"`
-	Config      []byte             `json:"config"`
-	Revision    pgtype.UUID        `json:"revision"`
-	UpdatedBy   pgtype.UUID        `json:"updated_by"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	AgentID         pgtype.UUID        `json:"agent_id"`
+	PolicyID        string             `json:"policy_id"`
+	Mode            string             `json:"mode"`
+	ProjectID       pgtype.UUID        `json:"project_id"`
+	Config          []byte             `json:"config"`
+	Revision        pgtype.UUID        `json:"revision"`
+	UpdatedBy       pgtype.UUID        `json:"updated_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	PolicyVersionID pgtype.UUID        `json:"policy_version_id"`
 }
 
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
@@ -654,6 +655,26 @@ type AutopilotTrigger struct {
 	CreatedByType pgtype.Text `json:"created_by_type"`
 	// The member a schedule/webhook run fires AS: dispatch admission, the task's originator/accountable, and every delegated run all resolve to this one human (MUL-6951). For a trigger created since MUL-6951 it is the creator, written at creation. For a legacy trigger it is a best-effort principal inferred once by backfill and frozen (the last publisher, migration 449, else the autopilot's creator, migration 467), not proof of who created it. Ordinary edits never rewrite it, so editing the trigger cannot re-authorize its runs as the editor. NULL means no principal and the dispatch fails closed. No FK; workspace membership is re-validated on every dispatch.
 	CreatedByID pgtype.UUID `json:"created_by_id"`
+}
+
+type CapabilityBrokerAudit struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	TaskID           pgtype.UUID        `json:"task_id"`
+	AgentID          pgtype.UUID        `json:"agent_id"`
+	PolicyID         string             `json:"policy_id"`
+	PolicyVersionID  pgtype.UUID        `json:"policy_version_id"`
+	PolicyDigest     string             `json:"policy_digest"`
+	ServerID         pgtype.UUID        `json:"server_id"`
+	ServerName       string             `json:"server_name"`
+	ToolName         string             `json:"tool_name"`
+	SchemaDigest     string             `json:"schema_digest"`
+	ArgumentsSha256  string             `json:"arguments_sha256"`
+	ArgumentsPreview string             `json:"arguments_preview"`
+	Status           string             `json:"status"`
+	ErrorCode        string             `json:"error_code"`
+	DurationMs       int32              `json:"duration_ms"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type ChannelBindingToken struct {
@@ -2097,6 +2118,23 @@ type Workspace struct {
 	AttributionFailClosed bool `json:"attribution_fail_closed"`
 }
 
+type WorkspaceCapabilityPolicy struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	PolicyID       string             `json:"policy_id"`
+	VersionNum     int32              `json:"version_num"`
+	SchemaVersion  int32              `json:"schema_version"`
+	Title          string             `json:"title"`
+	Description    string             `json:"description"`
+	SourceFormat   string             `json:"source_format"`
+	RawSource      string             `json:"raw_source"`
+	CompiledPolicy []byte             `json:"compiled_policy"`
+	ContentSha256  string             `json:"content_sha256"`
+	Status         string             `json:"status"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type WorkspaceInvitation struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
@@ -2118,6 +2156,21 @@ type WorkspaceMcpServer struct {
 	CreatedBy   pgtype.UUID        `json:"created_by"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorkspaceMcpToolPin struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ServerID     pgtype.UUID        `json:"server_id"`
+	ToolName     string             `json:"tool_name"`
+	Description  string             `json:"description"`
+	InputSchema  []byte             `json:"input_schema"`
+	SchemaDigest string             `json:"schema_digest"`
+	Risk         string             `json:"risk"`
+	Approved     bool               `json:"approved"`
+	PinnedBy     pgtype.UUID        `json:"pinned_by"`
+	PinnedAt     pgtype.Timestamptz `json:"pinned_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkspaceModel struct {
