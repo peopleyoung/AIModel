@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -591,7 +592,7 @@ func refreshAssetManifest(ctx context.Context, q *db.Queries, v db.AssetVersion)
 	if err != nil {
 		return v, err
 	}
-	files, err := q.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: v.WorkspaceID, AssetID: v.AssetID, VersionID: v.ID, PageLimit: 1001})
+	files, err := q.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: v.WorkspaceID, AssetID: v.AssetID, VersionID: v.ID, PageLimit: 2001})
 	if err != nil {
 		return v, err
 	}
@@ -610,6 +611,65 @@ func refreshAssetManifest(ctx context.Context, q *db.Queries, v db.AssetVersion)
 		evidence.VerifiedAt = transferTime(time.Now())
 	}
 	return q.SetAssetManifestEvidence(ctx, evidence)
+}
+
+// RefreshAssetManifest recomputes and persists manifest_digest & verification_status for v.
+func RefreshAssetManifest(ctx context.Context, q *db.Queries, v db.AssetVersion) (db.AssetVersion, error) {
+	return refreshAssetManifest(ctx, q, v)
+}
+
+// StoreBytes writes an immutable object into the managed asset store and
+// verifies full read-back integrity via Seal.
+func (s *AssetTransferService) StoreBytes(ctx context.Context, key string, data []byte) (assetstore.Receipt, error) {
+	if s == nil || s.Bytes == nil {
+		return assetstore.Receipt{}, ErrAssetStorageDisabled
+	}
+	sum := sha256.Sum256(data)
+	spec := assetstore.ObjectSpec{Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+	u, err := s.Bytes.ResumeOrStart(ctx, key)
+	if err != nil {
+		return assetstore.Receipt{}, err
+	}
+	partSize := assetstore.MaxPartSize
+	if spec.Size == 0 {
+		p, err := s.Bytes.PutPart(ctx, u, 1, spec, bytes.NewReader(nil))
+		if err != nil {
+			_ = s.Bytes.AbortStaging(ctx, key)
+			return assetstore.Receipt{}, err
+		}
+		return s.Bytes.Seal(ctx, u, []assetstore.Part{p}, spec)
+	}
+	parts := make([]assetstore.Part, 0, int(spec.Size/partSize)+1)
+	var offset int64
+	var num int32 = 1
+	for offset < spec.Size {
+		end := min(offset+partSize, spec.Size)
+		chunk := data[offset:end]
+		csum := sha256.Sum256(chunk)
+		pspec := assetstore.ObjectSpec{Size: int64(len(chunk)), SHA256: hex.EncodeToString(csum[:])}
+		p, err := s.Bytes.PutPart(ctx, u, num, pspec, bytes.NewReader(chunk))
+		if err != nil {
+			_ = s.Bytes.AbortStaging(ctx, key)
+			return assetstore.Receipt{}, err
+		}
+		parts = append(parts, p)
+		offset = end
+		num++
+	}
+	receipt, err := s.Bytes.Seal(ctx, u, parts, spec)
+	if err != nil {
+		_ = s.Bytes.AbortStaging(ctx, key)
+		return assetstore.Receipt{}, err
+	}
+	return receipt, nil
+}
+
+// OpenBytes reads a stored managed object by key; caller must close the returned reader.
+func (s *AssetTransferService) OpenBytes(ctx context.Context, key string) (io.ReadCloser, error) {
+	if s == nil || s.Bytes == nil {
+		return nil, ErrAssetStorageDisabled
+	}
+	return s.Bytes.Open(ctx, key, nil)
 }
 
 // List returns only the caller's active, resumable intents for this version.

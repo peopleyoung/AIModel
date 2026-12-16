@@ -687,7 +687,7 @@ func (q *Queries) GetActiveAssetObjectReceipt(ctx context.Context, arg GetActive
 }
 
 const getAssetFile = `-- name: GetAssetFile :one
-SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status FROM asset_file WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND id=$4
+SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND id=$4
 `
 
 type GetAssetFileParams struct {
@@ -716,6 +716,8 @@ func (q *Queries) GetAssetFile(ctx context.Context, arg GetAssetFileParams) (Ass
 		&i.Sha256,
 		&i.ContentType,
 		&i.VerificationStatus,
+		&i.MediaWidth,
+		&i.MediaHeight,
 	)
 	return i, err
 }

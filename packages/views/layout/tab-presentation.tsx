@@ -1,6 +1,7 @@
 "use client";
 
 import { assetDetailOptions } from "@multica/core/assets";
+import { annotationTaskOptions } from "@multica/core/annotations";
 
 import { useMemo } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -139,6 +140,10 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
     ...assetDetailOptions(wsId, subject.kind === "asset" ? subject.id : NONE, subject.kind === "asset" ? subject.versionId : ""),
     enabled: false,
   }).data;
+  const annotation = useQuery({
+    ...annotationTaskOptions(wsId, subject.kind === "annotation" ? subject.id : NONE),
+    enabled: false,
+  }).data;
   const project = useQuery({
     ...projectDetailOptions(wsId, subject.kind === "project" ? subject.id : NONE),
     enabled: false,
@@ -174,6 +179,12 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
       break;
     case "asset":
       if (asset) data.asset = { name: asset.asset.name };
+      break;
+    case "annotation":
+      if (annotation) data.annotation = { title: annotation.task.title };
+      break;
+    case "annotation":
+      if (annotation) data.annotation = { title: annotation.task.title };
       break;
     case "project":
       if (project) data.project = { icon: project.icon, title: project.title };

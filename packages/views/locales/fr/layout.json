@@ -12,7 +12,8 @@
     "runtimes": "Runtimes",
     "skills": "Skills",
     "settings": "Paramètres",
-    "assets": "Actifs"
+    "assets": "Actifs",
+    "annotations": "Annotations"
   },
   "tab": {
     "issue": "Tâche",
@@ -27,7 +28,8 @@
     "attachment": "Pièce jointe",
     "create_agent": "Créer un agent",
     "unknown": "Page inconnue",
-    "asset": "Actif"
+    "asset": "Actif",
+    "annotation": "Tâche d'annotation"
   },
   "help": {
     "trigger": "Aide",

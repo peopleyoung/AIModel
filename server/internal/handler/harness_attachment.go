@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/pkg/harness"
 	"net/http"
@@ -23,6 +24,10 @@ func (h *Handler) HarnessReadAttachment(w http.ResponseWriter, r *http.Request) 
 	}
 	attachment, data, err := h.nativeAttachment(r, task, req.ID)
 	if err != nil {
+		if errors.Is(err, ErrAttachmentTooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "attachment exceeds inline read limit; use multica_inspect_zip_attachment for ZIP archives")
+			return
+		}
 		writeError(w, 403, "run attachment unavailable")
 		return
 	}

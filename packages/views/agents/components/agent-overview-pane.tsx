@@ -34,7 +34,7 @@ import { SkillsTab } from "./tabs/skills-tab";
 import { NativeRuntimeConfigTab } from "./tabs/native-runtime-config-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { McpConfigTab } from "./tabs/mcp-config-tab";
-import { AgentOntology } from "../../ontology/agent-ontology";
+import { AgentCapabilityPolicy } from "./agent-capability-policy";
 import { AgentMcpTab } from "./tabs/agent-mcp-tab";
 import { IntegrationsTab } from "./tabs/integrations-tab";
 import { AgentDetailInspector } from "./agent-detail-inspector";
@@ -473,7 +473,7 @@ export function AgentOverviewPane({
                         onDirtyChange={setActiveDirty}
                       />
                       {runtime?.provider === "native" && agent.workspace_id && (
-                        <AgentOntology workspaceId={agent.workspace_id} agentId={agent.id} canEdit={canEdit} />
+                        <AgentCapabilityPolicy workspaceId={agent.workspace_id} agentId={agent.id} canEdit={canEdit} />
                       )}
                     </>
                   )}

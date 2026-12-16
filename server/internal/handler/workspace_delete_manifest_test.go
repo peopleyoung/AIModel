@@ -20,9 +20,12 @@ const (
 // teardown. Adding a table requires an explicit ownership decision here; the
 // handler deletion graph must then implement that decision before CI passes.
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
-	"annotation_dataset":                 workspaceDelete,
-	"nuwa_agent_config":                  workspaceDelete,
-	"nuwa_extraction":                    workspaceDelete,
+	"agent_capability_policy":            workspaceDelete,
+	"asset_import_proposal":              workspaceDelete,
+	"annotation_spec":                    workspaceDelete,
+	"annotation_task":                    workspaceDelete,
+	"annotation_task_item":               workspaceDelete,
+	"annotation_review_event":            workspaceDelete,
 	"asset_upload_session":               workspaceDelete,
 	"asset_upload_part":                  workspaceDelete,
 	"asset_object_receipt":               workspaceDelete,
@@ -37,9 +40,6 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"asset_location":                     workspaceDelete,
 	"asset_relation":                     workspaceDelete,
 	"asset_audit":                        workspaceDelete,
-	"preannotation_workflow":             workspaceDelete,
-	"preannotation_item":                 workspaceDelete,
-	"preannotation_unit":                 workspaceDelete,
 	"model_call":                         workspaceDelete,
 	"activity_log":                       workspaceDelete,
 	"agent":                              workspaceDelete,

@@ -26,9 +26,9 @@ vi.mock("./components/chat-message-list", () => ({
   ),
   ChatMessageSkeleton: () => <div>chat-message-skeleton</div>,
 }));
-vi.mock("../ontology/chat-ontology", () => ({
-  ChatOntology: ({ sessionId }: { sessionId: string }) => (
-    <div data-testid="chat-ontology">{sessionId}</div>
+vi.mock("./components/chat-proposals", () => ({
+  ChatProposals: ({ sessionId }: { sessionId: string }) => (
+    <div data-testid="chat-proposals">{sessionId}</div>
   ),
 }));
 vi.mock("./components/chat-input", () => ({
@@ -285,8 +285,8 @@ describe("ChatPage URL synchronization", () => {
 
       expect(screen.getAllByTestId("chat-message-list")).toHaveLength(1);
       expect(screen.getByTestId("chat-message-list")).toHaveTextContent(`Messages for ${sessionId}`);
-      expect(screen.getAllByTestId("chat-ontology")).toHaveLength(1);
-      expect(screen.getByTestId("chat-ontology")).toHaveTextContent(sessionId);
+      expect(screen.getAllByTestId("chat-proposals")).toHaveLength(1);
+      expect(screen.getByTestId("chat-proposals")).toHaveTextContent(sessionId);
     }
   });
 

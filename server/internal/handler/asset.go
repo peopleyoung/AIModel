@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -17,7 +18,11 @@ func (h *Handler) assets() *service.AssetService {
 	return &service.AssetService{Queries: h.Queries, TxStarter: h.TxStarter}
 }
 func (h *Handler) assetAccess(w http.ResponseWriter, r *http.Request, write, admin bool) (pgtype.UUID, pgtype.UUID, bool) {
-	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace_id")
+	wsParam := chi.URLParam(r, "id")
+	if wsParam == "" {
+		wsParam = ctxWorkspaceID(r.Context())
+	}
+	ws, ok := parseUUIDOrBadRequest(w, wsParam, "workspace_id")
 	if !ok {
 		return ws, pgtype.UUID{}, false
 	}
@@ -97,7 +102,25 @@ func (h *Handler) ListAssets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, e := h.assets().List(r.Context(), ws, service.AssetFilters{Search: q.Get("search"), Kind: q.Get("kind"), Publication: q.Get("publication"), Format: q.Get("format"), Framework: q.Get("framework"), TaskType: q.Get("task_type"), Verification: q.Get("verification"), Review: q.Get("review"), ProjectID: q.Get("project_id"), Tag: q.Get("tag"), Sort: q.Get("sort")}, q.Get("cursor"), n)
+	kindFilter := q.Get("kind")
+	projectFilter := q.Get("project_id")
+	if snap, ok := middleware.TaskCapabilityPolicyFromContext(r.Context()); ok && snap.IsStrict() {
+		if kindFilter != "" && !snap.AllowsAssetKind(kindFilter) {
+			writeError(w, 403, "asset kind forbidden by agent capability policy")
+			return
+		}
+		if kindFilter == "" && len(snap.Policy.Scope.AssetKinds) == 1 {
+			kindFilter = snap.Policy.Scope.AssetKinds[0]
+		}
+		if snap.ProjectID != "" {
+			if projectFilter != "" && projectFilter != snap.ProjectID {
+				writeError(w, 403, "project forbidden by agent capability policy")
+				return
+			}
+			projectFilter = snap.ProjectID
+		}
+	}
+	out, e := h.assets().List(r.Context(), ws, service.AssetFilters{Search: q.Get("search"), Kind: kindFilter, Publication: q.Get("publication"), Format: q.Get("format"), Framework: q.Get("framework"), TaskType: q.Get("task_type"), Verification: q.Get("verification"), Review: q.Get("review"), ProjectID: projectFilter, Tag: q.Get("tag"), Sort: q.Get("sort")}, q.Get("cursor"), n)
 	if e != nil {
 		assetAPIError(w, e)
 		return

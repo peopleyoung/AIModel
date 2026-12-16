@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -18,21 +17,18 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+var ErrAttachmentTooLarge = errors.New("attachment exceeds inline read limit")
+
 // nativeAttachment always reads the storage object through the API. No signed
 // URL, redirect, raw path, or storage credential enters a model request.
 func (h *Handler) nativeAttachment(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, []byte, error) {
-	if batch, err := pa.TaskBatch(task.Context); err != nil {
-		return db.Attachment{}, nil, err
-	} else if batch != nil {
-		return h.nativePreannotationAttachment(r, task, id)
-	}
 	att, err := h.nativeAttachmentRecord(r, task, id)
 	if err != nil {
 		return db.Attachment{}, nil, err
 	}
 	maxBytes := nativeAttachmentByteLimit(att.ContentType)
 	if att.SizeBytes > maxBytes {
-		return db.Attachment{}, nil, fmt.Errorf("native attachment exceeds %d-byte limit", maxBytes)
+		return db.Attachment{}, nil, fmt.Errorf("%w (%d bytes)", ErrAttachmentTooLarge, maxBytes)
 	}
 	reader, err := h.Storage.GetReader(r.Context(), h.Storage.KeyFromURL(att.Url))
 	if err != nil {

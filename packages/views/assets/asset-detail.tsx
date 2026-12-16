@@ -20,6 +20,7 @@ import { AssetAttachmentImportDialog } from "./asset-attachment-import";
 import { AssetUploadDialog, AssetDownloadButton } from "./asset-transfer";
 import { AssetTrainingPanel } from "./asset-training";
 import { AssetAnnotationDialog } from "./asset-annotation";
+import { AssetZipImportDialog } from "./asset-zip-import";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -62,8 +63,6 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       {version.publicationStatus === "draft" && <AssetFormDialog detail={detail} />}
       <AssetFormDialog detail={detail} newVersion />
       {admin && version.publicationStatus === "draft" && <AssetLifecycleAction detail={detail} action="publish" />}
-      {admin && asset.kind === "dataset" && asset.projectId && version.publicationStatus === "published" &&
-        <AssetAnnotationDialog detail={detail} workspaceId={wsId} />}
       {admin && <AssetLifecycleAction detail={detail} action="archive" />}
     </div>}
       {!admin && <p className="text-caption text-muted-foreground">{t($ => $.admin_only)}</p>}
@@ -80,23 +79,28 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       <dl className="grid gap-4 text-body sm:grid-cols-2 lg:grid-cols-3">{metadata.map(([title, value]) => <div key={title} className="min-w-0"><dt className="text-caption text-muted-foreground">{title}</dt><dd className="mt-1 break-words">{value === null || value === "" ? t($ => $.unknown) : value}</dd></div>)}</dl>
       {Object.entries(version.metadata.metrics).length > 0 && <dl className="grid gap-4 text-body sm:grid-cols-3">{Object.entries(version.metadata.metrics).map(([key, value]) => <div key={key}><dt className="text-caption text-muted-foreground">{key}</dt><dd>{value}</dd></div>)}</dl>}
       <section className="space-y-2"><h2 className="text-title-sm font-medium">{t($ => $.source)}</h2><p className="whitespace-pre-wrap break-words text-body">{version.sourceSummary}</p></section>
-      <section className="space-y-3"><h2 className="text-title-sm font-medium">{t($ => $.locations)}</h2>
-        {detail.locations.length === 0 && <p className="text-body text-muted-foreground">{t($ => $.unknown)}</p>}
-        {detail.locations.map(l => <div key={l.id} className="space-y-1 rounded-lg border p-3 text-body">
-          {!l.sourceReferenceExists && <p className="text-destructive">{t($ => $.missing_source)}</p>}
-          <p>{label(l.kind)} · {t($ => $.availability)}: {label(l.availability)}</p>
-          <p className="break-all">{[l.node, l.path, l.referenceId].filter(Boolean).join(" · ")}</p>
-          {l.description && <p className="whitespace-pre-wrap break-words">{l.description}</p>}
-          <p className="text-caption text-muted-foreground">{t($ => $.checked_at)}: {l.checkedAt ?? t($ => $.unknown)}</p>
-        </div>)}
-      </section>
-      <section className="space-y-3"><h2 className="text-title-sm font-medium">{t($ => $.relations)}</h2>
-        {detail.relations.length === 0 && <p className="text-body text-muted-foreground">{t($ => $.none)}</p>}
-        <ul className="space-y-2 text-body">{detail.relations.map(r => <li key={r.id}>{label(r.kind)}: <AppLink href={paths.assetDetail(r.sourceAssetId, r.sourceVersionId)} className="underline">{r.sourceName} · {r.sourceLabel}</AppLink></li>)}</ul>
-      </section>
+      {detail.locations.length > 0 && (
+        <section className="space-y-3"><h2 className="text-title-sm font-medium">{t($ => $.locations)}</h2>
+          {detail.locations.map(l => <div key={l.id} className="space-y-1 rounded-lg border p-3 text-body">
+            {!l.sourceReferenceExists && <p className="text-destructive">{t($ => $.missing_source)}</p>}
+            <p>{label(l.kind)} · {t($ => $.availability)}: {label(l.availability)}</p>
+            <p className="break-all">{[l.node, l.path, l.referenceId].filter(Boolean).join(" · ")}</p>
+            {l.description && <p className="whitespace-pre-wrap break-words">{l.description}</p>}
+            <p className="text-caption text-muted-foreground">{t($ => $.checked_at)}: {l.checkedAt ?? t($ => $.unknown)}</p>
+          </div>)}
+        </section>
+      )}
+      {detail.relations.length > 0 && (
+        <section className="space-y-3"><h2 className="text-title-sm font-medium">{t($ => $.relations)}</h2>
+          <ul className="space-y-2 text-body">{detail.relations.map(r => <li key={r.id}>{label(r.kind)}: <AppLink href={paths.assetDetail(r.sourceAssetId, r.sourceVersionId)} className="underline">{r.sourceName} · {r.sourceLabel}</AppLink></li>)}</ul>
+        </section>
+      )}
+      {!asset.archivedAt && asset.kind === "dataset" && version.publicationStatus === "published" && version.verificationStatus === "verified" && (
+        <AssetAnnotationDialog detail={detail} workspaceId={wsId} />
+      )}
       <AssetTrainingPanel detail={detail} admin={admin} userId={userId} />
       <section className="space-y-3"><div className="flex flex-wrap items-center gap-3"><h2 className="text-title-sm font-medium">{t($ => $.files)}</h2>
-        {version.publicationStatus === "draft" && !asset.archivedAt && storage.data?.enabled && <><AssetUploadDialog detail={detail} storage={storage.data} /><AssetAttachmentImportDialog detail={detail} storage={storage.data} /></>}</div>
+        {version.publicationStatus === "draft" && !asset.archivedAt && storage.data?.enabled && <><AssetUploadDialog detail={detail} storage={storage.data} /><AssetZipImportDialog detail={detail} /><AssetAttachmentImportDialog detail={detail} storage={storage.data} /></>}</div>
         {version.publicationStatus === "draft" && !asset.archivedAt && storage.isSuccess && !storage.data.enabled && <p className="text-caption text-muted-foreground">{t($ => $.storage_disabled)}</p>}
         {storage.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => storage.refetch()}>{t($ => $.retry)}</Button></p>}
         {files.isPending && <p role="status">{t($ => $.loading)}</p>}

@@ -4,14 +4,6 @@ import { ApiClient } from "./client";
 import { AgentTaskSchema } from "./schemas";
 afterEach(() => vi.unstubAllGlobals());
 const client = new ApiClient("https://api.example.test");
-it("loads bounded preannotation progress through its validated endpoint", async () => {
-  const row = {id:"wf",issue_id:"issue",status:"annotating",enabled:true,expected_items:1,counts:{detected:0,no_detection:0,needs_review:0,unread:1,processing:0,failed:0},total_units:2,finished_units:0,items:[{attachment_id:"att",filename:"001.jpg",sha256:"a".repeat(64),frame:0,width:5120,height:5120,status:"unread",coverage:[],annotations:[]}]};
-  const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify([row])));vi.stubGlobal("fetch",fetcher);
-  await expect(client.listPreannotation("issue")).resolves.toEqual([row]);
-  expect(String(fetcher.mock.calls[0]?.[0])).toContain("/api/issues/issue/preannotation");
-  fetcher.mockResolvedValue(new Response(JSON.stringify([{...row,counts:{...row.counts,unread:"bad"}}])));
-  await expect(client.listPreannotation("issue")).rejects.toThrow("Could not load preannotation progress");
-});
 it("does not present malformed wakeup state as an empty list", async () => {
   vi.stubGlobal(
     "fetch",

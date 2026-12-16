@@ -19,6 +19,9 @@ func buildHarnessPrompt(task Task) string {
 	}
 	var b strings.Builder
 	b.WriteString("Use the DeepSeek Harness tools and Multica MCP exposed for this run. Platform skill examples may use command syntax; perform supported operations through these tools. State unavailable operations explicitly. Do not launch or delegate to an AI CLI.\n\n")
+	if task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict() {
+		b.WriteString("Active strict capability policy (" + task.CapabilityPolicy.Policy.PolicyID + "): only the exposed domain tools are permitted; shell, file writes, external MCPs, and unrelated business operations are disabled. For built-in data annotation: use multica_inspect_zip_attachment to inspect ZIP archives, multica_list_members to find assignees/reviewers, multica_search_assets to inspect datasets, annotation_propose_asset_import to propose importing a ZIP into a dataset (human confirms in chat), annotation_propose_task to propose a built-in annotation task supporting bbox/polygon/mask, and annotation_read_image + annotation_save_ai_draft for AI preannotation drafts.\n\n")
+	}
 	switch {
 	case task.ChatSessionID != "" && task.WakeupID == "":
 		context["kind"] = "chat"

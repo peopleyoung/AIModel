@@ -3255,22 +3255,41 @@ describe("ApiClient workspace models", () => {
   });
 });
 
-describe("ApiClient ontology and annotation", () => {
+describe("ApiClient capability policy and built-in annotation", () => {
   it("handles malformed read responses and rejects malformed mutation receipts", async () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 3, result: [] })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 3, items: [{ broken: true }] })));
     try {
       const client = new ApiClient("https://api.example.test");
-      expect(await client.getAgentOntology("agent")).toBeNull();
-      expect(await client.getChatOntology("chat")).toBeNull();
-      expect(await client.getPublishedOntology("workspace", "version")).toBeNull();
-      expect(await client.listPublishedOntologies("workspace", "project")).toEqual([]);
-      expect(await client.listChatAnnotationDatasets("chat")).toEqual([]);
-      await expect(client.saveAgentOntology("agent", { extraction_enabled: true, binding: { tools: {} } })).rejects.toThrow("Invalid ontology configuration response");
-      await expect(client.updateChatOntology("chat", { action: "publish", revision: 1 })).rejects.toThrow("Invalid ontology action response");
-      await expect(client.registerAnnotationDataset("workspace", "asset", "version", {})).rejects.toThrow("Invalid annotation dataset response");
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
-      await expect(client.chatAnnotation("chat", { action: "task", version_id: "version" })).rejects.toThrow("Invalid annotation response");
+      expect(await client.listCapabilityPolicies()).toEqual([]);
+      expect(await client.listAnnotationTasks()).toEqual([]);
+      expect(await client.listAssetImportProposals()).toEqual([]);
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ policy_id: 123 })));
+      expect(await client.getAgentCapabilityPolicy("agent")).toBeNull();
+      await expect(
+        client.saveAgentCapabilityPolicy("agent", { policy_id: "data-annotation-v1", mode: "strict_allowlist" }),
+      ).rejects.toThrow("Invalid capability policy response");
+      await expect(
+        client.saveAnnotationSpec("ws", "asset", "version", {
+          spec_version: "v1",
+          instructions: "",
+          geometry_types: ["bbox"],
+          labels: [{ id: "defect", name: "Defect", color: "#ef4444" }],
+          allow_empty: true,
+        }),
+      ).rejects.toThrow("Invalid annotation spec save response");
+      await expect(
+        client.createAnnotationTask({
+          asset_id: "a",
+          version_id: "v",
+          title: "t",
+          annotator_id: "u1",
+          reviewer_id: "u2",
+        }),
+      ).rejects.toThrow("Invalid annotation task creation response");
+      await expect(
+        client.publishAnnotatedVersion("t1", { version_label: "v2" }),
+      ).rejects.toThrow("Invalid publish annotated version response");
     } finally {
       warning.mockRestore();
     }

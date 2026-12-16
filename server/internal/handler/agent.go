@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"io"
 	"log/slog"
 	"net/http"
@@ -360,7 +360,7 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
-	Preannotation             *pa.Batch              `json:"preannotation,omitempty"`
+	CapabilityPolicy          *agentpolicy.Snapshot  `json:"capability_policy,omitempty"`
 	NativeInputTaskID         string                 `json:"native_input_task_id,omitempty"`
 	CapabilityProtocolVersion string                 `json:"capability_protocol_version,omitempty"`
 	RequiredCapabilities      []string               `json:"required_capabilities,omitempty"`

@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/harness"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
 func TestHarnessDistributionRestrictedMCP(t *testing.T) {
+	const submitToolName = "pa_submit_draft"
 	root := os.Getenv("MULTICA_TEST_HARNESS_DIR")
 	if root == "" {
 		t.Skip("managed fake-model distribution not supplied")
@@ -49,14 +49,13 @@ func TestHarnessDistributionRestrictedMCP(t *testing.T) {
 			w.WriteHeader(202)
 			return
 		case "tools/list":
-			tool := pa.SubmitTool()
-			result = map[string]any{"tools": []any{map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": tool.Parameters}}}
+			result = map[string]any{"tools": []any{map[string]any{"name": submitToolName, "description": "Submit annotation draft results.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"status": map[string]any{"type": "string"}, "boxes": map[string]any{"type": "array", "items": map[string]any{"type": "object"}}}}}}}
 		case "tools/call":
 			var call struct {
 				Name string `json:"name"`
 			}
 			json.Unmarshal(req.Params, &call)
-			if call.Name != pa.SubmitToolName {
+			if call.Name != submitToolName {
 				t.Error("wrong MCP tool")
 			}
 			submits.Add(1)
@@ -66,7 +65,7 @@ func TestHarnessDistributionRestrictedMCP(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
 	}))
 	defer mcp.Close()
-	name := "mcp__multica__" + pa.SubmitToolName
+	name := "mcp__multica__" + submitToolName
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Messages []map[string]any `json:"messages"`

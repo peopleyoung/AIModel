@@ -856,10 +856,6 @@ func main() {
 	// missing because of an unusual partial-migration state — by
 	// logging them on the tick that fails and retrying on the next
 	// cycle, so a temporary outage does not crash the server.
-	if err := h.ConfigurePreannotation(os.Getenv("MULTICA_PREANNOTATION_CONNECTIONS_JSON")); err != nil {
-		slog.Error("invalid preannotation configuration")
-		os.Exit(1)
-	}
 	schedulerMgr := scheduler.NewManager(pool, scheduler.Options{})
 	if len(trainingService.Executors) > 0 {
 		if err := schedulerMgr.Register(scheduler.AssetTrainingJob(trainingService)); err != nil {
@@ -870,12 +866,6 @@ func main() {
 	if h.AssetTransfers != nil {
 		if err := schedulerMgr.Register(scheduler.AssetCleanupJob(h.AssetTransfers)); err != nil {
 			slog.Error("scheduler: register asset cleanup", "error", err)
-			os.Exit(1)
-		}
-	}
-	if h.Preannotation != nil {
-		if err := schedulerMgr.Register(scheduler.PreannotationJob(h.Preannotation)); err != nil {
-			slog.Error("scheduler: register preannotation", "error", err)
 			os.Exit(1)
 		}
 	}

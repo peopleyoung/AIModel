@@ -5,31 +5,36 @@ import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
 import {
-  annotationDatasetsSchema,
-  annotationRegistrationSchema,
-  annotationResultSchema,
-  ontologyActionSchema,
-  ontologyAgentConfigSchema,
-  ontologyExtractionSchema,
-  publishedOntologiesSchema,
-  publishedOntologySchema,
-  type OntologyAgentConfig,
-  type OntologyAction,
-  type OntologyExtraction,
-  type PublishedOntologies,
-  type PublishedOntology,
-  type AnnotationDatasets,
-  type AnnotationRegistration,
-  type AnnotationResult,
-} from "./ontology-schema";
+  agentCapabilityPolicySchema,
+  annotationSpecRecordSchema,
+  annotationSpecSummarySchema,
+  annotationTaskItemSchema,
+  annotationTaskSchema,
+  assetImportProposalSchema,
+  assetZipCommitResultSchema,
+  assetZipPreviewSchema,
+  capabilityPolicyTemplateSchema,
+  publishAnnotatedVersionSchema,
+  type AgentCapabilityPolicy,
+  type AnnotationMark,
+  type AnnotationSpecPayload,
+  type AnnotationSpecRecord,
+  type AnnotationSpecSummary,
+  type AnnotationTask,
+  type AnnotationTaskItem,
+  type AssetImportProposal,
+  type AssetZipCommitResult,
+  type AssetZipPreview,
+  type CapabilityPolicyMode,
+  type CapabilityPolicyTemplate,
+  type PublishAnnotatedVersionResult,
+} from "../annotations";
 import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
 import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
 import type { ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
-import type { CreatePreannotationInput, PreannotationProgress } from "../types/preannotation";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
-import { PreannotationProgressSchema } from "./schemas";
 import type { InboxFilters } from "../inbox/filter-store";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { configStore } from "../config";
@@ -1373,27 +1378,6 @@ export class ApiClient {
 
   async createIssueWakeup(issueId: string, input: IssueWakeupInput): Promise<void> {
     await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups`, { method: "POST", body: JSON.stringify(input) });
-  }
-
-  async listPreannotation(issueId: string): Promise<PreannotationProgress[]> {
-    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation`);
-    const parsed = parseWithFallback<PreannotationProgress[] | null>(raw, PreannotationProgressSchema.array(), null, { endpoint: "GET /api/issues/:id/preannotation" });
-    if (!parsed) throw new Error("Could not load preannotation progress");
-    return parsed;
-  }
-
-  async createPreannotation(issueId: string, input: CreatePreannotationInput): Promise<PreannotationProgress> {
-    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation`, { method:"POST", body:JSON.stringify(input) });
-    const parsed = parseWithFallback<PreannotationProgress | null>(raw, PreannotationProgressSchema, null, { endpoint: "POST /api/issues/:id/preannotation" });
-    if (!parsed) throw new Error("Could not create preannotation workflow");
-    return parsed;
-  }
-
-  async controlPreannotation(issueId:string,workflowId:string,action:"pause"|"resume"|"cancel"):Promise<PreannotationProgress>{
-    const raw=await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/preannotation/${encodeURIComponent(workflowId)}/${action}`,{method:"POST"});
-    const parsed=parseWithFallback<PreannotationProgress|null>(raw,PreannotationProgressSchema,null,{endpoint:"POST /api/issues/:id/preannotation/:id/:action"});
-    if(!parsed)throw new Error("Could not update preannotation workflow");
-    return parsed;
   }
 
   async listIssueSystemWakeups(issueId: string): Promise<SystemWakeup[]> {
@@ -3255,66 +3239,224 @@ export class ApiClient {
     return out;
   }
 
-  async getAgentOntology(agentId: string) {
-    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
+  async listCapabilityPolicies(): Promise<CapabilityPolicyTemplate[]> {
+    const endpoint = "/api/capability-policies";
+    const raw = await this.fetch<{ policies?: unknown }>(endpoint);
+    return parseWithFallback<CapabilityPolicyTemplate[]>(raw?.policies ?? [], capabilityPolicyTemplateSchema.array(), [], { endpoint });
   }
 
-  async saveAgentOntology(agentId: string, config: OntologyAgentConfig) {
-    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "PUT", body: JSON.stringify(config) });
-    const saved = parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
-    if (!saved) throw new Error("Invalid ontology configuration response");
+  async getAgentCapabilityPolicy(agentId: string): Promise<AgentCapabilityPolicy | null> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policy`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<AgentCapabilityPolicy | null>(raw, agentCapabilityPolicySchema.nullable(), null, { endpoint });
+  }
+
+  async saveAgentCapabilityPolicy(
+    agentId: string,
+    input: { policy_id: string; mode: CapabilityPolicyMode; project_id?: string; overrides?: Record<string, unknown> },
+  ): Promise<AgentCapabilityPolicy> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policy`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "PUT", body: JSON.stringify(input) });
+    const saved = parseWithFallback<AgentCapabilityPolicy | null>(raw, agentCapabilityPolicySchema.nullable(), null, { endpoint });
+    if (!saved) throw new Error("Invalid capability policy response");
     return saved;
   }
 
-  async listPublishedOntologies(workspaceId: string, projectId: string) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies`;
-    const raw = await this.fetch<unknown>(`${endpoint}?project_id=${encodeURIComponent(projectId)}`);
-    return parseWithFallback<PublishedOntologies>(raw, publishedOntologiesSchema, [], { endpoint });
+  async previewAssetZipImport(
+    wsId: string,
+    assetId: string,
+    versionId: string,
+    attachmentId: string,
+    prefixDir = "",
+    role = "data",
+    signal?: AbortSignal,
+  ): Promise<AssetZipPreview> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/zip-imports/preview`;
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ attachment_id: attachmentId, prefix_dir: prefixDir, role }),
+      signal,
+    });
+    const out = parseWithFallback<AssetZipPreview | null>(raw, assetZipPreviewSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid ZIP preview response");
+    return out;
   }
 
-  async getPublishedOntology(workspaceId: string, versionId: string) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies/${encodeURIComponent(versionId)}`;
+  async commitAssetZipImport(
+    wsId: string,
+    assetId: string,
+    versionId: string,
+    input: { previewToken: string } | { file: File; prefixDir?: string; role?: string },
+    signal?: AbortSignal,
+  ): Promise<AssetZipCommitResult> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/zip-imports/commit`;
+    let raw: unknown;
+    if ("previewToken" in input) {
+      raw = await this.fetch<unknown>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ preview_token: input.previewToken }),
+        signal,
+      });
+    } else {
+      const form = new FormData();
+      form.append("file", input.file);
+      if (input.prefixDir) form.append("prefix_dir", input.prefixDir);
+      if (input.role) form.append("role", input.role);
+      raw = await this.fetch<unknown>(endpoint, { method: "POST", body: form, signal });
+    }
+    const out = parseWithFallback<AssetZipCommitResult | null>(raw, assetZipCommitResultSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid ZIP commit response");
+    return out;
+  }
+
+  async listAssetImportProposals(chatSessionId = "", status = "pending"): Promise<AssetImportProposal[]> {
+    const params = new URLSearchParams();
+    if (chatSessionId) params.set("chat_session_id", chatSessionId);
+    if (status) params.set("status", status);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const endpoint = `/api/asset-import-proposals${qs}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<AssetImportProposal[]>(raw?.items ?? [], assetImportProposalSchema.array(), [], { endpoint });
+  }
+
+  async confirmAssetImportProposal(
+    proposalId: string,
+    overrides?: { name?: string; version_label?: string; project_id?: string; auto_publish?: boolean },
+  ): Promise<{ asset_id: string; version_id: string; imported_count: number; publication_status: string; verification_status: string }> {
+    const endpoint = `/api/asset-import-proposals/${encodeURIComponent(proposalId)}/confirm`;
+    return this.fetch(endpoint, { method: "POST", body: JSON.stringify(overrides ?? {}) });
+  }
+
+  async dismissAssetImportProposal(proposalId: string): Promise<void> {
+    await this.fetch(`/api/asset-import-proposals/${encodeURIComponent(proposalId)}/dismiss`, { method: "POST" });
+  }
+
+  async getAnnotationSpec(wsId: string, assetId: string, versionId: string): Promise<AnnotationSpecSummary> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/annotation-spec`;
     const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<PublishedOntology | null>(raw, publishedOntologySchema.nullable(), null, { endpoint });
+    const out = parseWithFallback<AnnotationSpecSummary | null>(raw, annotationSpecSummarySchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid annotation spec response");
+    return out;
   }
 
-  async getChatOntology(sessionId: string) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<OntologyExtraction | null>(raw, ontologyExtractionSchema.nullable(), null, { endpoint });
+  async saveAnnotationSpec(wsId: string, assetId: string, versionId: string, spec: AnnotationSpecPayload): Promise<AnnotationSpecRecord> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/annotation-spec`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(spec) });
+    const out = parseWithFallback<AnnotationSpecRecord | null>(raw, annotationSpecRecordSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid annotation spec save response");
+    return out;
   }
 
-  async updateChatOntology(sessionId: string, command: { action: string; revision: number; arguments?: Record<string, unknown> }) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
-    const result = parseWithFallback<OntologyAction | null>(raw, ontologyActionSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid ontology action response");
-    return result;
+  async listAnnotationTasks(filters?: Record<string, string>): Promise<AnnotationTask[]> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters ?? {})) {
+      if (v) params.set(k, v);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const endpoint = `/api/annotation-tasks${qs}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<AnnotationTask[]>(raw?.items ?? [], annotationTaskSchema.array(), [], { endpoint });
   }
 
-  async listChatAnnotationDatasets(sessionId: string) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify({ action: "list", version_id: "" }) });
-    return parseWithFallback<AnnotationDatasets>(raw, annotationDatasetsSchema, [], { endpoint });
+  async createAnnotationTask(input: {
+    asset_id: string;
+    version_id: string;
+    title: string;
+    annotator_id: string;
+    reviewer_id: string;
+    file_ids?: string[];
+    spec?: AnnotationSpecPayload;
+    operation_id?: string;
+  }): Promise<{ task: AnnotationTask; items: AnnotationTaskItem[] }> {
+    const endpoint = "/api/annotation-tasks";
+    const raw = await this.fetch<{ task?: unknown; items?: unknown }>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const task = parseWithFallback<AnnotationTask | null>(raw?.task, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid annotation task creation response");
+    const items = parseWithFallback<AnnotationTaskItem[]>(raw?.items ?? [], annotationTaskItemSchema.array(), [], { endpoint });
+    return { task, items };
   }
 
-  async chatAnnotation(sessionId: string, command: { action: string; version_id: string } & Record<string, unknown>) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
-    const result = parseWithFallback<AnnotationResult | null>(raw, annotationResultSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid annotation response");
-    return result;
+  async confirmAnnotationTask(taskId: string): Promise<AnnotationTask> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/confirm`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const task = parseWithFallback<AnnotationTask | null>(raw, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid confirm task response");
+    return task;
   }
 
-  async registerAnnotationDataset(workspaceId: string, assetId: string, versionId: string, input: Record<string, unknown>) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/annotation`;
+  async cancelAnnotationTask(taskId: string): Promise<AnnotationTask> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/cancel`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const task = parseWithFallback<AnnotationTask | null>(raw, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid cancel task response");
+    return task;
+  }
+
+  async getAnnotationTask(taskId: string): Promise<{ task: AnnotationTask; events: unknown[] }> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}`;
+    const raw = await this.fetch<{ task?: unknown; events?: unknown[] }>(endpoint);
+    const task = parseWithFallback<AnnotationTask | null>(raw?.task, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid annotation task response");
+    return { task, events: Array.isArray(raw?.events) ? raw.events : [] };
+  }
+
+  async listAnnotationTaskItems(taskId: string, status = "", limit = 500, offset = 0): Promise<AnnotationTaskItem[]> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) params.set("status", status);
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/items?${params.toString()}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<AnnotationTaskItem[]>(raw?.items ?? [], annotationTaskItemSchema.array(), [], { endpoint });
+  }
+
+  async saveAnnotationTaskItem(
+    taskId: string,
+    itemId: string,
+    input: { revision: number; is_negative: boolean; marks: AnnotationMark[] },
+  ): Promise<{ item: AnnotationTaskItem; task: AnnotationTask }> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}`;
+    const raw = await this.fetch<{ item?: unknown; task?: unknown }>(endpoint, { method: "PUT", body: JSON.stringify(input) });
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw?.item, annotationTaskItemSchema.nullable(), null, { endpoint });
+    const task = parseWithFallback<AnnotationTask | null>(raw?.task, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!item || !task) throw new Error("Invalid save annotation item response");
+    return { item, task };
+  }
+
+  async uploadAnnotationMask(taskId: string, itemId: string, pngBlob: Blob): Promise<{ object_key: string; sha256: string; size_bytes: number; width: number; height: number }> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}/mask`;
+    return this.fetch(endpoint, { method: "POST", body: pngBlob, headers: { "Content-Type": "image/png" } });
+  }
+
+  async submitAnnotationTask(taskId: string): Promise<AnnotationTask> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/submit`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const task = parseWithFallback<AnnotationTask | null>(raw, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid submit task response");
+    return task;
+  }
+
+  async reviewAnnotationTaskItem(taskId: string, itemId: string, input: { approve: boolean; note: string }): Promise<{ item: AnnotationTaskItem; task: AnnotationTask }> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}/review`;
+    const raw = await this.fetch<{ item?: unknown; task?: unknown }>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw?.item, annotationTaskItemSchema.nullable(), null, { endpoint });
+    const task = parseWithFallback<AnnotationTask | null>(raw?.task, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!item || !task) throw new Error("Invalid item review response");
+    return { item, task };
+  }
+
+  async reviewAnnotationTask(taskId: string, input: { approve: boolean; approve_all_items?: boolean; note: string }): Promise<AnnotationTask> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/review`;
     const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
-    const result = parseWithFallback<AnnotationRegistration | null>(raw, annotationRegistrationSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid annotation dataset response");
-    return result;
+    const task = parseWithFallback<AnnotationTask | null>(raw, annotationTaskSchema.nullable(), null, { endpoint });
+    if (!task) throw new Error("Invalid task review response");
+    return task;
+  }
+
+  async publishAnnotatedVersion(taskId: string, input: { version_label: string; source_summary?: string }): Promise<PublishAnnotatedVersionResult> {
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/publish-version`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const out = parseWithFallback<PublishAnnotatedVersionResult | null>(raw, publishAnnotatedVersionSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid publish annotated version response");
+    return out;
   }
 
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {

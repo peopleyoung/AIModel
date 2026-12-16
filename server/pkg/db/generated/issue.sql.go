@@ -481,13 +481,6 @@ const deleteIssue = `-- name: DeleteIssue :exec
 WITH target AS (
     SELECT issue.id FROM issue WHERE issue.id = $1 AND issue.workspace_id = $2
 ),
-cleared_preannotation_units AS (
- DELETE FROM preannotation_unit WHERE workspace_id=$2 AND workflow_id IN (SELECT id FROM preannotation_workflow WHERE issue_id IN (SELECT id FROM target))
-), cleared_preannotation_items AS (
- DELETE FROM preannotation_item WHERE workflow_id IN (SELECT id FROM preannotation_workflow WHERE workspace_id=$2 AND issue_id IN (SELECT id FROM target))
-), cleared_preannotation_workflows AS (
- DELETE FROM preannotation_workflow WHERE workspace_id=$2 AND issue_id IN (SELECT id FROM target)
-),
 cleared_wakeup_receipts AS (
  DELETE FROM issue_wakeup_receipt WHERE wakeup_id IN (SELECT id FROM issue_wakeup WHERE issue_id IN (SELECT target.id FROM target))
 ),

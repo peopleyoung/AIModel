@@ -1,6 +1,6 @@
 "use client";
 
-import { ChatOntology } from "../ontology/chat-ontology";
+import { ChatProposals } from "./components/chat-proposals";
 import { useEffect, useRef, useState } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import { ArrowLeft, MessageSquare } from "lucide-react";
@@ -339,12 +339,10 @@ export function ChatPage() {
       />
 
       {c.currentSession && c.currentSession.creator_id === c.user?.id && (
-        <ChatOntology
-          key={`ontology:${c.currentSession.id}`}
+        <ChatProposals
+          key={`proposals:${c.currentSession.id}`}
           workspaceId={c.wsId}
           sessionId={c.currentSession.id}
-          agentId={c.currentSession.agent_id}
-          projectId={c.currentSession.project_id}
           running={Boolean(c.pendingTaskId)}
         />
       )}

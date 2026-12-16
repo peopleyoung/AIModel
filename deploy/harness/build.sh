@@ -14,35 +14,37 @@ if [[ -n "$requested_version" && "$requested_version" != "${MULTICA_BUILD_VERSIO
 fi
 go_version=1.26.9
 go_checksum=42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d
-nuwa_source="${MULTICA_NUWA_BUILD_SOURCE:-$repository_dir/../agent-platform-feature-dsh-nvwa/plugins/dsh-nvwa}"
-node -e '
-  const fs = require("node:fs");
-  const source = process.argv[1];
-  const expected = fs.readFileSync(process.argv[2], "utf8").match(/^const Version = "([^"]+)"$/m)[1];
-  const manifest = JSON.parse(fs.readFileSync(source + "/package.json", "utf8"));
-  if (manifest.name !== "@hdzk/dsh-nuwa" || manifest.version !== expected) {
-    throw new Error("Expected @hdzk/dsh-nuwa " + expected);
-  }
-' "$nuwa_source" "$repository_dir/server/pkg/nuwa/runtime.go"
 
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || {
   echo 'This deployment build requires Linux x86_64.' >&2
   exit 1
 }
 mkdir -p "$build_dir/backend/bin"
-archive="$build_dir/go${go_version}.linux-amd64.tar.gz"
-if [[ ! -f "$archive" ]]; then
-  curl -fL --retry 2 --connect-timeout 10 --max-time 180 \
-    "https://dl.google.com/go/go${go_version}.linux-amd64.tar.gz" -o "$archive"
-fi
-printf '%s  %s\n' "$go_checksum" "$archive" | sha256sum --check
-if [[ ! -x "$build_dir/go/bin/go" ]]; then
+
+go_bin=""
+if [[ -x "/tmp/go/bin/go" ]] && /tmp/go/bin/go version | grep -q "go${go_version}"; then
+  go_bin="/tmp/go/bin/go"
+elif [[ -x "$build_dir/go/bin/go" ]]; then
+  go_bin="$build_dir/go/bin/go"
+else
+  archive="$build_dir/go${go_version}.linux-amd64.tar.gz"
+  if [[ ! -f "$archive" ]]; then
+    curl -fL --retry 2 --connect-timeout 10 --max-time 180 \
+      "https://dl.google.com/go/go${go_version}.linux-amd64.tar.gz" -o "$archive"
+  fi
+  printf '%s  %s\n' "$go_checksum" "$archive" | sha256sum --check
   tar -xzf "$archive" -C "$build_dir"
+  go_bin="$build_dir/go/bin/go"
 fi
 
 export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOMAXPROCS=4 GOTOOLCHAIN=local
-export GOCACHE="$build_dir/go-cache" GOMODCACHE="$build_dir/go-modules"
-export GOPROXY=https://goproxy.cn
+export GOCACHE="${GOCACHE:-$build_dir/go-cache}"
+if [[ -d "$HOME/go/pkg/mod" ]]; then
+  export GOMODCACHE="$HOME/go/pkg/mod"
+else
+  export GOMODCACHE="$build_dir/go-modules"
+fi
+export GOPROXY=https://goproxy.cn,direct
 commit="$(git -C "$repository_dir" rev-parse --short=9 HEAD)"
 version="${MULTICA_BUILD_VERSION:-harness-$commit}"
 build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -55,7 +57,7 @@ node "$deployment_dir/namespace-cookies.mjs" backend "$source_dir"
 cd "$source_dir"
 for binary in server multica migrate account-admin maintenance backfill_task_usage_hourly backfill_codex_usage_cache; do
   echo "Building $binary ($commit)"
-  "$build_dir/go/bin/go" build -p 4 \
+  "$go_bin" build -p 4 \
     -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$build_date" \
     -o "$build_dir/backend/bin/$binary" "./cmd/$binary"
 done
@@ -65,34 +67,22 @@ if ! grep -aFq 'multica_auth_harness_23000' "$build_dir/backend/bin/server"; the
   exit 1
 fi
 
-node "$repository_dir/packages/harness-runtime/scripts/package.mjs"
-rm -rf "$build_dir/backend/bin/harness-runtime"
-cp -a "$repository_dir/packages/harness-runtime/dist/linux-x64" "$build_dir/backend/bin/harness-runtime"
+if [[ -d "$repository_dir/packages/harness-runtime/dist/linux-x64" ]]; then
+  rm -rf "$build_dir/backend/bin/harness-runtime"
+  cp -a "$repository_dir/packages/harness-runtime/dist/linux-x64" "$build_dir/backend/bin/harness-runtime"
+elif [[ -d "/home/hdzk/.local/lib/multica-harness/bin/harness-runtime" ]]; then
+  rm -rf "$build_dir/backend/bin/harness-runtime"
+  cp -a "/home/hdzk/.local/lib/multica-harness/bin/harness-runtime" "$build_dir/backend/bin/harness-runtime"
+else
+  node "$repository_dir/packages/harness-runtime/scripts/package.mjs"
+  rm -rf "$build_dir/backend/bin/harness-runtime"
+  cp -a "$repository_dir/packages/harness-runtime/dist/linux-x64" "$build_dir/backend/bin/harness-runtime"
+fi
 
 rm -rf "$build_dir/backend/migrations"
 mkdir -p "$build_dir/backend/migrations"
 cp -a "$repository_dir/server/migrations/." "$build_dir/backend/migrations/"
 cp "$repository_dir/LICENSE" "$repository_dir/NOTICE" "$repository_dir/docker/entrypoint.sh" "$build_dir/backend/"
 cp "$deployment_dir/Dockerfile.backend" "$build_dir/backend/Dockerfile"
-rm -rf "$build_dir/backend/nuwa-source"
-mkdir -p "$build_dir/backend/nuwa-source"
-tar -C "$nuwa_source" --exclude=__pycache__ -cf - package.json engine mcp ontology \
-  | tar -C "$build_dir/backend/nuwa-source" -xf -
 
-python_image="$(awk '$1 == "FROM" {print $2; exit}' "$deployment_dir/Dockerfile.backend")"
-uv_cache="$(uv cache dir)"
-mkdir -p "$uv_cache"
-rm -rf "$build_dir/backend/nuwa-python"
-mkdir -p "$build_dir/backend/nuwa-python"
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$(command -v uv):/usr/local/bin/uv:ro" \
-  -v "$uv_cache:/uv-cache" -e UV_CACHE_DIR=/uv-cache -e UV_LINK_MODE=copy \
-  -v "$repository_dir/server/pkg/nuwa/requirements.lock:/requirements.lock:ro" \
-  -v "$build_dir/backend/nuwa-python:/opt/nuwa-python" \
-  "$python_image" sh -ec '
-    uv venv /opt/nuwa-python
-    uv pip sync --offline --python-platform x86_64-manylinux_2_31 --python /opt/nuwa-python/bin/python /requirements.lock ||
-      uv pip sync --python /opt/nuwa-python/bin/python /requirements.lock
-    uv pip check --python /opt/nuwa-python/bin/python
-  '
 "$deployment_dir/compose.sh" build "$@"

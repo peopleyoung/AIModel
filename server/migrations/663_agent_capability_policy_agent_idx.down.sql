@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS agent_capability_policy_agent_idx;

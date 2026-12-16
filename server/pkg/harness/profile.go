@@ -20,6 +20,7 @@ type Profile struct {
 	ContextTokens, MaxOutputTokens              int64
 	ImageInput                                  bool
 	Preannotation                               bool
+	StrictPolicy                                bool
 	ConnectionTest                              bool
 	Permissions                                 Config
 	MCP                                         json.RawMessage
@@ -61,7 +62,7 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 	// Only task-selected business credentials are explicitly forwarded. The model
 	// gateway key stays in the parent and is scrubbed by upstream subprocesses.
 	row("tool-skill", map[string]any{})
-	if p.Preannotation || p.ConnectionTest {
+	if p.Preannotation || p.StrictPolicy || p.ConnectionTest {
 		for _, id := range []string{"tool-skill", "skill-filesystem", "tool-fs", "tool-fs-search", "tool-working-directory"} {
 			rows = append(rows, map[string]any{"id": id, "disabled": true})
 		}
@@ -86,7 +87,7 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 	row("llm-pi-ai", map[string]any{"providers": map[string]any{"multica": provider}})
 	lifecycle := map[string]any{"id": "multica-lifecycle", "name": d.Lifecycle}
 	lifecycleConfig := map[string]any{}
-	if p.Permissions.Shell && !p.Preannotation {
+	if p.Permissions.Shell && !p.Preannotation && !p.StrictPolicy {
 		names := []string{}
 		for _, name := range p.ShellEnvNames {
 			upper := strings.ToUpper(name)
@@ -97,6 +98,18 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 		}
 		sort.Strings(names)
 		lifecycleConfig["shellEnvNames"] = names
+	}
+	if p.StrictPolicy {
+		if len(p.AllowedTools) == 0 {
+			return nil, errors.New("strict policy requires an explicit tool allowlist")
+		}
+		lifecycleConfig["allowedTools"] = append([]string{}, p.AllowedTools...)
+	}
+	if p.StrictPolicy {
+		if len(p.AllowedTools) == 0 {
+			return nil, errors.New("strict policy requires an explicit tool allowlist")
+		}
+		lifecycleConfig["allowedTools"] = append([]string{}, p.AllowedTools...)
 	}
 	if p.Preannotation {
 		if len(p.AllowedTools) != 1 {

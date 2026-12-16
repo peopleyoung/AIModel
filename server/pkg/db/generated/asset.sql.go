@@ -358,6 +358,83 @@ func (q *Queries) GetAssetVersion(ctx context.Context, arg GetAssetVersionParams
 	return i, err
 }
 
+const getAssetVersionByID = `-- name: GetAssetVersionByID :one
+SELECT id, workspace_id, asset_id, label, revision, publication_status, verification_status, review_status, metadata, source_summary, manifest_digest, verified_at, created_by, created_at, published_at FROM asset_version WHERE workspace_id=$1 AND id=$2
+`
+
+type GetAssetVersionByIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetAssetVersionByID(ctx context.Context, arg GetAssetVersionByIDParams) (AssetVersion, error) {
+	row := q.db.QueryRow(ctx, getAssetVersionByID, arg.WorkspaceID, arg.ID)
+	var i AssetVersion
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AssetID,
+		&i.Label,
+		&i.Revision,
+		&i.PublicationStatus,
+		&i.VerificationStatus,
+		&i.ReviewStatus,
+		&i.Metadata,
+		&i.SourceSummary,
+		&i.ManifestDigest,
+		&i.VerifiedAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
+const listAllAssetVersionImageFiles = `-- name: ListAllAssetVersionImageFiles :many
+SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file
+WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND content_type LIKE 'image/%'
+ORDER BY relative_path ASC LIMIT 2000
+`
+
+type ListAllAssetVersionImageFilesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AssetID     pgtype.UUID `json:"asset_id"`
+	VersionID   pgtype.UUID `json:"version_id"`
+}
+
+func (q *Queries) ListAllAssetVersionImageFiles(ctx context.Context, arg ListAllAssetVersionImageFilesParams) ([]AssetFile, error) {
+	rows, err := q.db.Query(ctx, listAllAssetVersionImageFiles, arg.WorkspaceID, arg.AssetID, arg.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssetFile{}
+	for rows.Next() {
+		var i AssetFile
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AssetID,
+			&i.VersionID,
+			&i.RelativePath,
+			&i.Role,
+			&i.SizeBytes,
+			&i.Sha256,
+			&i.ContentType,
+			&i.VerificationStatus,
+			&i.MediaWidth,
+			&i.MediaHeight,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAssetAudit = `-- name: ListAssetAudit :many
 SELECT id, workspace_id, asset_id, version_id, actor_id, action, revision, created_at FROM asset_audit WHERE workspace_id=$1 AND asset_id=$2
 AND ($3::uuid IS NULL OR (created_at,id) < ($4::timestamptz,$3::uuid))
@@ -408,7 +485,7 @@ func (q *Queries) ListAssetAudit(ctx context.Context, arg ListAssetAuditParams) 
 }
 
 const listAssetFiles = `-- name: ListAssetFiles :many
-SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status FROM asset_file WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3
+SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3
 AND ($4::text IS NULL OR relative_path > $4::text)
 ORDER BY relative_path LIMIT $5
 `
@@ -447,6 +524,8 @@ func (q *Queries) ListAssetFiles(ctx context.Context, arg ListAssetFilesParams) 
 			&i.Sha256,
 			&i.ContentType,
 			&i.VerificationStatus,
+			&i.MediaWidth,
+			&i.MediaHeight,
 		); err != nil {
 			return nil, err
 		}
@@ -461,7 +540,7 @@ func (q *Queries) ListAssetFiles(ctx context.Context, arg ListAssetFilesParams) 
 const listAssetLocations = `-- name: ListAssetLocations :many
 SELECT l.id, l.workspace_id, l.asset_id, l.version_id, l.kind, l.reference_id, l.node, l.path, l.description, l.availability, l.checked_at, l.created_at, (l.reference_id IS NULL OR EXISTS (
  SELECT 1 FROM issue i WHERE l.kind='issue' AND i.id=l.reference_id AND i.workspace_id=l.workspace_id
- UNION ALL SELECT 1 FROM preannotation_workflow p WHERE l.kind='preannotation' AND p.id=l.reference_id AND p.workspace_id=l.workspace_id
+ UNION ALL SELECT 1 FROM annotation_task t WHERE l.kind='preannotation' AND t.id=l.reference_id AND t.workspace_id=l.workspace_id
  UNION ALL SELECT 1 FROM project_resource r WHERE l.kind='project_resource' AND r.id=l.reference_id AND r.workspace_id=l.workspace_id
 ))::boolean AS source_reference_exists
 FROM asset_location l WHERE l.workspace_id=$1 AND l.asset_id=$2 AND l.version_id=$3 ORDER BY l.id
@@ -845,6 +924,54 @@ func (q *Queries) LockAsset(ctx context.Context, arg LockAssetParams) (Asset, er
 	return i, err
 }
 
+const markAssetVersionPublishedApproved = `-- name: MarkAssetVersionPublishedApproved :one
+UPDATE asset_version
+SET publication_status='published',
+    published_at=COALESCE(published_at, now()),
+    verification_status='verified',
+    verified_at=COALESCE(verified_at, now()),
+    manifest_digest=$4,
+    review_status='approved',
+    revision=revision+1
+WHERE workspace_id=$1 AND asset_id=$2 AND id=$3
+RETURNING id, workspace_id, asset_id, label, revision, publication_status, verification_status, review_status, metadata, source_summary, manifest_digest, verified_at, created_by, created_at, published_at
+`
+
+type MarkAssetVersionPublishedApprovedParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	AssetID        pgtype.UUID `json:"asset_id"`
+	ID             pgtype.UUID `json:"id"`
+	ManifestDigest pgtype.Text `json:"manifest_digest"`
+}
+
+func (q *Queries) MarkAssetVersionPublishedApproved(ctx context.Context, arg MarkAssetVersionPublishedApprovedParams) (AssetVersion, error) {
+	row := q.db.QueryRow(ctx, markAssetVersionPublishedApproved,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.ID,
+		arg.ManifestDigest,
+	)
+	var i AssetVersion
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AssetID,
+		&i.Label,
+		&i.Revision,
+		&i.PublicationStatus,
+		&i.VerificationStatus,
+		&i.ReviewStatus,
+		&i.Metadata,
+		&i.SourceSummary,
+		&i.ManifestDigest,
+		&i.VerifiedAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
 const publishAssetVersion = `-- name: PublishAssetVersion :one
 UPDATE asset_version SET publication_status='published',published_at=now(),revision=revision+1
 WHERE workspace_id=$1 AND asset_id=$2 AND id=$3 AND revision=$4 AND publication_status='draft' RETURNING id, workspace_id, asset_id, label, revision, publication_status, verification_status, review_status, metadata, source_summary, manifest_digest, verified_at, created_by, created_at, published_at
@@ -946,10 +1073,36 @@ func (q *Queries) UpdateAssetDraft(ctx context.Context, arg UpdateAssetDraftPara
 	return i, err
 }
 
+const updateAssetFileDimensions = `-- name: UpdateAssetFileDimensions :exec
+UPDATE asset_file SET media_width=$5, media_height=$6
+WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND id=$4
+`
+
+type UpdateAssetFileDimensionsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AssetID     pgtype.UUID `json:"asset_id"`
+	VersionID   pgtype.UUID `json:"version_id"`
+	ID          pgtype.UUID `json:"id"`
+	MediaWidth  pgtype.Int4 `json:"media_width"`
+	MediaHeight pgtype.Int4 `json:"media_height"`
+}
+
+func (q *Queries) UpdateAssetFileDimensions(ctx context.Context, arg UpdateAssetFileDimensionsParams) error {
+	_, err := q.db.Exec(ctx, updateAssetFileDimensions,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.VersionID,
+		arg.ID,
+		arg.MediaWidth,
+		arg.MediaHeight,
+	)
+	return err
+}
+
 const validateAssetLocationReference = `-- name: ValidateAssetLocationReference :one
 SELECT EXISTS (
  SELECT 1 FROM issue i WHERE i.workspace_id=$1 AND i.id=$2 AND $3::text='issue'
- UNION ALL SELECT 1 FROM preannotation_workflow p WHERE p.workspace_id=$1 AND p.id=$2 AND $3::text='preannotation'
+ UNION ALL SELECT 1 FROM annotation_task t WHERE t.workspace_id=$1 AND t.id=$2 AND $3::text='preannotation'
  UNION ALL SELECT 1 FROM project_resource r WHERE r.workspace_id=$1 AND r.id=$2 AND $3::text='project_resource'
 ) AS valid
 `

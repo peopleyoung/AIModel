@@ -12,7 +12,8 @@
     "runtimes": "Runtimes",
     "skills": "Skills",
     "settings": "Settings",
-    "assets": "Assets"
+    "assets": "Assets",
+    "annotations": "Annotations"
   },
   "tab": {
     "issue": "Issue",
@@ -27,7 +28,8 @@
     "attachment": "Attachment",
     "create_agent": "Create Agent",
     "unknown": "Unknown page",
-    "asset": "Asset"
+    "asset": "Asset",
+    "annotation": "Annotation task"
   },
   "help": {
     "trigger": "Help",

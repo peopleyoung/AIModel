@@ -1583,13 +1583,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/register", h.DaemonRegister)
 		r.Get("/native/config", h.NativeModelConfig)
 		r.Post("/tasks/{taskId}/harness/{attempt}/{dispatch}/v1/*", h.HarnessModelProxy)
-		r.Post("/tasks/{taskId}/harness/preannotation/result", h.HarnessSubmitPreannotation)
 		r.Post("/tasks/{taskId}/harness/attachment", h.HarnessReadAttachment)
-		r.Post("/tasks/{taskId}/harness/ontology-tools", h.HarnessOntologyTools)
-		r.Post("/tasks/{taskId}/harness/ontology-read", h.HarnessReadOntology)
-		r.Post("/tasks/{taskId}/harness/ontology-mcp", h.HarnessOntologyRemoteTool)
-		r.Post("/tasks/{taskId}/harness/ontology", h.HarnessOntology)
 		r.Post("/tasks/{taskId}/harness/annotation", h.HarnessAnnotation)
+		r.Post("/tasks/{taskId}/harness/annotation/image", h.HarnessAnnotationImage)
+		r.Post("/tasks/{taskId}/harness/zip-inspect", h.HarnessInspectZipAttachment)
+		r.Post("/tasks/{taskId}/harness/capability-tools", h.HarnessCapabilityTools)
 		r.Post("/deregister", h.DaemonDeregister)
 		r.Post("/heartbeat", h.DaemonHeartbeat)
 		r.Get("/ws", h.DaemonWebSocket)
@@ -1771,8 +1769,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Delete("/", h.CancelAssetUpload)
 					})
 					r.Get("/models", h.ListWorkspaceModels)
-					r.Get("/ontologies", h.ListPublishedOntologies)
-					r.Get("/ontologies/{versionId}", h.GetPublishedOntology)
 					r.Route("/assets", func(r chi.Router) {
 						r.Get("/", h.ListAssets)
 						r.Post("/", h.CreateAsset)
@@ -1784,8 +1780,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Put("/{assetId}/versions/{versionId}", h.SaveAssetVersion)
 						r.Post("/{assetId}/versions/{versionId}/publish", h.PublishAssetVersion)
 						r.Get("/{assetId}/versions/{versionId}/files", h.ListAssetFiles)
-						r.Post("/{assetId}/versions/{versionId}/annotation", h.RegisterAnnotationDataset)
+						r.Post("/{assetId}/versions/{versionId}/annotation-spec", h.SaveAnnotationSpec)
+						r.Get("/{assetId}/versions/{versionId}/annotation-spec", h.GetAnnotationSpec)
 						r.Post("/{assetId}/versions/{versionId}/uploads", h.ReserveAssetUpload)
+						r.Post("/{assetId}/versions/{versionId}/zip-imports/preview", h.PreviewAssetZipImport)
+						r.Post("/{assetId}/versions/{versionId}/zip-imports/commit", h.CommitAssetZipImport)
 						r.Post("/{assetId}/versions/{versionId}/attachment-imports/preview", h.PreviewAssetAttachmentImport)
 						r.Get("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
 						r.Post("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
@@ -2063,6 +2062,46 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// --- Workspace-scoped routes (all require workspace membership) ---
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.RequireWorkspaceMember(queries))
+			r.Use(middleware.TaskPolicyGuard(queries))
+
+			// Shorthand member list that agents (task_token) can query without
+			// embedding a workspace UUID in the path. The handler falls back to
+			// ctxWorkspaceID so it works both under the workspace-member guard
+			// above and when reached by task-token requests.
+			r.Get("/api/members", h.ListMembersWithUser)
+
+			// Capability-policy listing (workspace-scoped, agent-owner/admin).
+			r.Get("/api/capability-policies", h.ListCapabilityPolicies)
+
+			// Asset import proposals: agent creates, human confirms/dismisses.
+			r.Route("/api/asset-import-proposals", func(r chi.Router) {
+				r.Get("/", h.ListAssetImportProposals)
+				r.Post("/{proposalId}/confirm", h.ConfirmAssetImportProposal)
+				r.Post("/{proposalId}/dismiss", h.DismissAssetImportProposal)
+			})
+
+			// Built-in annotation tasks.
+			r.Route("/api/annotation-tasks", func(r chi.Router) {
+				r.Get("/", h.ListAnnotationTasks)
+				r.Post("/", h.CreateAnnotationTask)
+				r.Route("/{taskId}", func(r chi.Router) {
+					r.Get("/", h.GetAnnotationTask)
+					r.Post("/confirm", h.ConfirmAnnotationTask)
+					r.Post("/cancel", h.CancelAnnotationTask)
+					r.Post("/submit", h.SubmitAnnotationTask)
+					r.Post("/review", h.ReviewAnnotationTask)
+					r.Post("/publish-version", h.PublishAnnotatedVersion)
+					r.Route("/items", func(r chi.Router) {
+						r.Get("/", h.ListAnnotationTaskItems)
+						r.Route("/{itemId}", func(r chi.Router) {
+							r.Put("/", h.SaveAnnotationTaskItem)
+							r.Post("/review", h.ReviewAnnotationTaskItem)
+							r.Post("/mask", h.UploadAnnotationMask)
+							r.Get("/mask", h.DownloadAnnotationMask)
+						})
+					})
+				})
+			})
 
 			// Assignee frequency
 			r.Get("/api/assignee-frequency", h.GetAssigneeFrequency)
@@ -2109,9 +2148,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/subscribe", h.SubscribeToIssue)
 					r.Post("/unsubscribe", h.UnsubscribeFromIssue)
 					r.Post("/unsubscribe/subtree", h.UnsubscribeFromIssueSubtree)
-					r.Get("/preannotation", h.ListPreannotation)
-					r.Post("/preannotation", h.CreatePreannotation)
-					r.Post("/preannotation/{workflowID}/{action}", h.ControlPreannotation)
 					r.Get("/wakeups", h.ListIssueWakeups)
 					r.Post("/wakeups", h.CreateIssueWakeup)
 					r.Put("/wakeups/{wakeupID}", h.CreateIssueWakeup)
@@ -2345,8 +2381,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// until it is added here, and the binding carries its own
 					// enabled toggle.
 					r.Get("/mcp-servers", h.ListAgentMcpServers)
-					r.Get("/ontology", h.GetAgentOntology)
-					r.Put("/ontology", h.SaveAgentOntology)
+					r.Get("/capability-policy", h.GetAgentCapabilityPolicy)
+					r.Put("/capability-policy", h.SaveAgentCapabilityPolicy)
 					r.Post("/mcp-servers", h.AddAgentMcpServer)
 					r.Put("/mcp-servers/{serverId}/enabled", h.SetAgentMcpServerEnabled)
 					r.Delete("/mcp-servers/{serverId}", h.RemoveAgentMcpServer)
@@ -2493,9 +2529,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/quick-actions/regenerate", h.RegenerateChatQuickActions)
 					r.Get("/messages", h.ListChatMessages)
 					r.Get("/messages/page", h.ListChatMessagesPage)
-					r.Get("/ontology", h.GetChatOntology)
-					r.Post("/ontology", h.UpdateChatOntology)
-					r.Post("/annotation", h.ChatAnnotation)
 					r.Get("/pending-task", h.GetPendingChatTask)
 					r.Delete("/queued-tasks", h.ClearQueuedChatTasks)
 					r.Post("/queued-tasks/{taskId}/prioritize", h.PrioritizeQueuedChatTask)

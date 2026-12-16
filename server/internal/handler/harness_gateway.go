@@ -156,9 +156,6 @@ func (h *Handler) loadHarnessRun(r *http.Request, taskID string, req harness.Cla
 	if resolved == "" || resolved != workspace {
 		return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("scope", "run workspace is unavailable")
 	}
-	if err := h.authorizePreannotationTask(r, task); err != nil {
-		return db.AgentTaskQueue{}, nativeAuthorizationDeniedError("preannotation", err.Error())
-	}
 	return task, nil
 }
 

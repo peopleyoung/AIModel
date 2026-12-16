@@ -9,7 +9,7 @@ import { renderWithI18n } from "../test/i18n";
 import { AssetsPage } from "./assets-page";
 import { AssetDetail } from "./asset-detail";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), commitZip: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn() }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/auth", () => ({ useAuthStore: Object.assign((selector: (s: { user: { id: string } }) => unknown) => selector({ user: { id: "u" } }), { getState: () => ({ user: { id: "u" } }) }) }));
 vi.mock("@multica/core/paths", async importOriginal => {
@@ -20,7 +20,7 @@ vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<
   getAssetTrainingCapabilities: vi.fn(async () => ({ enabled: false, runners: [] })), getAssetTrainingApproval: vi.fn(async () => ({ approval: null })), listAssetTrainingRuns: vi.fn(async () => ({ items: [], nextCursor: "" })), getAssetEvaluations: vi.fn(async () => ({ items: [] })),
   getBaseUrl: () => "", listAssets: mocks.list, getAsset: mocks.detail, listMembers: mocks.members, listProjects: mocks.projects,
   listAssetFiles: mocks.files, listAssetVersions: mocks.versions, publishAssetVersion: mocks.publish,
-  archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
+  archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, commitAssetZipImport: mocks.commitZip, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
 } }));
 vi.mock("@multica/core/assets", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/assets")>(), prepareAssetUpload: mocks.prepare, runAssetUpload: mocks.run, reserveDeclaredAssetUpload: mocks.reserveDeclaration }));
 vi.mock("../platform/download-url", () => ({ downloadURL: mocks.download }));
@@ -190,4 +190,29 @@ it("previews an attachment before confirming its declaration and copy", async ()
  await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Upload verified"));
  expect(mocks.reserveDeclaration).toHaveBeenCalledWith(expect.objectContaining({ declaration: file, attachmentPreviewToken: "preview.signature", detail, wsId: "ws" }));
  expect(mocks.importAttachment).toHaveBeenCalledWith("ws", "intent", "preview.signature", expect.any(AbortSignal));
+});
+
+it("imports a dataset ZIP in one step and auto-publishes for workspace admins", async () => {
+ mocks.storage.mockResolvedValue({ enabled: true, maxFileBytes: 100 * 1024 * 1024 });
+ mocks.create.mockResolvedValue({ asset: { ...detail.asset, id: "a-zip", name: "135" }, version: { ...detail.version, id: "v-zip", revision: 1 } });
+ mocks.commitZip.mockResolvedValue({ imported_count: 35, skipped_count: 0, total_bytes: 1024, verification_status: "verified", manifest_digest: "abc", files_managed: true });
+ mocks.detail.mockResolvedValue({ ...detail, asset: { ...detail.asset, id: "a-zip" }, version: { ...detail.version, id: "v-zip", revision: 2 } });
+ mocks.publish.mockResolvedValue({ ...detail.version, id: "v-zip", publicationStatus: "published" });
+
+ const { nav } = mount(<AssetsPage />);
+ fireEvent.click(await screen.findByRole("button", { name: /导入资产/ }));
+ const dialog = await screen.findByRole("dialog");
+ const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+ const zip = new File([new Uint8Array([0x50, 0x4b])], "135.zip", { type: "application/zip" });
+ fireEvent.change(fileInput, { target: { files: [zip] } });
+
+ expect(await within(dialog).findByDisplayValue("135")).toBeVisible();
+ fireEvent.click(within(dialog).getByRole("button", { name: "开始导入" }));
+
+ await waitFor(() => {
+   expect(mocks.create).toHaveBeenCalledWith("ws", expect.objectContaining({ kind: "dataset", name: "135" }));
+   expect(mocks.commitZip).toHaveBeenCalledWith("ws", "a-zip", "v-zip", { file: zip, role: "data" }, expect.any(AbortSignal));
+   expect(mocks.publish).toHaveBeenCalledWith("ws", "a-zip", "v-zip", 2);
+   expect(nav.push).toHaveBeenCalledWith("/ml/assets/a-zip?version=v-zip");
+ });
 });

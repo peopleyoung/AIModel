@@ -63,6 +63,18 @@ type AgentBuilderDraft struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AgentCapabilityPolicy struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	PolicyID    string             `json:"policy_id"`
+	Mode        string             `json:"mode"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	Config      []byte             `json:"config"`
+	Revision    pgtype.UUID        `json:"revision"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
 type AgentInvocationTarget struct {
 	ID         pgtype.UUID        `json:"id"`
@@ -179,7 +191,7 @@ type AgentTaskQueue struct {
 	CancelledByName           pgtype.Text `json:"cancelled_by_name"`
 	IssueSnapshot             []byte      `json:"issue_snapshot"`
 	NativeModelConfig         []byte      `json:"-"`
-	OntologyBinding           []byte      `json:"ontology_binding"`
+	CapabilityPolicySnapshot  []byte      `json:"capability_policy_snapshot"`
 }
 
 type AgentToLabel struct {
@@ -188,12 +200,83 @@ type AgentToLabel struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-type AnnotationDataset struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	AssetID     pgtype.UUID `json:"asset_id"`
-	VersionID   pgtype.UUID `json:"version_id"`
-	Records     []byte      `json:"records"`
+type AnnotationReviewEvent struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	ItemID       pgtype.UUID        `json:"item_id"`
+	ActorID      pgtype.UUID        `json:"actor_id"`
+	Action       string             `json:"action"`
+	TaskRevision int64              `json:"task_revision"`
+	Note         string             `json:"note"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type AnnotationSpec struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	AssetID       pgtype.UUID        `json:"asset_id"`
+	VersionID     pgtype.UUID        `json:"version_id"`
+	SpecVersion   string             `json:"spec_version"`
+	Instructions  string             `json:"instructions"`
+	GeometryTypes []string           `json:"geometry_types"`
+	Labels        []byte             `json:"labels"`
+	AllowEmpty    bool               `json:"allow_empty"`
+	Revision      int64              `json:"revision"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AnnotationTask struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ProjectID         pgtype.UUID        `json:"project_id"`
+	ChatSessionID     pgtype.UUID        `json:"chat_session_id"`
+	AssetID           pgtype.UUID        `json:"asset_id"`
+	VersionID         pgtype.UUID        `json:"version_id"`
+	SpecID            pgtype.UUID        `json:"spec_id"`
+	Title             string             `json:"title"`
+	AnnotatorID       pgtype.UUID        `json:"annotator_id"`
+	ReviewerID        pgtype.UUID        `json:"reviewer_id"`
+	Status            string             `json:"status"`
+	SpecSnapshot      []byte             `json:"spec_snapshot"`
+	ProposedFileIds   []pgtype.UUID      `json:"proposed_file_ids"`
+	TotalItems        int32              `json:"total_items"`
+	CompletedItems    int32              `json:"completed_items"`
+	ApprovedItems     int32              `json:"approved_items"`
+	OutputVersionID   pgtype.UUID        `json:"output_version_id"`
+	Revision          int64              `json:"revision"`
+	CreateOperationID pgtype.UUID        `json:"create_operation_id"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	CreatedByType     string             `json:"created_by_type"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AnnotationTaskItem struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	VersionID    pgtype.UUID        `json:"version_id"`
+	AssetFileID  pgtype.UUID        `json:"asset_file_id"`
+	Ordinal      int32              `json:"ordinal"`
+	RelativePath string             `json:"relative_path"`
+	ImageWidth   int32              `json:"image_width"`
+	ImageHeight  int32              `json:"image_height"`
+	Status       string             `json:"status"`
+	IsNegative   bool               `json:"is_negative"`
+	Marks        []byte             `json:"marks"`
+	AiDraft      []byte             `json:"ai_draft"`
+	AiDraftMeta  []byte             `json:"ai_draft_meta"`
+	ReviewNote   string             `json:"review_note"`
+	ReviewedBy   pgtype.UUID        `json:"reviewed_by"`
+	ReviewedAt   pgtype.Timestamptz `json:"reviewed_at"`
+	ActiveLock   bool               `json:"active_lock"`
+	Revision     int64              `json:"revision"`
+	UpdatedBy    pgtype.UUID        `json:"updated_by"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Asset struct {
@@ -274,6 +357,32 @@ type AssetFile struct {
 	Sha256             pgtype.Text `json:"sha256"`
 	ContentType        string      `json:"content_type"`
 	VerificationStatus string      `json:"verification_status"`
+	MediaWidth         pgtype.Int4 `json:"media_width"`
+	MediaHeight        pgtype.Int4 `json:"media_height"`
+}
+
+type AssetImportProposal struct {
+	ID                    pgtype.UUID        `json:"id"`
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	ProjectID             pgtype.UUID        `json:"project_id"`
+	ChatSessionID         pgtype.UUID        `json:"chat_session_id"`
+	IssueID               pgtype.UUID        `json:"issue_id"`
+	AttachmentID          pgtype.UUID        `json:"attachment_id"`
+	TargetAssetID         pgtype.UUID        `json:"target_asset_id"`
+	SuggestedName         string             `json:"suggested_name"`
+	SuggestedVersionLabel string             `json:"suggested_version_label"`
+	SourceSummary         string             `json:"source_summary"`
+	AutoPublish           bool               `json:"auto_publish"`
+	PreviewSummary        []byte             `json:"preview_summary"`
+	Status                string             `json:"status"`
+	ResultAssetID         pgtype.UUID        `json:"result_asset_id"`
+	ResultVersionID       pgtype.UUID        `json:"result_version_id"`
+	CreatedBy             pgtype.UUID        `json:"created_by"`
+	CreatedByType         string             `json:"created_by_type"`
+	ConfirmedBy           pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt           pgtype.Timestamptz `json:"confirmed_at"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
 type AssetLocation struct {
@@ -1443,36 +1552,6 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
-type NuwaAgentConfig struct {
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	AgentID           pgtype.UUID `json:"agent_id"`
-	ExtractionEnabled bool        `json:"extraction_enabled"`
-	Binding           []byte      `json:"binding"`
-	Revision          pgtype.UUID `json:"revision"`
-}
-
-type NuwaExtraction struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	ChatSessionID    pgtype.UUID        `json:"chat_session_id"`
-	ProjectID        pgtype.UUID        `json:"project_id"`
-	CreatorID        pgtype.UUID        `json:"creator_id"`
-	Domain           string             `json:"domain"`
-	EngineVersion    string             `json:"engine_version"`
-	EmbeddingConfig  []byte             `json:"-"`
-	Dimensions       int32              `json:"dimensions"`
-	Materials        []byte             `json:"materials"`
-	Stage            string             `json:"stage"`
-	Revision         int32              `json:"revision"`
-	Result           []byte             `json:"result"`
-	Candidate        []byte             `json:"candidate"`
-	PublishedCatalog []byte             `json:"published_catalog"`
-	PublishedBy      pgtype.UUID        `json:"published_by"`
-	PublishedAt      pgtype.Timestamptz `json:"published_at"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	Decisions        []byte             `json:"decisions"`
-}
-
 type PersonalAccessToken struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`
@@ -1594,73 +1673,6 @@ type PluginStorage struct {
 	Value          string             `json:"value"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-}
-
-type PreannotationItem struct {
-	WorkflowID     pgtype.UUID        `json:"workflow_id"`
-	AttachmentID   pgtype.UUID        `json:"attachment_id"`
-	Filename       string             `json:"filename"`
-	Sha256         string             `json:"sha256"`
-	FrameIndex     int32              `json:"frame_index"`
-	Width          int32              `json:"width"`
-	Height         int32              `json:"height"`
-	Status         string             `json:"status"`
-	Coverage       []byte             `json:"coverage"`
-	Annotations    []byte             `json:"annotations"`
-	AttemptCount   int32              `json:"attempt_count"`
-	LeaseToken     pgtype.UUID        `json:"lease_token"`
-	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
-	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
-	Error          pgtype.Text        `json:"error"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-}
-
-type PreannotationUnit struct {
-	ID            pgtype.UUID        `json:"id"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	WorkflowID    pgtype.UUID        `json:"workflow_id"`
-	AttachmentID  pgtype.UUID        `json:"attachment_id"`
-	Ordinal       int32              `json:"ordinal"`
-	Region        []byte             `json:"region"`
-	TaskID        pgtype.UUID        `json:"task_id"`
-	Status        string             `json:"status"`
-	AttemptCount  int32              `json:"attempt_count"`
-	Result        []byte             `json:"result"`
-	ResultDigest  pgtype.Text        `json:"result_digest"`
-	Error         pgtype.Text        `json:"error"`
-	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-}
-
-type PreannotationWorkflow struct {
-	ID                   pgtype.UUID        `json:"id"`
-	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
-	IssueID              pgtype.UUID        `json:"issue_id"`
-	AgentID              pgtype.UUID        `json:"agent_id"`
-	CvatTaskID           string             `json:"cvat_task_id"`
-	Status               string             `json:"status"`
-	SourceManifestSha256 string             `json:"source_manifest_sha256"`
-	LabelSpec            []byte             `json:"label_spec"`
-	ModelConfigSha256    string             `json:"model_config_sha256"`
-	ExpectedItems        int32              `json:"expected_items"`
-	LeaseToken           pgtype.UUID        `json:"lease_token"`
-	LeaseExpiresAt       pgtype.Timestamptz `json:"lease_expires_at"`
-	NextAttemptAt        pgtype.Timestamptz `json:"next_attempt_at"`
-	Attempts             int32              `json:"attempts"`
-	ImportIdempotencyKey pgtype.Text        `json:"import_idempotency_key"`
-	ImportRequestID      pgtype.Text        `json:"import_request_id"`
-	ImportReceipt        []byte             `json:"import_receipt"`
-	LastError            pgtype.Text        `json:"last_error"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	SourceIssueID        pgtype.UUID        `json:"source_issue_id"`
-	AccountableUserID    pgtype.UUID        `json:"accountable_user_id"`
-	ConnectionName       string             `json:"connection_name"`
-	ActiveUnitID         pgtype.UUID        `json:"active_unit_id"`
-	CvatBaseline         []byte             `json:"cvat_baseline"`
-	Enabled              bool               `json:"enabled"`
-	ModelConfig          []byte             `json:"-"`
-	Instructions         string             `json:"instructions"`
 }
 
 type Project struct {

@@ -1,5 +1,7 @@
 import { AssetsPage } from "@multica/views/assets";
+import { AnnotationsPage } from "@multica/views/annotations";
 import { AssetDetailPage } from "./pages/asset-detail-page";
+import { AnnotationWorkbenchPage } from "./pages/annotation-workbench-page";
 import { useEffect } from "react";
 import { createMemoryRouter, Outlet, useMatches } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
@@ -148,6 +150,26 @@ export const appRoutes: RouteObject[] = [
             path: "assets/:id",
             element: <AssetDetailPage />,
             handle: { title: "Assets" },
+          },
+          {
+            path: "annotations",
+            element: <AnnotationsPage />,
+            handle: { title: "Annotations" },
+          },
+          {
+            path: "annotations/:id",
+            element: <AnnotationWorkbenchPage />,
+            handle: { title: "Annotations" },
+          },
+          {
+            path: "annotations",
+            element: <AnnotationsPage />,
+            handle: { title: "Annotations" },
+          },
+          {
+            path: "annotations/:id",
+            element: <AnnotationWorkbenchPage />,
+            handle: { title: "Annotations" },
           },
           {
             path: "projects",

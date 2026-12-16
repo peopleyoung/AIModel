@@ -12,16 +12,14 @@ services:
     build:
       context: ./.multica/harness-deploy/backend
       dockerfile: Dockerfile
+      args:
+        MULTICA_DEBIAN_MIRROR: ${MULTICA_DEBIAN_MIRROR:-mirrors.aliyun.com}
     ports: !reset []
     volumes:
       - backend_assets:/app/data/assets
-      - backend_nuwa:/app/data/nuwa
     environment:
       ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-}
       ASSET_STORAGE_LOCAL_DIR: ${ASSET_STORAGE_LOCAL_DIR:-/app/data/assets}
-      MULTICA_NUWA_SOURCE: /opt/nuwa
-      MULTICA_NUWA_PYTHON: /opt/nuwa-python/bin/python
-      MULTICA_NUWA_STATE: /app/data/nuwa
     mem_limit: 2g
     cpus: 2
     healthcheck:
@@ -38,6 +36,7 @@ services:
       dockerfile: deploy/harness/Dockerfile.web
       args:
         NEXT_PUBLIC_APP_VERSION: ${MULTICA_BUILD_VERSION:-harness-b115ec80f}
+        MULTICA_DEBIAN_MIRROR: ${MULTICA_DEBIAN_MIRROR:-mirrors.aliyun.com}
     ports: !reset []
     depends_on:
       backend:

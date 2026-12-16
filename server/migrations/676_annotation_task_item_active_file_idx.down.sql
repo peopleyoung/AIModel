@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS annotation_task_item_active_file_idx;

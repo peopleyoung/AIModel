@@ -15,7 +15,6 @@ import (
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/llm"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
 func (c *Client) NativeDeployment(ctx context.Context) (llm.Deployment, error) {
@@ -63,11 +62,12 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if task.Preannotation != nil {
+	strictPolicy := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
+	if strictPolicy {
 		config = harness.Config{}
 		mcp = nil
 	}
-	available := map[string]bool{"model.tool_calls": true, "model.image_input": model.Capabilities.ImageInput, "workspace.read": true, "workspace.image_input": model.Capabilities.ImageInput, "workspace.write": config.WriteFiles, "process.shell": config.Shell, "integrations.mcp": true, "attachments.text_read": true, "attachments.download": config.WriteFiles, "artifacts.upload": taskCanUploadArtifact(task)}
+	available := map[string]bool{"model.tool_calls": true, "model.image_input": model.Capabilities.ImageInput, "workspace.read": true, "workspace.image_input": model.Capabilities.ImageInput, "workspace.write": config.WriteFiles, "process.shell": config.Shell, "integrations.mcp": !strictPolicy, "attachments.text_read": true, "attachments.download": config.WriteFiles, "artifacts.upload": taskCanUploadArtifact(task)}
 	for _, required := range task.RequiredCapabilities {
 		if !available[required] {
 			return nil, nil, fmt.Errorf("DeepSeek Harness capability is unavailable: %s", required)
@@ -90,13 +90,10 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	} else if task.IssueID != "" {
 		scope = task.IssueID
 	}
-	if task.Preannotation != nil {
-		scope = task.ID
-	}
 	home := filepath.Join(d.cfg.WorkspacesRoot, ".harness", task.WorkspaceID, task.AgentID, scope)
 	gateway := strings.TrimRight(d.client.baseURL, "/") + fmt.Sprintf("/api/daemon/tasks/%s/harness/%d/%s/v1", task.ID, task.Attempt, url.PathEscape(task.DispatchedAt))
-	profile := harness.Profile{Home: home, WorkDir: workDir, Gateway: gateway, Model: model.Model, API: model.Capabilities.API, ContextTokens: model.Capabilities.ContextTokens, MaxOutputTokens: model.Capabilities.MaxOutputTokens, ImageInput: model.Capabilities.ImageInput, Preannotation: task.Preannotation != nil, Permissions: config, MCP: merged, Instructions: instructions, ToolEnv: map[string]string{}}
-	if task.Agent != nil && task.Preannotation == nil && config.Shell {
+	profile := harness.Profile{Home: home, WorkDir: workDir, Gateway: gateway, Model: model.Model, API: model.Capabilities.API, ContextTokens: model.Capabilities.ContextTokens, MaxOutputTokens: model.Capabilities.MaxOutputTokens, ImageInput: model.Capabilities.ImageInput, StrictPolicy: strictPolicy, Permissions: config, MCP: merged, Instructions: instructions, ToolEnv: map[string]string{}}
+	if task.Agent != nil && !strictPolicy && config.Shell {
 		for key := range task.Agent.CustomEnv {
 			upper := strings.ToUpper(key)
 			if strings.HasPrefix(upper, "DSH_") || strings.HasPrefix(upper, "MULTICA_") || upper == "NODE_OPTIONS" {
@@ -105,28 +102,54 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 			profile.ShellEnvNames = append(profile.ShellEnvNames, key)
 		}
 	}
-	if task.Preannotation != nil {
-		profile.AllowedTools = []string{"mcp__multica__" + pa.SubmitToolName}
+	if strictPolicy {
+		if snap := task.CapabilityPolicy; snap != nil {
+			profile.AllowedTools = snap.HarnessAllowedTools()
+		}
 	}
 	var blocks []map[string]any
-	ids := []string{}
-	if task.Preannotation != nil {
-		ids = append(ids, task.Preannotation.UnitID)
-	} else if task.ChatSessionID != "" {
+	type startupAttachment struct {
+		id          string
+		filename    string
+		contentType string
+	}
+	startupItems := []startupAttachment{}
+	if task.ChatSessionID != "" {
 		for _, a := range task.ChatMessageAttachments {
-			ids = append(ids, a.ID)
+			startupItems = append(startupItems, startupAttachment{id: a.ID, filename: a.Filename, contentType: a.ContentType})
 		}
 	} else if task.QuickCreatePrompt != "" {
-		ids = task.QuickCreateAttachmentIDs
+		for _, id := range task.QuickCreateAttachmentIDs {
+			startupItems = append(startupItems, startupAttachment{id: id})
+		}
 	}
-	if len(ids) > 4 {
+	if len(startupItems) > 4 {
 		platform.Close()
 		return nil, nil, errors.New("select at most four input attachments")
 	}
 	imageBytes := 0
-	for _, id := range ids {
-		attachment, err := client.harnessAttachment(ctx, task, id)
+	for _, item := range startupItems {
+		lowerName := strings.ToLower(item.filename)
+		lowerCT := strings.ToLower(item.contentType)
+		isArchive := strings.HasSuffix(lowerName, ".zip") || strings.Contains(lowerCT, "zip") ||
+			strings.HasSuffix(lowerName, ".tar") || strings.HasSuffix(lowerName, ".gz") ||
+			strings.HasSuffix(lowerName, ".7z") || strings.HasSuffix(lowerName, ".rar")
+		if isArchive {
+			blocks = append(blocks, map[string]any{
+				"type": "text",
+				"text": fmt.Sprintf("Attachment %s (%s, %s) is an archive file and is not loaded inline. Use multica_inspect_zip_attachment with attachment_id=%s to inspect its images, and annotation_propose_asset_import to propose importing it into a Multica dataset.", item.id, item.filename, item.contentType, item.id),
+			})
+			continue
+		}
+		attachment, err := client.harnessAttachment(ctx, task, item.id)
 		if err != nil {
+			if !strings.HasPrefix(lowerCT, "image/") && item.filename != "" {
+				blocks = append(blocks, map[string]any{
+					"type": "text",
+					"text": fmt.Sprintf("Attachment %s (%s, %s) exceeds inline startup read limits and was not loaded inline; use an authorized inspection or download tool.", item.id, item.filename, item.contentType),
+				})
+				continue
+			}
 			platform.Close()
 			return nil, nil, err
 		}
@@ -144,7 +167,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		} else if inlineHarnessText(attachment) {
 			blocks = append(blocks, map[string]any{"type": "text", "text": "Attached document " + attachment.Filename + ":\n" + string(attachment.Data)})
 		} else {
-			blocks = append(blocks, map[string]any{"type": "text", "text": fmt.Sprintf("Attachment %s (%s, %s) requires multica_download_attachment and a suitable local reader; its contents have not been inspected.", id, attachment.Filename, attachment.ContentType)})
+			blocks = append(blocks, map[string]any{"type": "text", "text": fmt.Sprintf("Attachment %s (%s, %s) requires multica_inspect_zip_attachment or multica_download_attachment; its contents have not been inspected.", item.id, attachment.Filename, attachment.ContentType)})
 		}
 	}
 	values := map[string]string{}

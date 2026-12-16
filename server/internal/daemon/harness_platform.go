@@ -14,9 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/harness"
-	"github.com/multica-ai/multica/server/pkg/nuwa"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
 // This MCP endpoint exposes product operations using existing authorization.
@@ -37,31 +36,41 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	}
 	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"JSON payload for this endpoint. Required and non-empty for issue updates, for example {\"status\":\"in_progress\"}. GET requests can omit it."}},"required":["method","path"],"additionalProperties":false}`)
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
-	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
+	zipInspectSchema := json.RawMessage(`{"type":"object","properties":{"attachment_id":{"type":"string"}},"required":["attachment_id"],"additionalProperties":false}`)
+	emptySchema := json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`)
+	tools := []map[string]any{
+		descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema),
+		descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema),
+		descriptor("multica_list_members", "List workspace members (user_id, name, role) so assignees, annotators, and reviewers can be selected accurately.", emptySchema),
+		descriptor("multica_inspect_zip_attachment", "Read-only inspection of a ZIP attachment authorized for this run. Returns image count, dimensions, content types, skipped items, and SHA-256 without writing assets.", zipInspectSchema),
+	}
 	tools = append(tools, harnessAssetTools()...)
-	ontologyTools := make(map[string]bool)
 	claim := harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}
-	ontologyBase := "/api/daemon/tasks/" + task.ID + "/harness/"
-	if task.ChatSessionID != "" && task.Preannotation == nil {
-		var catalog []nuwa.Tool
-		if err := run.postJSON(ctx, ontologyBase+"ontology-tools", claim, &catalog); err == nil {
-			for _, tool := range catalog {
-				tools = append(tools, descriptor(tool.Name, tool.Description, tool.InputSchema))
-				ontologyTools[tool.Name] = true
+	annotationBase := "/api/daemon/tasks/" + task.ID + "/harness/"
+
+	// Always include built-in annotation tools in standard mode or filter strictly in strict_allowlist mode.
+	if task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict() {
+		allowed := make(map[string]bool, len(task.CapabilityPolicy.Policy.AllowedTools))
+		for _, t := range task.CapabilityPolicy.Policy.AllowedTools {
+			allowed[t] = true
+		}
+		filtered := tools[:0:0]
+		for _, t := range tools {
+			if name, _ := t["name"].(string); allowed[name] {
+				filtered = append(filtered, t)
 			}
 		}
+		tools = filtered
+		catalog := annotationToolCatalogForSnap(task.CapabilityPolicy, annotationBase, claim)
+		tools = append(tools, catalog...)
+	} else {
+		if permissions.WriteFiles {
+			tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
+		}
+		if taskCanUploadArtifact(task) {
+			tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
+		}
 	}
-	if permissions.WriteFiles {
-		tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
-	}
-	if taskCanUploadArtifact(task) {
-		tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
-	}
-	if task.Preannotation != nil {
-		tool := pa.SubmitTool()
-		tools = []map[string]any{descriptor(tool.Name, tool.Description, tool.Parameters)}
-	}
-	extractionAvailable := ontologyTools[nuwa.ExtractionTool]
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path || r.Method != http.MethodPost {
 			w.WriteHeader(404)
@@ -90,36 +99,43 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				return
 			}
 			timeout := 60 * time.Second
-			if call.Name == nuwa.ExtractionTool && extractionAvailable {
-				timeout = 5*time.Minute + 10*time.Second
-			}
 			c, done := context.WithTimeout(r.Context(), timeout)
 			defer done()
 			var content []map[string]any
 			var err error
 			var operationError string
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
+			strictPolicy := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
+			toolPermitted := !strictPolicy || task.CapabilityPolicy.AllowsTool(call.Name)
 			switch {
-			case ontologyTools[call.Name]:
-				path := "annotation"
-				payload := map[string]any{"claim": claim, "tool": call.Name, "arguments": call.Arguments}
-				if call.Name == nuwa.ExtractionTool {
-					path = "ontology"
-					payload = map[string]any{"claim": claim, "command": call.Arguments}
+			case !toolPermitted:
+				err = errors.New("tool is forbidden by agent capability policy")
+			case call.Name == "annotation_read_image":
+				var args struct {
+					TaskID string `json:"task_id"`
+					ItemID string `json:"item_id"`
 				}
-				if call.Name == nuwa.PublishedOntologyTool {
-					path = "ontology-read"
+				if json.Unmarshal(call.Arguments, &args) != nil {
+					err = errors.New("invalid annotation image arguments")
+					break
 				}
-				remote := strings.HasPrefix(call.Name, nuwa.RemoteToolPrefix)
-				if remote {
-					path = "ontology-mcp"
+				var img struct {
+					Filename    string `json:"filename"`
+					ContentType string `json:"content_type"`
+					Width       int    `json:"width"`
+					Height      int    `json:"height"`
+					DataBase64  string `json:"data_base64"`
 				}
+				err = run.postJSON(c, annotationBase+"annotation/image", map[string]any{"claim": claim, "task_id": args.TaskID, "item_id": args.ItemID}, &img)
+				if err == nil {
+					content = []map[string]any{
+						{"type": "text", "text": fmt.Sprintf("Image %s (%dx%d, %s)", img.Filename, img.Width, img.Height, img.ContentType)},
+						{"type": "image", "mimeType": img.ContentType, "data": img.DataBase64},
+					}
+				}
+			case isAnnotationDomainTool(call.Name):
 				var response json.RawMessage
-				err = run.postJSONVia(c, &http.Client{Transport: run.client.Transport, CheckRedirect: run.client.CheckRedirect}, ontologyBase+path, payload, &response)
-				if remote && err == nil {
-					writePluginHookMCPResult(w, request.ID, response)
-					return
-				}
+				err = run.postJSON(c, annotationBase+"annotation", map[string]any{"claim": claim, "tool": call.Name, "arguments": call.Arguments}, &response)
 				var requestErr *requestError
 				if errors.As(err, &requestErr) {
 					var body struct {
@@ -130,22 +146,30 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 					}
 				}
 				text(response)
-			case task.Preannotation != nil && call.Name == pa.SubmitToolName:
-				var result pa.Result
-				if err = pa.DecodeResult(call.Arguments, &result); err == nil {
-					var output json.RawMessage
-					err = run.postJSON(c, "/api/daemon/tasks/"+task.ID+"/harness/preannotation/result", pa.SubmitRequest{Claim: harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}, Result: result}, &output)
-					text(output)
+			case call.Name == "multica_inspect_zip_attachment":
+				var args struct {
+					AttachmentID string `json:"attachment_id"`
 				}
-			case task.Preannotation == nil && isHarnessAssetTool(call.Name):
+				if json.Unmarshal(call.Arguments, &args) != nil {
+					err = errors.New("invalid attachment_id")
+					break
+				}
+				var response json.RawMessage
+				err = run.postJSON(c, annotationBase+"zip-inspect", map[string]any{"claim": claim, "attachment_id": args.AttachmentID}, &response)
+				text(response)
+			case call.Name == "multica_list_members":
+				var raw []byte
+				raw, err = harnessListMembersRequest(c, run, baseURL, task, env)
+				text(raw)
+			case isHarnessAssetTool(call.Name):
 				var raw []byte
 				raw, err = harnessAssetRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
 				text(raw)
-			case task.Preannotation == nil && call.Name == "multica_request":
+			case !strictPolicy && call.Name == "multica_request":
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)
 				text(raw)
-			case task.Preannotation == nil && call.Name == "multica_read_attachment":
+			case call.Name == "multica_read_attachment":
 				var args struct {
 					ID string `json:"id"`
 				}
@@ -165,11 +189,11 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				} else {
 					err = errors.New("document exceeds inline read limit")
 				}
-			case task.Preannotation == nil && call.Name == "multica_download_attachment" && permissions.WriteFiles:
+			case !strictPolicy && call.Name == "multica_download_attachment" && permissions.WriteFiles:
 				var raw []byte
 				raw, err = downloadHarnessAttachment(c, run, task, workDir, call.Arguments)
 				text(raw)
-			case task.Preannotation == nil && call.Name == "multica_upload_artifact" && taskCanUploadArtifact(task):
+			case !strictPolicy && call.Name == "multica_upload_artifact" && taskCanUploadArtifact(task):
 				var raw []byte
 				raw, err = uploadHarnessArtifact(c, run, baseURL, task, env, workDir, call.Arguments)
 				text(raw)
@@ -199,11 +223,75 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 		}
 	}()
 	serverConfig := map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + path}
-	if extractionAvailable {
-		serverConfig["toolCallTimeoutMs"] = (5*time.Minute + 15*time.Second).Milliseconds()
-	}
 	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"multica": serverConfig}})
 	return raw, set, err
+}
+
+func annotationToolCatalogForSnap(snap *agentpolicy.Snapshot, base string, claim harness.Claim) []map[string]any {
+	out := make([]map[string]any, 0, len(snap.Policy.AllowedTools))
+	for _, t := range builtinAnnotationToolsCatalog(base, claim) {
+		if snap.AllowsTool(t.Name) {
+			out = append(out, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
+		}
+	}
+	return out
+}
+
+func isAnnotationDomainTool(name string) bool {
+	return strings.HasPrefix(name, "annotation_")
+}
+
+func builtinAnnotationToolsCatalog(annotationBase string, _ harness.Claim) []agentpolicy.ToolDescriptor {
+	_ = annotationBase
+	schema := func(props map[string]any, req []string) json.RawMessage {
+		raw, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": req, "additionalProperties": false})
+		return raw
+	}
+	return []agentpolicy.ToolDescriptor{
+		{Name: "annotation_get_spec", Description: "Read the label specification and image summary for a dataset asset version.", ReadOnly: true, InputSchema: schema(map[string]any{"asset_id": map[string]any{"type": "string"}, "version_id": map[string]any{"type": "string"}}, []string{"asset_id", "version_id"})},
+		{Name: "annotation_list_tasks", Description: "List built-in annotation tasks.", ReadOnly: true, InputSchema: schema(map[string]any{"version_id": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}}, []string{})},
+		{Name: "annotation_get_task", Description: "Read one annotation task with its items and review status.", ReadOnly: true, InputSchema: schema(map[string]any{"task_id": map[string]any{"type": "string"}}, []string{"task_id"})},
+		{Name: "annotation_read_image", Description: "Read pixel data for one image in an annotation task.", ReadOnly: true, InputSchema: schema(map[string]any{"task_id": map[string]any{"type": "string"}, "item_id": map[string]any{"type": "string"}}, []string{"task_id", "item_id"})},
+		{Name: "annotation_propose_asset_import", Description: "Propose a human-confirmed ZIP import into a Multica dataset. A human member confirms the card in chat to unpack and verify the images into managed asset storage.", InputSchema: schema(map[string]any{
+			"attachment_id": map[string]any{"type": "string"},
+			"name":          map[string]any{"type": "string"},
+			"version_label": map[string]any{"type": "string"},
+			"project_id":    map[string]any{"type": "string"},
+			"auto_publish":  map[string]any{"type": "boolean"},
+		}, []string{"attachment_id", "name"})},
+		{Name: "annotation_propose_task", Description: "Propose a human-confirmed built-in annotation task for a published verified dataset version. Supports bbox, polygon, and mask geometry types and labels with id/name/color.", InputSchema: schema(map[string]any{
+			"asset_id":       map[string]any{"type": "string"},
+			"version_id":     map[string]any{"type": "string"},
+			"title":          map[string]any{"type": "string"},
+			"annotator_id":   map[string]any{"type": "string"},
+			"reviewer_id":    map[string]any{"type": "string"},
+			"instructions":   map[string]any{"type": "string"},
+			"geometry_types": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"allow_empty":    map[string]any{"type": "boolean"},
+			"labels": map[string]any{
+				"type": "array",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id":          map[string]any{"type": "string"},
+						"name":        map[string]any{"type": "string"},
+						"color":       map[string]any{"type": "string"},
+						"hotkey":      map[string]any{"type": "string"},
+						"description": map[string]any{"type": "string"},
+					},
+					"required": []string{"id", "name", "color"},
+				},
+			},
+			"file_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"operation_id": map[string]any{"type": "string"},
+		}, []string{"asset_id", "version_id", "title", "annotator_id", "reviewer_id"})},
+		{Name: "annotation_save_ai_draft", Description: "Save AI preannotation drafts (bbox/polygon/mask) for one image. Never overwrites human decisions.", InputSchema: schema(map[string]any{
+			"task_id": map[string]any{"type": "string"},
+			"item_id": map[string]any{"type": "string"},
+			"marks":   map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+			"note":    map[string]any{"type": "string"},
+		}, []string{"task_id", "item_id", "marks"})},
+	}
 }
 
 var errHarnessIssueUpdateBody = errors.New("issue update requires a non-empty JSON object body")
@@ -354,4 +442,37 @@ func harnessBusinessRequest(ctx context.Context, run *Client, base string, task 
 		return nil, failure
 	}
 	return body, nil
+}
+
+func harnessListMembersRequest(ctx context.Context, run *Client, base string, task Task, env map[string]string) ([]byte, error) {
+	if !strings.HasPrefix(env["MULTICA_TOKEN"], "mat_") {
+		return nil, errors.New("task-scoped credential required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/members", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+env["MULTICA_TOKEN"])
+	req.Header.Set("X-Workspace-ID", task.WorkspaceID)
+	resp, err := run.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil || len(body) > 1<<20 {
+		return nil, errors.New("members response exceeds limit")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &harnessBusinessHTTPError{statusCode: resp.StatusCode}
+	}
+	var rawMembers []struct {
+		UserID string `json:"user_id"`
+		Name   string `json:"name"`
+		Role   string `json:"role"`
+	}
+	if err := json.Unmarshal(body, &rawMembers); err != nil {
+		return nil, errors.New("invalid members response")
+	}
+	return json.Marshal(map[string]any{"members": rawMembers})
 }

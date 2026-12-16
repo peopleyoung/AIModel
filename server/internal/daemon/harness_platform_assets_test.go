@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/harness"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
 const assetTestWS = "00000000-0000-0000-0000-000000000001"
@@ -101,12 +101,20 @@ func TestHarnessAssetRejectsScopeOverrideAndNonTaskTokens(t *testing.T) {
 		t.Fatal("blocked write reached API")
 	}
 }
-func TestHarnessAssetDiscoveryAndPreannotationIsolation(t *testing.T) {
+func TestHarnessAssetDiscoveryAndPolicyIsolation(t *testing.T) {
 	for _, restricted := range []bool{false, true} {
-		t.Run(map[bool]string{false: "ordinary", true: "preannotation"}[restricted], func(t *testing.T) {
+		t.Run(map[bool]string{false: "ordinary", true: "policy-restricted"}[restricted], func(t *testing.T) {
 			task := Task{WorkspaceID: assetTestWS}
 			if restricted {
-				task.Preannotation = &pa.Batch{}
+				policy, ok := agentpolicy.Lookup(agentpolicy.PolicyDataAnnotationV1)
+				if !ok {
+					t.Fatal("data-annotation-v1 policy not found")
+				}
+				snap, err := agentpolicy.BuildSnapshot(policy, "test-revision", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				task.CapabilityPolicy = &snap
 			}
 			config, host, err := startTaskHarnessPlatform(context.Background(), task, NewClient("http://127.0.0.1"), "http://127.0.0.1", map[string]string{"MULTICA_TOKEN": "mat_test"}, t.TempDir(), harness.Config{})
 			if err != nil {
@@ -131,15 +139,28 @@ func TestHarnessAssetDiscoveryAndPreannotationIsolation(t *testing.T) {
 				return string(raw)
 			}
 			discovery := invoke(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-			for _, tool := range harnessAssetTools() {
-				if strings.Contains(discovery, tool["name"].(string)) == restricted {
-					t.Fatalf("tool discovery restriction: %s", discovery)
-				}
-			}
 			if restricted {
-				out := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"multica_search_assets","arguments":{}}}`)
+				// Policy-restricted mode: asset tools in the policy allowlist should
+				// still appear; multica_request / multica_download_attachment must not.
+				for _, prohibited := range []string{"multica_request", "multica_download_attachment"} {
+					if strings.Contains(discovery, prohibited) {
+						t.Fatalf("prohibited tool %s found in discovery: %s", prohibited, discovery)
+					}
+				}
+				for _, allowed := range []string{"multica_search_assets"} {
+					if !strings.Contains(discovery, allowed) {
+						t.Fatalf("policy-allowed tool %s missing from discovery: %s", allowed, discovery)
+					}
+				}
+				out := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"multica_request","arguments":{"method":"GET","path":"/api/issues"}}}`)
 				if !strings.Contains(out, `"isError":true`) {
-					t.Fatal("restricted run called hidden asset tool")
+					t.Fatal("policy-restricted run allowed multica_request")
+				}
+			} else {
+				for _, tool := range harnessAssetTools() {
+					if !strings.Contains(discovery, tool["name"].(string)) {
+						t.Fatalf("ordinary mode missing asset tool %s", tool["name"])
+					}
 				}
 			}
 		})

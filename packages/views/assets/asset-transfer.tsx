@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { safeRandomUUID } from "@multica/core/annotations";
 import { assetKeys, prepareAssetUpload, runAssetUpload, AssetTransferError, type AssetDetail, type AssetStorage, type AssetUpload, type AssetTransferProgress } from "@multica/core/assets";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -44,6 +45,8 @@ function AssetUploadForm({ detail, storage, onBusy }: { detail: AssetDetail; sto
   const wsId = useWorkspaceId();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchIndex, setBatchIndex] = useState(0);
   const [path, setPath] = useState("");
   const [role, setRole] = useState(detail.asset.kind === "model" ? "weights" : "data");
   const [upload, setUpload] = useState<AssetUpload | null>(null);
@@ -63,16 +66,29 @@ function AssetUploadForm({ detail, storage, onBusy }: { detail: AssetDetail; sto
     if (upload?.id === id) { controller.current?.abort(); setUpload(null); setProgress(null); clientToken.current = null; }
   }, onSuccess: refresh });
   async function start() {
-    if (!file || busy) return;
+    const queue = batchFiles.length > 1 ? batchFiles : file ? [file] : [];
+    if (queue.length === 0 || busy) return;
     const control = new AbortController(); controller.current = control;
     setBusy(true); onBusy(true); setError(null); setPaused(false);
     try {
-      clientToken.current ??= crypto.randomUUID();
-      const intent = upload ?? await prepareAssetUpload({ client: api, wsId, detail, file, relativePath: path, role,
-        clientToken: clientToken.current, maxFileBytes: storage.maxFileBytes, signal: control.signal, onProgress: setProgress });
-      setUpload(intent);
-      const result = await runAssetUpload({ client: api, wsId, upload: intent, file, signal: control.signal, onProgress: setProgress });
-      setUpload(result);
+      let currentDetail = detail;
+      for (let i = 0; i < queue.length; i++) {
+        const nextFile = queue[i]!;
+        setBatchIndex(i + 1);
+        const relPath = queue.length === 1 ? path : (nextFile.webkitRelativePath || nextFile.name);
+        const token = queue.length === 1 ? (clientToken.current ??= safeRandomUUID()) : safeRandomUUID();
+        const intent = (queue.length === 1 ? upload : null) ?? await prepareAssetUpload({
+          client: api, wsId, detail: currentDetail, file: nextFile, relativePath: relPath, role,
+          clientToken: token, maxFileBytes: storage.maxFileBytes, signal: control.signal, onProgress: setProgress,
+        });
+        setUpload(intent);
+        const result = await runAssetUpload({ client: api, wsId, upload: intent, file: nextFile, signal: control.signal, onProgress: setProgress });
+        setUpload(result);
+        if (i + 1 < queue.length) {
+          const fresh = await api.getAsset(wsId, detail.asset.id, detail.version.id);
+          if (fresh) currentDetail = fresh;
+        }
+      }
     } catch (e) {
       if (control.signal.aborted) setPaused(true); else setError(e);
     } finally {
@@ -85,7 +101,8 @@ function AssetUploadForm({ detail, storage, onBusy }: { detail: AssetDetail; sto
   const phases = { hashing: t($ => $.hashing), preparing: t($ => $.preparing), uploading: t($ => $.uploading), sealing: t($ => $.sealing), complete: t($ => $.upload_complete) };
   return <div className="space-y-4">
     <p className="text-caption text-muted-foreground">{t($ => $.max_file_bytes, { bytes: storage.maxFileBytes.toLocaleString() })}</p>
-    <AssetField label={t($ => $.local_file)}>{id => <Input id={id} type="file" disabled={busy || cancel.isPending} onChange={e => { const next = e.target.files?.[0] ?? null; setFile(next); setError(null); if (!upload && next) setPath(next.name); }} />}</AssetField>
+    <AssetField label={t($ => $.local_file)}>{id => <Input id={id} type="file" multiple disabled={busy || cancel.isPending} onChange={e => { const list = Array.from(e.target.files ?? []); const next = list[0] ?? null; setBatchFiles(list); setBatchIndex(0); setFile(next); setError(null); if (!upload && next) setPath(next.name); }} />}</AssetField>
+    {batchFiles.length > 1 && <p className="text-caption text-muted-foreground">已选择 {batchFiles.length} 个文件{busy ? `（正在上传第 ${batchIndex}/${batchFiles.length} 个）` : ""}</p>}
     {!upload && <div className="grid gap-3 sm:grid-cols-2">
       <AssetField label={t($ => $.relative_path)}>{id => <Input id={id} value={path} disabled={busy} onChange={e => setPath(e.target.value)} />}</AssetField>
       <AssetField label={t($ => $.role)}>{id => <Input id={id} value={role} disabled={busy} onChange={e => setRole(e.target.value)} />}</AssetField>

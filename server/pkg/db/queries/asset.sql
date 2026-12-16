@@ -55,7 +55,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
 -- name: ListAssetLocations :many
 SELECT l.*, (l.reference_id IS NULL OR EXISTS (
  SELECT 1 FROM issue i WHERE l.kind='issue' AND i.id=l.reference_id AND i.workspace_id=l.workspace_id
- UNION ALL SELECT 1 FROM preannotation_workflow p WHERE l.kind='preannotation' AND p.id=l.reference_id AND p.workspace_id=l.workspace_id
+ UNION ALL SELECT 1 FROM annotation_task t WHERE l.kind='preannotation' AND t.id=l.reference_id AND t.workspace_id=l.workspace_id
  UNION ALL SELECT 1 FROM project_resource r WHERE l.kind='project_resource' AND r.id=l.reference_id AND r.workspace_id=l.workspace_id
 ))::boolean AS source_reference_exists
 FROM asset_location l WHERE l.workspace_id=$1 AND l.asset_id=$2 AND l.version_id=$3 ORDER BY l.id;
@@ -115,7 +115,7 @@ LIMIT sqlc.arg(page_limit);
 -- name: ValidateAssetLocationReference :one
 SELECT EXISTS (
  SELECT 1 FROM issue i WHERE i.workspace_id=sqlc.arg(workspace_id) AND i.id=sqlc.arg(reference_id) AND sqlc.arg(kind)::text='issue'
- UNION ALL SELECT 1 FROM preannotation_workflow p WHERE p.workspace_id=sqlc.arg(workspace_id) AND p.id=sqlc.arg(reference_id) AND sqlc.arg(kind)::text='preannotation'
+ UNION ALL SELECT 1 FROM annotation_task t WHERE t.workspace_id=sqlc.arg(workspace_id) AND t.id=sqlc.arg(reference_id) AND sqlc.arg(kind)::text='preannotation'
  UNION ALL SELECT 1 FROM project_resource r WHERE r.workspace_id=sqlc.arg(workspace_id) AND r.id=sqlc.arg(reference_id) AND sqlc.arg(kind)::text='project_resource'
 ) AS valid;
 
@@ -127,3 +127,27 @@ SELECT r.*, source.asset_id AS source_asset_id, source.label AS source_label, so
 JOIN asset_version source ON source.id=r.source_version_id AND source.workspace_id=r.workspace_id
 JOIN asset source_asset ON source_asset.id=source.asset_id AND source_asset.workspace_id=r.workspace_id
 WHERE r.workspace_id=$1 AND r.asset_id=$2 AND r.version_id=$3 ORDER BY r.id LIMIT 20;
+
+-- name: UpdateAssetFileDimensions :exec
+UPDATE asset_file SET media_width=$5, media_height=$6
+WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND id=$4;
+
+-- name: ListAllAssetVersionImageFiles :many
+SELECT * FROM asset_file
+WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 AND content_type LIKE 'image/%'
+ORDER BY relative_path ASC LIMIT 2000;
+
+-- name: GetAssetVersionByID :one
+SELECT * FROM asset_version WHERE workspace_id=$1 AND id=$2;
+
+-- name: MarkAssetVersionPublishedApproved :one
+UPDATE asset_version
+SET publication_status='published',
+    published_at=COALESCE(published_at, now()),
+    verification_status='verified',
+    verified_at=COALESCE(verified_at, now()),
+    manifest_digest=$4,
+    review_status='approved',
+    revision=revision+1
+WHERE workspace_id=$1 AND asset_id=$2 AND id=$3
+RETURNING *;

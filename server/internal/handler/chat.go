@@ -773,14 +773,6 @@ func (h *Handler) DeleteChatSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	drafts, err := qtx.DeleteUnpublishedChatOntologies(r.Context(), db.DeleteUnpublishedChatOntologiesParams{
-		WorkspaceID: session.WorkspaceID, ChatSessionID: session.ID,
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete ontology drafts")
-		return
-	}
-
 	if err := qtx.DeleteChatSession(r.Context(), db.DeleteChatSessionParams{
 		ID:          session.ID,
 		WorkspaceID: session.WorkspaceID,
@@ -801,9 +793,6 @@ func (h *Handler) DeleteChatSession(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("commit chat session delete failed", "session_id", sessionID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to commit chat session delete")
 		return
-	}
-	for _, draft := range drafts {
-		removeOntologyStorage(uuidToString(session.WorkspaceID), uuidToString(draft))
 	}
 
 	// Post-commit broadcasts. Subscribers should never observe events for a

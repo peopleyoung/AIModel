@@ -3,6 +3,7 @@
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { safeRandomUUID } from "@multica/core/annotations";
 import { assetKeys, assetTrainingCapabilitiesOptions, assetTrainingApprovalOptions, type AssetDetail, type AssetRecord, type AssetTrainingCapabilities, type AssetTrainingRun, type AssetTrainingSpec } from "@multica/core/assets";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -107,7 +108,7 @@ function TrainingForm({ detail, capabilities, onBusy, onSaved }: { detail: Asset
   const intent = useRef<{ payload: string; token: string } | null>(null);
   const submit = useMutation({ mutationFn: async (spec: AssetTrainingSpec) => {
     const payload = JSON.stringify(spec);
-    if (!intent.current || intent.current.payload !== payload) intent.current = { payload, token: crypto.randomUUID() };
+    if (!intent.current || intent.current.payload !== payload) intent.current = { payload, token: safeRandomUUID() };
     return api.submitAssetTraining(wsId, spec, intent.current.token);
   }, onMutate: () => onBusy(true), onSettled: () => onBusy(false),
   onSuccess: async () => { await client.invalidateQueries({ queryKey: assetKeys.all(wsId) }); onSaved(); } });

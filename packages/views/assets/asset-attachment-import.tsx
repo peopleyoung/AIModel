@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { safeRandomUUID } from "@multica/core/annotations";
 import { assetKeys, reserveDeclaredAssetUpload, loadAssetFileDeclarations, AssetTransferError, type AssetAttachmentPreview, type AssetDetail, type AssetStorage, type AssetUpload } from "@multica/core/assets";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
@@ -54,7 +55,7 @@ function AttachmentImportForm({ detail, storage, onBusy }: { detail: AssetDetail
         const result = await api.previewAssetAttachmentImport(wsId, detail.asset.id, detail.version.id, source, relativePath, role, controller.signal);
         setPreview(result);setRelativePath(result.file.relativePath);setRole(result.file.role);
       } else if (preview) {
-        token.current ??= crypto.randomUUID();
+        token.current ??= safeRandomUUID();
         const intent = upload ?? await reserveDeclaredAssetUpload({ client: api, wsId, detail, declaration: preview.file, clientToken: token.current, maxFileBytes: storage.maxFileBytes, attachmentPreviewToken: preview.previewToken, signal: controller.signal });
         setUpload(intent);
         await api.importAssetAttachment(wsId, intent.id, preview.previewToken, controller.signal);
