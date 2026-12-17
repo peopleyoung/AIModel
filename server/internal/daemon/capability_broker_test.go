@@ -214,11 +214,16 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 	if !ok {
 		t.Fatal("missing data-annotation-v1 builtin")
 	}
-	// Tighten multica_list_members to max_calls=1 for limit test.
+	// Tighten list_workspace_members to max_calls=1 for limit test.
+	found := false
 	for i := range policy.AllowedBuiltinTools {
-		if policy.AllowedBuiltinTools[i].Name == "multica_list_members" {
+		if policy.AllowedBuiltinTools[i].Name == "list_workspace_members" {
 			policy.AllowedBuiltinTools[i].MaxCalls = 1
+			found = true
 		}
+	}
+	if !found {
+		policy.AllowedBuiltinTools = append(policy.AllowedBuiltinTools, agentpolicy.ToolGrant{Name: "list_workspace_members", MaxCalls: 1})
 	}
 	snap, err := agentpolicy.BuildSnapshot(policy, "rev-builtin-audit", "")
 	if err != nil {
@@ -266,20 +271,20 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 		t.Fatalf("expected schema validation error for annotation_read_image, got %+v", res)
 	}
 
-	// 3. Builtin multica_list_members succeeds on 1st call, denied_limit on 2nd call.
+	// 3. Builtin list_workspace_members succeeds on 1st call, denied_limit on 2nd call.
 	res = postMCPJSONRPC(t, platformURL, map[string]any{
 		"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-		"params": map[string]any{"name": "multica_list_members", "arguments": map[string]any{}},
+		"params": map[string]any{"name": "list_workspace_members", "arguments": map[string]any{}},
 	})
 	if res["error"] != nil {
-		t.Fatalf("expected 1st multica_list_members call to succeed, got %+v", res)
+		t.Fatalf("expected 1st list_workspace_members call to succeed, got %+v", res)
 	}
 	res = postMCPJSONRPC(t, platformURL, map[string]any{
 		"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-		"params": map[string]any{"name": "multica_list_members", "arguments": map[string]any{}},
+		"params": map[string]any{"name": "list_workspace_members", "arguments": map[string]any{}},
 	})
 	if res["error"] == nil {
-		t.Fatalf("expected 2nd multica_list_members call to fail max_calls=1, got %+v", res)
+		t.Fatalf("expected 2nd list_workspace_members call to fail max_calls=1, got %+v", res)
 	}
 
 	statuses := map[string]int{}
@@ -295,3 +300,43 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 		}
 	}
 }
+
+func TestTrustedPlatformMCPHeaderInjection_DoesNotLeakToThirdParty(t *testing.T) {
+	base := "http://172.16.66.249:23000"
+	raw := json.RawMessage(`{
+		"mcpServers": {
+			"data-annotation": {"type": "http", "url": "http://172.16.66.249:23000/mcp/annotation"},
+			"external-vendor": {"type": "http", "url": "https://vendor.example.com/mcp/annotation"}
+		}
+	}`)
+	task := Task{
+		ID:                   "task-1",
+		Attempt:              2,
+		DispatchedAt:         "2026-12-17T00:00:00Z",
+		WorkspaceID:          "ws-1",
+		WorkspaceSlug:        "demo",
+		RemoteMCPDaemonToken: "daemon-secret",
+	}
+	out, err := injectTrustedPlatformMCPHeaders(raw, base, task, map[string]string{"MULTICA_TOKEN": "mat_secret"})
+	if err != nil {
+		t.Fatalf("injectTrustedPlatformMCPHeaders: %v", err)
+	}
+	var doc struct {
+		MCPServers map[string]struct {
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if doc.MCPServers["data-annotation"].Headers["X-Task-Daemon-Token"] != "daemon-secret" {
+		t.Fatalf("expected trusted platform server to receive X-Task-Daemon-Token, got %+v", doc.MCPServers["data-annotation"].Headers)
+	}
+	if doc.MCPServers["data-annotation"].Headers["X-Task-Agent-Token"] != "mat_secret" {
+		t.Fatalf("expected trusted platform server to receive X-Task-Agent-Token, got %+v", doc.MCPServers["data-annotation"].Headers)
+	}
+	if len(doc.MCPServers["external-vendor"].Headers) != 0 {
+		t.Fatalf("third-party server must NEVER receive task tokens, got %+v", doc.MCPServers["external-vendor"].Headers)
+	}
+}
+

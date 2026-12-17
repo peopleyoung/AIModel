@@ -24,9 +24,6 @@ scope:
     - dataset
 
 allowed_builtin_tools:
-  - multica_read_attachment
-  - multica_inspect_zip_attachment
-  - multica_list_members
   - multica_search_assets
   - multica_get_asset
   - multica_list_asset_versions

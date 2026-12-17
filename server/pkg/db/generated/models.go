@@ -76,6 +76,23 @@ type AgentCapabilityPolicy struct {
 	PolicyVersionID pgtype.UUID        `json:"policy_version_id"`
 }
 
+type AgentCapabilityPolicyVersion struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	AgentID        pgtype.UUID        `json:"agent_id"`
+	VersionNum     int32              `json:"version_num"`
+	SchemaVersion  int32              `json:"schema_version"`
+	Title          string             `json:"title"`
+	Description    string             `json:"description"`
+	SourceFormat   string             `json:"source_format"`
+	RawSource      string             `json:"raw_source"`
+	CompiledPolicy []byte             `json:"compiled_policy"`
+	ContentSha256  string             `json:"content_sha256"`
+	Status         string             `json:"status"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
 type AgentInvocationTarget struct {
 	ID         pgtype.UUID        `json:"id"`

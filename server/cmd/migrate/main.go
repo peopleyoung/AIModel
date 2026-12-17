@@ -172,6 +172,8 @@ var concurrentIndexCleanups = map[string]string{
 	"687_capability_broker_audit_ws_idx":                        "capability_broker_audit_ws_idx",
 	"688_capability_broker_audit_task_idx":                      "capability_broker_audit_task_idx",
 	"689_capability_broker_audit_agent_idx":                     "capability_broker_audit_agent_idx",
+	"691_agent_capability_policy_version_num_idx":               "agent_capability_policy_version_num_idx",
+	"692_agent_capability_policy_version_list_idx":              "agent_capability_policy_version_list_idx",
 	"647_workspace_model_purpose_default_idx":                   "workspace_model_purpose_default_idx",
 	"651_ontology_extraction_id":                                "nuwa_extraction_id_idx",
 	"652_ontology_extraction_chat":                              "nuwa_extraction_chat_idx",

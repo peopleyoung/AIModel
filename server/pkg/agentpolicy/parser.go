@@ -56,6 +56,9 @@ var (
 	toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
 
 	strictBuiltinToolCatalog = map[string]struct{}{
+		"read_attachment":                 {},
+		"inspect_zip_attachment":          {},
+		"list_workspace_members":          {},
 		"multica_read_attachment":         {},
 		"multica_inspect_zip_attachment":  {},
 		"multica_list_members":            {},
@@ -74,7 +77,7 @@ var (
 	validAssetKinds    = map[string]struct{}{"dataset": {}, "model": {}}
 	validGeometryTypes = map[string]struct{}{"bbox": {}, "polygon": {}, "mask": {}}
 
-	// reservedBuiltinPolicyIDs prevents custom workspace policies from shadowing built-in templates.
+	// reservedBuiltinPolicyIDs prevents custom policies from shadowing built-in templates.
 	reservedBuiltinPolicyIDs = map[string]struct{}{
 		PolicyDataAnnotationV1: {},
 	}
@@ -477,15 +480,17 @@ func (v *astValidator) validateRoot(root *yaml.Node) Policy {
 		p.AllowedTools = append(p.AllowedTools, g.Name)
 	}
 
+	allTools := allGrantedToolNames(p)
+
 	// state_guards
 	if pair, ok := fields["state_guards"]; ok {
-		p.StateGuards = v.validateStateGuards(pair[1], p.AllowedTools)
+		p.StateGuards = v.validateStateGuards(pair[1], allTools)
 	} else {
-		p.StateGuards = defaultStateGuardsForTools(p.AllowedTools)
+		p.StateGuards = defaultStateGuardsForTools(allTools)
 	}
 
-	// Deterministically derive allowed_routes from allowed_builtin_tools.
-	p.AllowedRoutes = DeriveAllowedRoutes(p.AllowedTools)
+	// Deterministically derive allowed_routes from all granted tools (built-in + custom MCP).
+	p.AllowedRoutes = DeriveAllowedRoutes(allTools)
 	return p
 }
 
@@ -752,9 +757,22 @@ func defaultStateGuardsForTools(builtinTools []string) StateGuards {
 	return sg
 }
 
-func hasAnyAssetOrAnnotationTool(builtinTools []string) bool {
-	for _, t := range builtinTools {
-		if strings.HasPrefix(t, "annotation_") || strings.Contains(t, "_asset") {
+func allGrantedToolNames(p Policy) []string {
+	out := make([]string, 0, len(p.AllowedBuiltinTools)+len(p.AllowedCustomTools)*4)
+	for _, g := range p.AllowedBuiltinTools {
+		out = append(out, g.Name)
+	}
+	for _, sg := range p.AllowedCustomTools {
+		for _, g := range sg.Tools {
+			out = append(out, g.Name)
+		}
+	}
+	return out
+}
+
+func hasAnyAssetOrAnnotationTool(tools []string) bool {
+	for _, t := range tools {
+		if strings.HasPrefix(t, "annotation_") || strings.HasPrefix(t, "asset_") || strings.Contains(t, "_asset") {
 			return true
 		}
 	}
@@ -868,26 +886,27 @@ func (v *astValidator) validateStateGuards(node *yaml.Node, builtinTools []strin
 }
 
 // DeriveAllowedRoutes deterministically computes Layer-4 HTTP API read routes
-// from the granted built-in tools. Users never author raw route patterns.
-func DeriveAllowedRoutes(builtinTools []string) []RouteRule {
-	var routes []RouteRule
-	hasMembers := slices.Contains(builtinTools, "multica_list_members")
-	hasAssets := slices.Contains(builtinTools, "multica_search_assets") ||
-		slices.Contains(builtinTools, "multica_get_asset") ||
-		slices.Contains(builtinTools, "multica_list_asset_versions") ||
-		slices.Contains(builtinTools, "annotation_get_spec")
-	hasAnnotationTasks := slices.Contains(builtinTools, "annotation_list_tasks") ||
-		slices.Contains(builtinTools, "annotation_get_task") ||
-		slices.Contains(builtinTools, "annotation_read_image") ||
-		slices.Contains(builtinTools, "annotation_save_ai_draft") ||
-		slices.Contains(builtinTools, "annotation_propose_task")
-
-	if hasMembers {
-		routes = append(routes,
-			RouteRule{Method: http.MethodGet, Prefix: "/api/members", Exact: true},
-			RouteRule{Method: http.MethodGet, Prefix: "/api/workspaces/*/members"},
-		)
+// from all granted tools (universal + built-in + custom MCP). Users never author raw route patterns.
+// Universal read-only platform tools (such as list_workspace_members) are always included.
+func DeriveAllowedRoutes(tools []string) []RouteRule {
+	routes := []RouteRule{
+		{Method: http.MethodGet, Prefix: "/api/members", Exact: true},
+		{Method: http.MethodGet, Prefix: "/api/workspaces/*/members"},
 	}
+	hasAssets := slices.Contains(tools, "asset_search") ||
+		slices.Contains(tools, "asset_get") ||
+		slices.Contains(tools, "asset_list_versions") ||
+		slices.Contains(tools, "asset_get_lineage") ||
+		slices.Contains(tools, "multica_search_assets") ||
+		slices.Contains(tools, "multica_get_asset") ||
+		slices.Contains(tools, "multica_list_asset_versions") ||
+		slices.Contains(tools, "annotation_get_spec")
+	hasAnnotationTasks := slices.Contains(tools, "annotation_list_tasks") ||
+		slices.Contains(tools, "annotation_get_task") ||
+		slices.Contains(tools, "annotation_read_image") ||
+		slices.Contains(tools, "annotation_save_ai_draft") ||
+		slices.Contains(tools, "annotation_propose_task")
+
 	if hasAssets {
 		routes = append(routes,
 			RouteRule{Method: http.MethodGet, Prefix: "/api/workspaces/*/assets"},
@@ -927,6 +946,6 @@ func canonicalizePolicy(p Policy) Policy {
 	}
 	slices.Sort(c.StateGuards.AllowedGeometryTypes)
 	slices.Sort(c.StateGuards.RequireHumanConfirmations)
-	c.AllowedRoutes = DeriveAllowedRoutes(c.AllowedTools)
+	c.AllowedRoutes = DeriveAllowedRoutes(allGrantedToolNames(c))
 	return c
 }

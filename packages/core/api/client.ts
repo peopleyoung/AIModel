@@ -6,6 +6,8 @@ import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailW
 import { PasswordLoginResponseSchema } from "./schemas";
 import {
   agentCapabilityPolicySchema,
+  agentCapabilityPolicyVersionSchema,
+  agentCapabilityPolicyWorkspaceSchema,
   annotationSpecRecordSchema,
   annotationSpecSummarySchema,
   annotationTaskItemSchema,
@@ -22,6 +24,8 @@ import {
   workspaceCapabilityPolicyVersionSchema,
   workspaceMcpToolPinSchema,
   type AgentCapabilityPolicy,
+  type AgentCapabilityPolicyVersion,
+  type AgentCapabilityPolicyWorkspace,
   type AnnotationMark,
   type AnnotationSpecPayload,
   type AnnotationSpecRecord,
@@ -37,6 +41,7 @@ import {
   type CapabilityPolicyValidateResult,
   type DiscoverWorkspaceMcpResult,
   type PublishAnnotatedVersionResult,
+  type SelectedCapabilityServer,
   type WorkspaceCapabilityPolicyList,
   type WorkspaceCapabilityPolicyVersion,
   type WorkspaceMcpToolPin,
@@ -3495,6 +3500,116 @@ export class ApiClient {
     const saved = parseWithFallback<AgentCapabilityPolicy | null>(raw, agentCapabilityPolicySchema.nullable(), null, { endpoint });
     if (!saved) throw new Error("Invalid capability policy response");
     return saved;
+  }
+
+  async getAgentCapabilityPolicyWorkspace(agentId: string): Promise<AgentCapabilityPolicyWorkspace> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policy-workspace`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<AgentCapabilityPolicyWorkspace>(
+      raw,
+      agentCapabilityPolicyWorkspaceSchema,
+      {
+        current: {
+          policy_id: "",
+          policy_version_id: "",
+          policy_version_num: 0,
+          policy_status: "",
+          mode: "standard",
+          project_id: "",
+          config: {},
+          revision: "",
+          policy: null,
+        },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      },
+      { endpoint },
+    );
+  }
+
+  async validateAgentCapabilityPolicy(
+    agentId: string,
+    input: { source_format?: "yaml" | "json"; raw_source: string },
+  ): Promise<CapabilityPolicyValidateResult> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policies/validate`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    return parseWithFallback<CapabilityPolicyValidateResult>(
+      raw,
+      capabilityPolicyValidateResultSchema,
+      { valid: false, source_format: "yaml", content_sha256: "", policy: null, errors: [] },
+      { endpoint },
+    );
+  }
+
+  async createAgentCapabilityPolicyVersion(
+    agentId: string,
+    input: {
+      source_format?: "yaml" | "json";
+      raw_source?: string;
+      title?: string;
+      description?: string;
+      project_id?: string;
+      selected_servers?: SelectedCapabilityServer[];
+      activate?: boolean;
+    },
+  ): Promise<{ version: AgentCapabilityPolicyVersion; current: AgentCapabilityPolicy | null }> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policies`;
+    const raw = await this.fetch<{ version?: unknown; current?: unknown }>(endpoint, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    const version = parseWithFallback<AgentCapabilityPolicyVersion | null>(
+      raw?.version ?? null,
+      agentCapabilityPolicyVersionSchema.nullable(),
+      null,
+      { endpoint },
+    );
+    if (!version) throw new Error("Invalid agent capability policy version response");
+    const current = parseWithFallback<AgentCapabilityPolicy | null>(
+      raw?.current ?? null,
+      agentCapabilityPolicySchema.nullable(),
+      null,
+      { endpoint },
+    );
+    return { version, current };
+  }
+
+  async deprecateAgentCapabilityPolicyVersion(
+    agentId: string,
+    versionId: string,
+  ): Promise<AgentCapabilityPolicyVersion> {
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-policies/${encodeURIComponent(versionId)}/deprecate`;
+    const raw = await this.fetch<{ version?: unknown }>(endpoint, { method: "POST" });
+    const version = parseWithFallback<AgentCapabilityPolicyVersion | null>(
+      raw?.version ?? null,
+      agentCapabilityPolicyVersionSchema.nullable(),
+      null,
+      { endpoint },
+    );
+    if (!version) throw new Error("Invalid deprecated policy version response");
+    return version;
+  }
+
+  async listAgentCapabilityAudit(
+    agentId: string,
+    filters?: { task_id?: string; status?: string; server_name?: string; tool_name?: string; limit?: number },
+  ): Promise<CapabilityBrokerAuditItem[]> {
+    const params = new URLSearchParams();
+    if (filters?.task_id) params.set("task_id", filters.task_id);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.server_name) params.set("server_name", filters.server_name);
+    if (filters?.tool_name) params.set("tool_name", filters.tool_name);
+    if (filters?.limit) params.set("limit", String(filters.limit));
+    const qs = params.toString();
+    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/capability-audit${qs ? `?${qs}` : ""}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<CapabilityBrokerAuditItem[]>(
+      raw?.items ?? [],
+      capabilityBrokerAuditItemSchema.array(),
+      [],
+      { endpoint },
+    );
   }
 
   async previewAssetZipImport(

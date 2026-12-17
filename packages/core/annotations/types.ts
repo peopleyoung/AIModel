@@ -58,6 +58,55 @@ export interface AgentCapabilityPolicy {
   policy: CapabilityPolicyTemplate | null;
 }
 
+export interface UniversalPlatformTool {
+  name: string;
+  description: string;
+}
+
+export interface AgentAssignedMcpTool {
+  tool_name: string;
+  description: string;
+  risk: WorkspaceMcpToolRisk;
+  schema_digest: string;
+}
+
+export interface AgentAssignedMcpServer {
+  id: string;
+  name: string;
+  transport: string;
+  enabled: boolean;
+  approved_tools: AgentAssignedMcpTool[];
+}
+
+export interface AgentCapabilityPolicyVersion {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  version_num: number;
+  schema_version: number;
+  title: string;
+  description: string;
+  source_format: "yaml" | "json";
+  raw_source: string;
+  content_sha256: string;
+  status: "active" | "deprecated";
+  created_by: string;
+  created_at: string;
+  compiled: CapabilityPolicyTemplate;
+}
+
+export interface AgentCapabilityPolicyWorkspace {
+  current: AgentCapabilityPolicy;
+  versions: AgentCapabilityPolicyVersion[];
+  universal_tools: UniversalPlatformTool[];
+  assigned_mcp_servers: AgentAssignedMcpServer[];
+}
+
+export interface SelectedCapabilityServer {
+  server_id: string;
+  tools: CapabilityToolGrant[];
+}
+
 export interface CapabilityPolicyValidationError {
   path: string;
   line: number;

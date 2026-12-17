@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -41,23 +42,25 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 		return map[string]any{"name": name, "description": description, "inputSchema": schema}
 	}
 	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"JSON payload for this endpoint. Required and non-empty for issue updates, for example {\"status\":\"in_progress\"}. GET requests can omit it."}},"required":["method","path"],"additionalProperties":false}`)
-	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
-	zipInspectSchema := json.RawMessage(`{"type":"object","properties":{"attachment_id":{"type":"string"}},"required":["attachment_id"],"additionalProperties":false}`)
+	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"授权给当前任务的附件 UUID"}},"required":["id"],"additionalProperties":false}`)
+	zipInspectSchema := json.RawMessage(`{"type":"object","properties":{"attachment_id":{"type":"string","description":"待只读检视的 ZIP 附件 UUID"}},"required":["attachment_id"],"additionalProperties":false}`)
 	emptySchema := json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`)
 	tools := []map[string]any{
 		descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema),
-		descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema),
-		descriptor("multica_list_members", "List workspace members (user_id, name, role) so assignees, annotators, and reviewers can be selected accurately.", emptySchema),
-		descriptor("multica_inspect_zip_attachment", "Read-only inspection of a ZIP attachment authorized for this run. Returns image count, dimensions, content types, skipped items, and SHA-256 without writing assets.", zipInspectSchema),
+		descriptor("read_attachment", "读取当前任务授权的附件内容（包括图片像素与限长文本文件）。", attachmentSchema),
+		descriptor("list_workspace_members", "列出当前工作空间成员（user_id、姓名、角色），用于选择任务负责人、标注员或审核员。", emptySchema),
+		descriptor("inspect_zip_attachment", "只读检视当前任务授权的 ZIP 压缩包附件目录，返回图片数量、分辨率、格式与校验摘要，不写入任何资产。", zipInspectSchema),
 	}
 	tools = append(tools, harnessAssetTools()...)
 	claim := harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}
 	annotationBase := "/api/daemon/tasks/" + task.ID + "/harness/"
 
-	// Always include built-in annotation tools in standard mode or filter strictly in strict_allowlist mode.
+	// Universal read-only platform tools (read_attachment, inspect_zip_attachment,
+	// list_workspace_members) are always exposed automatically via EffectiveBuiltinToolNames().
 	if task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict() {
-		allowed := make(map[string]bool, len(task.CapabilityPolicy.Policy.AllowedTools))
-		for _, t := range task.CapabilityPolicy.Policy.AllowedTools {
+		effective := task.CapabilityPolicy.EffectiveBuiltinToolNames()
+		allowed := make(map[string]bool, len(effective))
+		for _, t := range effective {
 			allowed[t] = true
 		}
 		filtered := tools[:0:0]
@@ -221,7 +224,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 					}
 				}
 				text(response)
-			case call.Name == "multica_inspect_zip_attachment":
+			case call.Name == "inspect_zip_attachment" || call.Name == "multica_inspect_zip_attachment":
 				var args struct {
 					AttachmentID string `json:"attachment_id"`
 				}
@@ -232,7 +235,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 				var response json.RawMessage
 				err = run.postJSON(c, annotationBase+"zip-inspect", map[string]any{"claim": claim, "attachment_id": args.AttachmentID}, &response)
 				text(response)
-			case call.Name == "multica_list_members":
+			case call.Name == "list_workspace_members" || call.Name == "multica_list_members":
 				var raw []byte
 				raw, err = harnessListMembersRequest(c, run, baseURL, task, env)
 				text(raw)
@@ -244,7 +247,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)
 				text(raw)
-			case call.Name == "multica_read_attachment":
+			case call.Name == "read_attachment" || call.Name == "multica_read_attachment":
 				var args struct {
 					ID string `json:"id"`
 				}
@@ -317,9 +320,10 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 }
 
 func annotationToolCatalogForSnap(snap *agentpolicy.Snapshot, base string, claim harness.Claim) []map[string]any {
+	effectiveBuiltins := snap.EffectiveBuiltinToolNames()
 	out := make([]map[string]any, 0, len(snap.Policy.AllowedTools))
 	for _, t := range builtinAnnotationToolsCatalog(base, claim) {
-		if snap.AllowsTool(t.Name) {
+		if slices.Contains(effectiveBuiltins, t.Name) {
 			out = append(out, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
 		}
 	}

@@ -275,7 +275,8 @@
     "discard_dialog_title": "放弃未保存的修改？",
     "discard_dialog_description": "当前 tab 有未保存的修改，离开会丢弃这些修改。",
     "discard_keep": "继续编辑",
-    "discard_confirm": "放弃修改"
+    "discard_confirm": "放弃修改",
+    "capability_policy": "能力边界策略"
   },
   "creation_studio": {
     "title": "创建智能体",
@@ -612,7 +613,11 @@
       "save_failed_toast": "无法保存 MCP 配置",
       "redacted_title": "已配置，但当前不可见",
       "redacted_hint": "只有智能体 owner 或工作区 admin 可以查看此配置。",
-      "dialog_json_help": "以 JSON 编辑完整的服务器配置。"
+      "dialog_json_help": "以 JSON 编辑完整的服务器配置。",
+      "strict_policy_banner_title": "已启用严格能力边界",
+      "strict_policy_banner_desc": "运行期仅允许在「设置 → 能力边界策略」中勾选的共享 MCP 工具与通用只读工具执行。",
+      "strict_policy_manage_btn": "去配置能力边界 →",
+      "strict_policy_allowed_tools": "策略已放行 {{count}} 个工具"
     },
     "composio_mcp": {
       "subtitle": "勾选 toolkit，只在你自己（这个智能体的创建者）直接或通过下级智能体链路触发这个智能体时，才把它挂载为 MCP server。",

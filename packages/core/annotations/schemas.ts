@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type {
+  AgentAssignedMcpServer,
   AgentCapabilityPolicy,
+  AgentCapabilityPolicyVersion,
+  AgentCapabilityPolicyWorkspace,
   AnnotationMark,
   AnnotationSpecRecord,
   AnnotationSpecSummary,
@@ -15,6 +18,7 @@ import type {
   CapabilityPolicyValidationError,
   DiscoverWorkspaceMcpResult,
   PublishAnnotatedVersionResult,
+  UniversalPlatformTool,
   WorkspaceCapabilityPolicyList,
   WorkspaceCapabilityPolicyVersion,
   WorkspaceMcpToolPin,
@@ -97,6 +101,52 @@ export const agentCapabilityPolicySchema: z.ZodType<AgentCapabilityPolicy> = z.o
   config: z.record(z.string(), z.unknown()).default({}),
   revision: z.string().default(""),
   policy: capabilityPolicyTemplateSchema.nullable().default(null),
+});
+
+export const universalPlatformToolSchema: z.ZodType<UniversalPlatformTool> = z.object({
+  name: z.string(),
+  description: z.string().default(""),
+});
+
+export const agentAssignedMcpServerSchema: z.ZodType<AgentAssignedMcpServer> = z.object({
+  id: z.string(),
+  name: z.string(),
+  transport: z.string().default("http"),
+  enabled: z.boolean().default(true),
+  approved_tools: z
+    .array(
+      z.object({
+        tool_name: z.string(),
+        description: z.string().default(""),
+        risk: z.enum(["read", "write", "compute"]).catch("read"),
+        schema_digest: z.string().default(""),
+      }),
+    )
+    .default([]),
+});
+
+export const agentCapabilityPolicyVersionSchema: z.ZodType<AgentCapabilityPolicyVersion> = z.object({
+  id: z.string(),
+  workspace_id: z.string().default(""),
+  agent_id: z.string().default(""),
+  version_num: z.number().default(1),
+  schema_version: z.number().default(2),
+  title: z.string().default(""),
+  description: z.string().default(""),
+  source_format: z.enum(["yaml", "json"]).catch("yaml"),
+  raw_source: z.string().default(""),
+  content_sha256: z.string().default(""),
+  status: z.enum(["active", "deprecated"]).catch("active"),
+  created_by: z.string().default(""),
+  created_at: z.string().default(""),
+  compiled: capabilityPolicyTemplateSchema,
+});
+
+export const agentCapabilityPolicyWorkspaceSchema: z.ZodType<AgentCapabilityPolicyWorkspace> = z.object({
+  current: agentCapabilityPolicySchema,
+  versions: z.array(agentCapabilityPolicyVersionSchema).default([]),
+  universal_tools: z.array(universalPlatformToolSchema).default([]),
+  assigned_mcp_servers: z.array(agentAssignedMcpServerSchema).default([]),
 });
 
 export const capabilityPolicyValidationErrorSchema: z.ZodType<CapabilityPolicyValidationError> =

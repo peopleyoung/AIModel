@@ -75,8 +75,13 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 			resolveCustomCred := func(resolveCtx context.Context, contributionID string) (http.Header, error) {
 				return client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
 			}
-			customMCPConfig, _, brokerSet, brokerErr := startTaskRemoteMCPBrokersWithAudit(
-				ctx, ctx, task.ID, "native", task.CapabilityPolicy.CustomConnections, resolveCustomCred, d.logger, auditRecorder,
+			customMCPConfig, _, brokerSet, brokerErr := startTaskRemoteMCPBrokersWithOptions(
+				ctx, ctx, task.ID, "native", task.CapabilityPolicy.CustomConnections, resolveCustomCred, d.logger,
+				remoteMCPBrokerOptions{
+					audit:          auditRecorder,
+					trustedBaseURL: d.client.baseURL,
+					trustedHeaders: buildTrustedPlatformMCPHeaders(task, env),
+				},
 			)
 			if brokerErr != nil {
 				auditRecorder.Close()
@@ -84,6 +89,10 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 			}
 			customBrokers = brokerSet
 			mcp = customMCPConfig
+		}
+	} else if len(mcp) > 0 {
+		if injected, injErr := injectTrustedPlatformMCPHeaders(mcp, d.client.baseURL, task, env); injErr == nil {
+			mcp = injected
 		}
 	}
 	available := map[string]bool{"model.tool_calls": true, "model.image_input": model.Capabilities.ImageInput, "workspace.read": true, "workspace.image_input": model.Capabilities.ImageInput, "workspace.write": config.WriteFiles, "process.shell": config.Shell, "integrations.mcp": !strictPolicy || len(task.CapabilityPolicy.CustomConnections) > 0, "attachments.text_read": true, "attachments.download": config.WriteFiles, "artifacts.upload": taskCanUploadArtifact(task)}
@@ -165,7 +174,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		if isArchive {
 			blocks = append(blocks, map[string]any{
 				"type": "text",
-				"text": fmt.Sprintf("Attachment %s (%s, %s) is an archive file and is not loaded inline. Use multica_inspect_zip_attachment with attachment_id=%s to inspect its images, and annotation_propose_asset_import to propose importing it into a Multica dataset.", item.id, item.filename, item.contentType, item.id),
+				"text": fmt.Sprintf("附件 %s（%s，%s）为压缩包文件，未内联展开。请使用 inspect_zip_attachment（attachment_id=%s）只读检视其中的图片，并在确认后使用 annotation_propose_asset_import 发起数据集导入提案。", item.id, item.filename, item.contentType, item.id),
 			})
 			continue
 		}
@@ -195,7 +204,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		} else if inlineHarnessText(attachment) {
 			blocks = append(blocks, map[string]any{"type": "text", "text": "Attached document " + attachment.Filename + ":\n" + string(attachment.Data)})
 		} else {
-			blocks = append(blocks, map[string]any{"type": "text", "text": fmt.Sprintf("Attachment %s (%s, %s) requires multica_inspect_zip_attachment or multica_download_attachment; its contents have not been inspected.", item.id, attachment.Filename, attachment.ContentType)})
+			blocks = append(blocks, map[string]any{"type": "text", "text": fmt.Sprintf("附件 %s（%s，%s）需要使用 inspect_zip_attachment 或下载工具检视，当前未内联展开。", item.id, attachment.Filename, attachment.ContentType)})
 		}
 	}
 	values := map[string]string{}

@@ -91,6 +91,8 @@ WITH queued_asset_cleanup AS (
  DELETE FROM asset_audit WHERE workspace_id=$1
 ), cleared_agent_capability_policies AS (
  DELETE FROM agent_capability_policy WHERE workspace_id=$1
+), cleared_agent_capability_policy_versions AS (
+ DELETE FROM agent_capability_policy_version WHERE workspace_id=$1
 ), cleared_workspace_capability_policies AS (
  DELETE FROM workspace_capability_policy WHERE workspace_id=$1
 ), cleared_workspace_mcp_tool_pins AS (

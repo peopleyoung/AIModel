@@ -19,7 +19,6 @@ import {
   Search,
   Server,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Tags,
   User,
@@ -57,7 +56,6 @@ import { QuickActionsTab } from "./quick-actions-tab";
 import { KeyboardShortcutsTab } from "./keyboard-shortcuts-tab";
 import { PluginsTab } from "./plugins-tab";
 import { McpTab } from "./mcp-tab";
-import { CapabilityPoliciesTab } from "./capability-policies-tab";
 import { ModelsTab } from "./models-tab";
 import { BillingTab } from "./billing-tab";
 import { SETTINGS_ANCHOR_ATTR } from "./settings-layout";
@@ -256,13 +254,6 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             entry("mcp", t(($) => $.page.tabs.mcp), Server, <McpTab />, {
               adminOnly: true,
             }),
-            entry(
-              "capability-policies",
-              t(($) => $.page.tabs.capability_policies),
-              ShieldCheck,
-              <CapabilityPoliciesTab />,
-              { wide: true, adminOnly: true },
-            ),
             ...(pluginsEnabled
               ? [
                   entry("plugins", t(($) => $.page.tabs.plugins), Blocks, <PluginsTab />, {

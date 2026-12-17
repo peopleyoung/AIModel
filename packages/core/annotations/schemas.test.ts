@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
 import {
   agentCapabilityPolicySchema,
+  agentCapabilityPolicyWorkspaceSchema,
   capabilityBrokerAuditItemSchema,
   capabilityPolicyValidateResultSchema,
   discoverWorkspaceMcpResultSchema,
@@ -11,6 +12,7 @@ import {
 } from "./schemas";
 import type {
   AgentCapabilityPolicy,
+  AgentCapabilityPolicyWorkspace,
   CapabilityBrokerAuditItem,
   CapabilityPolicyValidateResult,
   DiscoverWorkspaceMcpResult,
@@ -121,5 +123,56 @@ describe("PR3 capability policy & MCP broker schemas", () => {
     );
     expect(agentPolicy?.policy_version_id).toBe("ver-2");
     expect(agentPolicy?.mode).toBe("strict_allowlist");
+
+    const wsPayload = parseWithFallback<AgentCapabilityPolicyWorkspace>(
+      {
+        current: { policy_id: "agent-capability-policy", policy_version_id: "ver-1", policy_version_num: 1, mode: "strict_allowlist" },
+        versions: [
+          {
+            id: "ver-1",
+            agent_id: "a-1",
+            version_num: 1,
+            schema_version: 2,
+            title: "标注工程师策略",
+            source_format: "yaml",
+            raw_source: "schema_version: 2",
+            compiled: { schema_version: 2, policy_id: "agent-capability-policy", mode: "strict_allowlist" },
+            content_sha256: "sha256:1234",
+            status: "unknown_status",
+          },
+        ],
+        universal_tools: [{ name: "read_attachment", description: "读取聊天附件" }],
+        assigned_mcp_servers: [
+          {
+            id: "srv-1",
+            name: "data-annotation",
+            transport: "http",
+            enabled: true,
+            approved_tools: [{ tool_name: "annotation_get_spec", description: "获取规范", risk: "unknown_risk" }],
+          },
+        ],
+      },
+      agentCapabilityPolicyWorkspaceSchema,
+      {
+        current: {
+          policy_id: "",
+          policy_version_id: "",
+          policy_version_num: 0,
+          policy_status: "active",
+          mode: "standard",
+          project_id: "",
+          config: {},
+          revision: "",
+          policy: null,
+        },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      },
+      { endpoint: "/api/agents/a-1/capability-policy-workspace" },
+    );
+    expect(wsPayload.versions[0]?.status).toBe("active");
+    expect(wsPayload.universal_tools[0]?.name).toBe("read_attachment");
+    expect(wsPayload.assigned_mcp_servers[0]?.approved_tools[0]?.risk).toBe("read");
   });
 });

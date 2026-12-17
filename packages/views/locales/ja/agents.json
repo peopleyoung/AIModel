@@ -267,7 +267,8 @@
     "discard_dialog_title": "保存していない変更を破棄しますか？",
     "discard_dialog_description": "このタブに保存していない変更があります。今移動すると変更は破棄されます。",
     "discard_keep": "編集を続ける",
-    "discard_confirm": "変更を破棄"
+    "discard_confirm": "変更を破棄",
+    "capability_policy": "ケイパビリティ境界"
   },
   "create_dialog": {
     "title_create": "エージェントを作成",
@@ -510,7 +511,11 @@
       "save_failed_toast": "MCP config を保存できませんでした",
       "redacted_title": "設定済み — あなたには非表示",
       "redacted_hint": "この config を読み取れるのは、エージェントのオーナーまたはワークスペースの admin のみです。",
-      "dialog_json_help": "サーバー設定全体を JSON で編集します。"
+      "dialog_json_help": "サーバー設定全体を JSON で編集します。",
+      "strict_policy_banner_title": "厳格なケイパビリティ境界が有効",
+      "strict_policy_banner_desc": "設定 → ケイパビリティ境界で許可された共有 MCP ツールのみ実行できます。",
+      "strict_policy_manage_btn": "境界を設定 →",
+      "strict_policy_allowed_tools": "{{count}} 個のツールを許可"
     },
     "composio_mcp": {
       "subtitle": "ツールキットにチェックを入れると、あなた（この agent の作成者）が直接または下位 agent のチェーン経由でこの agent をトリガーしたときに限り、MCP サーバーとしてマウントされます。",

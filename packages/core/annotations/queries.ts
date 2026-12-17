@@ -14,6 +14,10 @@ export const annotationKeys = {
   workspacePolicies: (wsId: string) => ["workspace-capability-policies", wsId] as const,
   agentPolicy: (wsId: string, agentId: string) =>
     ["capability-policies", wsId, "agent", agentId] as const,
+  agentPolicyWorkspace: (wsId: string, agentId: string) =>
+    ["capability-policies", wsId, "agent", agentId, "workspace"] as const,
+  agentCapabilityAudit: (wsId: string, agentId: string, filters?: Record<string, string>) =>
+    ["capability-policies", wsId, "agent", agentId, "audit", filters ?? {}] as const,
   mcpPinnedTools: (wsId: string, serverId: string) =>
     ["workspace-mcp-pinned-tools", wsId, serverId] as const,
   capabilityAudit: (wsId: string, filters?: Record<string, string>) =>
@@ -92,6 +96,32 @@ export const agentCapabilityPolicyOptions = (wsId: string, agentId: string) =>
   queryOptions({
     queryKey: annotationKeys.agentPolicy(wsId, agentId),
     queryFn: () => api.getAgentCapabilityPolicy(agentId),
+    enabled: Boolean(wsId && agentId),
+  });
+
+export const agentCapabilityPolicyWorkspaceOptions = (wsId: string, agentId: string) =>
+  queryOptions({
+    queryKey: annotationKeys.agentPolicyWorkspace(wsId, agentId),
+    queryFn: () => api.getAgentCapabilityPolicyWorkspace(agentId),
+    enabled: Boolean(wsId && agentId),
+  });
+
+export const agentCapabilityAuditOptions = (
+  wsId: string,
+  agentId: string,
+  filters?: { task_id?: string; status?: string; server_name?: string; tool_name?: string; limit?: number },
+) =>
+  queryOptions({
+    queryKey: annotationKeys.agentCapabilityAudit(
+      wsId,
+      agentId,
+      Object.fromEntries(
+        Object.entries(filters ?? {})
+          .filter(([, v]) => v !== undefined && v !== "")
+          .map(([k, v]) => [k, String(v)]),
+      ),
+    ),
+    queryFn: () => api.listAgentCapabilityAudit(agentId, filters),
     enabled: Boolean(wsId && agentId),
   });
 

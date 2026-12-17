@@ -1,0 +1,6 @@
+FROM alpine:3.21
+WORKDIR /app
+COPY bin/mcp-tools ./mcp-tools
+RUN chmod +x ./mcp-tools
+EXPOSE 8090
+ENTRYPOINT ["./mcp-tools"]

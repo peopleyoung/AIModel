@@ -292,6 +292,11 @@ allowed_custom_tools:
 		Mode            string              `json:"mode"`
 		Policy          *agentpolicy.Policy `json:"policy"`
 	}
+	testutil.Call(t, testHandler.AddAgentMcpServer, agentReq("POST", "/mcp-servers", owner, map[string]any{
+		"server_id": createdHTTP.ID,
+	})).Want(http.StatusOK)
+	dbfx.Cleanup(t, "DELETE FROM agent_mcp_server WHERE agent_id=$1", agentID)
+
 	testutil.Call(t, testHandler.SaveAgentCapabilityPolicy, agentReq("PUT", "/capability-policy", owner, map[string]any{
 		"mode":              agentpolicy.ModeStrictAllowlist,
 		"policy_version_id": pubV1.Version.ID,

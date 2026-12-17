@@ -406,9 +406,9 @@ func canonicalizeSchemaJSON(raw json.RawMessage) (json.RawMessage, error) {
 
 // buildCustomMCPConnectionsForPolicy resolves allowed_custom_tools at task Claim
 // time into secret-free remotemcp.Connection descriptors pinned onto the snapshot.
-// Per P3-D2, no redundant agent_mcp_server binding is required: server existence,
-// transport=http, and approved workspace_mcp_tool_pin entries are the single source of truth.
-func (h *Handler) buildCustomMCPConnectionsForPolicy(ctx context.Context, workspaceID pgtype.UUID, policy agentpolicy.Policy) ([]remotemcp.Connection, error) {
+// When agentID is valid, each referenced server must also be assigned and enabled
+// on that agent in agent_mcp_server (Agent -> Capabilities -> MCP single source of truth).
+func (h *Handler) buildCustomMCPConnectionsForPolicy(ctx context.Context, workspaceID, agentID pgtype.UUID, policy agentpolicy.Policy) ([]remotemcp.Connection, error) {
 	if len(policy.AllowedCustomTools) == 0 {
 		return nil, nil
 	}
@@ -419,6 +419,17 @@ func (h *Handler) buildCustomMCPConnectionsForPolicy(ctx context.Context, worksp
 	serversByName := make(map[string]db.WorkspaceMcpServer, len(servers))
 	for _, s := range servers {
 		serversByName[s.Name] = s
+	}
+	var assignedEnabled map[string]bool
+	if agentID.Valid {
+		bound, err := h.Queries.ListEnabledAgentMcpServers(ctx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		assignedEnabled = make(map[string]bool, len(bound))
+		for _, b := range bound {
+			assignedEnabled[b.Name] = true
+		}
 	}
 	allPins, err := h.Queries.ListApprovedWorkspaceMcpToolPins(ctx, workspaceID)
 	if err != nil {
@@ -435,11 +446,14 @@ func (h *Handler) buildCustomMCPConnectionsForPolicy(ctx context.Context, worksp
 		if !ok {
 			return nil, fmt.Errorf("custom MCP server %q is missing from workspace", grant.Server)
 		}
+		if assignedEnabled != nil && !assignedEnabled[srv.Name] {
+			return nil, fmt.Errorf("custom MCP server %q is not assigned and enabled on this agent", grant.Server)
+		}
+		srvID := uuidToString(srv.ID)
 		endpoint, _, _, err := extractHTTPMcpServerConfig(srv.Config)
 		if err != nil {
 			return nil, fmt.Errorf("custom MCP server %q: %w", grant.Server, err)
 		}
-		srvID := uuidToString(srv.ID)
 		approvedTools := make([]remotemcp.Tool, 0, len(grant.Tools))
 		for _, tg := range grant.Tools {
 			pin, ok := pinsByServerTool[srvID+"\x00"+tg.Name]

@@ -376,14 +376,28 @@ func (h *Handler) DeprecateWorkspaceCapabilityPolicy(w http.ResponseWriter, r *h
 }
 
 // resolveBoundPolicy loads the compiled Policy referenced by an agent_capability_policy row.
+// Checks agent-scoped immutable versions first, then falls back to legacy workspace versions or built-in templates.
 func (h *Handler) resolveBoundPolicy(ctx context.Context, workspaceID pgtype.UUID, row db.AgentCapabilityPolicy) (agentpolicy.Policy, int32, string, error) {
 	if row.PolicyVersionID.Valid {
+		if agentVer, err := h.Queries.GetAgentCapabilityPolicyVersionByID(ctx, db.GetAgentCapabilityPolicyVersionByIDParams{
+			WorkspaceID: workspaceID,
+			AgentID:     row.AgentID,
+			ID:          row.PolicyVersionID,
+		}); err == nil {
+			var compiled agentpolicy.Policy
+			if err := json.Unmarshal(agentVer.CompiledPolicy, &compiled); err != nil {
+				return agentpolicy.Policy{}, 0, "", errors.New("corrupt compiled capability policy")
+			}
+			compiled.ContentSHA256 = agentVer.ContentSha256
+			compiled.SourceFormat = agentVer.SourceFormat
+			return compiled, agentVer.VersionNum, agentVer.Status, nil
+		}
 		ver, err := h.Queries.GetWorkspaceCapabilityPolicyByID(ctx, db.GetWorkspaceCapabilityPolicyByIDParams{
 			WorkspaceID: workspaceID,
 			ID:          row.PolicyVersionID,
 		})
 		if err != nil {
-			return agentpolicy.Policy{}, 0, "", errors.New("bound workspace capability policy version not found")
+			return agentpolicy.Policy{}, 0, "", errors.New("bound capability policy version not found")
 		}
 		var compiled agentpolicy.Policy
 		if err := json.Unmarshal(ver.CompiledPolicy, &compiled); err != nil {
@@ -482,35 +496,62 @@ func (h *Handler) SaveAgentCapabilityPolicy(w http.ResponseWriter, r *http.Reque
 		if !ok {
 			return
 		}
-		verRow, err := h.Queries.GetWorkspaceCapabilityPolicyByID(r.Context(), db.GetWorkspaceCapabilityPolicyByIDParams{
+		if agentVer, err := h.Queries.GetAgentCapabilityPolicyVersionByID(r.Context(), db.GetAgentCapabilityPolicyVersionByIDParams{
 			WorkspaceID: agent.WorkspaceID,
+			AgentID:     agent.ID,
 			ID:          verUUID,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusBadRequest, "capability policy version not found in this workspace")
-			return
+		}); err == nil {
+			if agentVer.Status != "active" {
+				writeError(w, http.StatusBadRequest, "cannot bind a deprecated capability policy version")
+				return
+			}
+			if err := json.Unmarshal(agentVer.CompiledPolicy, &policy); err != nil {
+				writeError(w, http.StatusInternalServerError, "corrupt compiled capability policy")
+				return
+			}
+			policy.ContentSHA256 = agentVer.ContentSha256
+			policy.SourceFormat = agentVer.SourceFormat
+			if req.ProjectID != "" {
+				policy.Scope.ProjectScope = "bound_project"
+			}
+			policyID = policy.PolicyID
+			if policyID == "" {
+				policyID = agentpolicy.PolicyAgentCustom
+			}
+			policyVersionID = agentVer.ID
+			versionNum = agentVer.VersionNum
+			policyStatus = agentVer.Status
+		} else {
+			verRow, err := h.Queries.GetWorkspaceCapabilityPolicyByID(r.Context(), db.GetWorkspaceCapabilityPolicyByIDParams{
+				WorkspaceID: agent.WorkspaceID,
+				ID:          verUUID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "capability policy version not found for this agent")
+				return
+			}
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "cannot load capability policy version")
+				return
+			}
+			if verRow.Status != "active" {
+				writeError(w, http.StatusBadRequest, "cannot bind a deprecated capability policy version")
+				return
+			}
+			if err := json.Unmarshal(verRow.CompiledPolicy, &policy); err != nil {
+				writeError(w, http.StatusInternalServerError, "corrupt compiled capability policy")
+				return
+			}
+			policy.ContentSHA256 = verRow.ContentSha256
+			policy.SourceFormat = verRow.SourceFormat
+			if req.ProjectID != "" {
+				policy.Scope.ProjectScope = "bound_project"
+			}
+			policyID = verRow.PolicyID
+			policyVersionID = verRow.ID
+			versionNum = verRow.VersionNum
+			policyStatus = verRow.Status
 		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "cannot load capability policy version")
-			return
-		}
-		if verRow.Status != "active" {
-			writeError(w, http.StatusBadRequest, "cannot bind a deprecated capability policy version")
-			return
-		}
-		if err := json.Unmarshal(verRow.CompiledPolicy, &policy); err != nil {
-			writeError(w, http.StatusInternalServerError, "corrupt compiled capability policy")
-			return
-		}
-		policy.ContentSHA256 = verRow.ContentSha256
-		policy.SourceFormat = verRow.SourceFormat
-		if req.ProjectID != "" {
-			policy.Scope.ProjectScope = "bound_project"
-		}
-		policyID = verRow.PolicyID
-		policyVersionID = verRow.ID
-		versionNum = verRow.VersionNum
-		policyStatus = verRow.Status
 	} else {
 		var err error
 		policy, err = agentpolicy.ValidateConfig(req)
@@ -609,7 +650,7 @@ func (h *Handler) pinTaskCapabilityPolicy(ctx context.Context, task *db.AgentTas
 		return nil, err
 	}
 	if len(policy.AllowedCustomTools) > 0 {
-		customConns, err := h.buildCustomMCPConnectionsForPolicy(ctx, workspaceID, policy)
+		customConns, err := h.buildCustomMCPConnectionsForPolicy(ctx, workspaceID, task.AgentID, policy)
 		if err != nil {
 			return nil, err
 		}

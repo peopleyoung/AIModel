@@ -196,8 +196,10 @@ function useAgentMcpMutation<TVariables>(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["agents", agentId, "mcp-servers"] }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["agents", agentId, "mcp-servers"] });
+      queryClient.invalidateQueries({ queryKey: ["capability-policies"] });
+    },
   });
 }
 

@@ -19,10 +19,12 @@ go_checksum=42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d
   echo 'This deployment build requires Linux x86_64.' >&2
   exit 1
 }
-mkdir -p "$build_dir/backend/bin"
+mkdir -p "$build_dir/backend/bin" "$build_dir/mcp-tools/bin"
 
 go_bin=""
-if [[ -x "/tmp/go/bin/go" ]] && /tmp/go/bin/go version | grep -q "go${go_version}"; then
+if [[ -x "/tmp/multica-go-1.26.9/go/bin/go" ]] && /tmp/multica-go-1.26.9/go/bin/go version | grep -q "go${go_version}"; then
+  go_bin="/tmp/multica-go-1.26.9/go/bin/go"
+elif [[ -x "/tmp/go/bin/go" ]] && /tmp/go/bin/go version | grep -q "go${go_version}"; then
   go_bin="/tmp/go/bin/go"
 elif [[ -x "$build_dir/go/bin/go" ]]; then
   go_bin="$build_dir/go/bin/go"
@@ -61,6 +63,12 @@ for binary in server multica migrate account-admin maintenance backfill_task_usa
     -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$build_date" \
     -o "$build_dir/backend/bin/$binary" "./cmd/$binary"
 done
+
+echo "Building mcp-tools ($commit)"
+"$go_bin" build -p 4 \
+  -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$build_date" \
+  -o "$build_dir/mcp-tools/bin/mcp-tools" "./cmd/mcp-tools"
+cp "$deployment_dir/Dockerfile.mcp-tools" "$build_dir/mcp-tools/Dockerfile"
 
 if ! grep -aFq 'multica_auth_harness_23000' "$build_dir/backend/bin/server"; then
   echo 'The specialized backend binary is missing the 23000 cookie namespace.' >&2

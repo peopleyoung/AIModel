@@ -13,13 +13,16 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/agentpolicy"
+	"github.com/multica-ai/multica/server/pkg/mcptools"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
@@ -53,11 +56,22 @@ func (set *remoteMCPBrokerSet) Close() {
 	})
 }
 
+type remoteMCPBrokerOptions struct {
+	audit          capabilityAuditSink
+	trustedBaseURL string
+	trustedHeaders http.Header
+}
+
 func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
-	return startTaskRemoteMCPBrokersWithAudit(setupCtx, lifetimeCtx, taskID, provider, connections, resolveCredential, logger, nil)
+	return startTaskRemoteMCPBrokersWithOptions(setupCtx, lifetimeCtx, taskID, provider, connections, resolveCredential, logger, remoteMCPBrokerOptions{})
 }
 
 func startTaskRemoteMCPBrokersWithAudit(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger, audit capabilityAuditSink) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
+	return startTaskRemoteMCPBrokersWithOptions(setupCtx, lifetimeCtx, taskID, provider, connections, resolveCredential, logger, remoteMCPBrokerOptions{audit: audit})
+}
+
+func startTaskRemoteMCPBrokersWithOptions(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger, opts remoteMCPBrokerOptions) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
+	audit := opts.audit
 	if len(connections) == 0 {
 		return nil, nil, nil, nil
 	}
@@ -168,12 +182,17 @@ func startTaskRemoteMCPBrokersWithAudit(setupCtx, lifetimeCtx context.Context, t
 			set.Close()
 			return nil, diagnostics, nil, err
 		}
+		var trustedHeaders http.Header
+		if isCustomWorkspace && len(opts.trustedHeaders) > 0 && isTrustedPlatformMCPEndpoint(endpoint, opts.trustedBaseURL) {
+			trustedHeaders = opts.trustedHeaders.Clone()
+		}
 		proxy := &remoteMCPProxy{
 			taskID:            taskID,
 			connection:        connection,
 			endpoint:          endpoint,
 			client:            httpClient,
 			credentialHeaders: headers,
+			trustedHeaders:    trustedHeaders,
 			resolveCredential: resolveCredential,
 			alwaysResolveCred: needsCredentialResolve,
 			path:              "/" + pathToken,
@@ -277,6 +296,7 @@ type remoteMCPProxy struct {
 	endpoint          *url.URL
 	client            *http.Client
 	credentialHeaders http.Header
+	trustedHeaders    http.Header
 	resolveCredential remoteMCPCredentialResolver
 	alwaysResolveCred bool
 	path              string
@@ -429,6 +449,11 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	for key, values := range credentialHeaders {
 		for _, value := range values {
 			upstream.Header.Add(key, value)
+		}
+	}
+	for key, values := range proxy.trustedHeaders {
+		if len(values) > 0 {
+			upstream.Header.Set(key, values[0])
 		}
 	}
 	response, err := proxy.client.Do(upstream)
@@ -606,3 +631,109 @@ func mergeTaskRemoteMCPConfig(base, overlay json.RawMessage) (json.RawMessage, e
 	}
 	return json.Marshal(baseDocument)
 }
+
+// isTrustedPlatformMCPEndpoint reports whether endpoint points to a platform-hosted
+// stateless mcp-tools service (same origin as baseURL under /mcp/, or explicitly
+// listed in MULTICA_TRUSTED_MCP_ORIGINS). Task daemon/agent tokens are ONLY injected
+// for trusted endpoints and are never sent to arbitrary third-party MCP hosts.
+func isTrustedPlatformMCPEndpoint(endpoint *url.URL, baseURL string) bool {
+	if endpoint == nil || !strings.HasPrefix(endpoint.Path, "/mcp/") {
+		return false
+	}
+	epOrigin := strings.ToLower(endpoint.Scheme + "://" + endpoint.Host)
+	if baseURL != "" {
+		if base, err := url.Parse(strings.TrimSpace(baseURL)); err == nil && base.Host != "" {
+			baseOrigin := strings.ToLower(base.Scheme + "://" + base.Host)
+			if epOrigin == baseOrigin {
+				return true
+			}
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("MULTICA_TRUSTED_MCP_ORIGINS")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if strings.EqualFold(strings.TrimRight(strings.TrimSpace(part), "/"), epOrigin) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func buildTrustedPlatformMCPHeaders(task Task, env map[string]string) http.Header {
+	h := make(http.Header)
+	if task.RemoteMCPDaemonToken != "" {
+		h.Set(mcptools.HeaderTaskDaemonToken, task.RemoteMCPDaemonToken)
+	}
+	if tok := strings.TrimSpace(env["MULTICA_TOKEN"]); tok != "" {
+		h.Set(mcptools.HeaderTaskAgentToken, tok)
+	}
+	if task.ID != "" {
+		h.Set(mcptools.HeaderTaskID, task.ID)
+	}
+	if task.Attempt > 0 {
+		h.Set(mcptools.HeaderTaskAttempt, strconv.Itoa(int(task.Attempt)))
+	}
+	if task.DispatchedAt != "" {
+		h.Set(mcptools.HeaderTaskDispatched, task.DispatchedAt)
+	}
+	if task.WorkspaceID != "" {
+		h.Set(mcptools.HeaderWorkspaceID, task.WorkspaceID)
+	}
+	if task.WorkspaceSlug != "" {
+		h.Set(mcptools.HeaderWorkspaceSlug, task.WorkspaceSlug)
+	}
+	return h
+}
+
+// injectTrustedPlatformMCPHeaders augments standard-mode HTTP MCP server configs
+// with task context headers ONLY when a server URL matches isTrustedPlatformMCPEndpoint.
+func injectTrustedPlatformMCPHeaders(mcp json.RawMessage, baseURL string, task Task, env map[string]string) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(mcp)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return mcp, nil
+	}
+	var doc struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(trimmed, &doc); err != nil || len(doc.MCPServers) == 0 {
+		return mcp, nil
+	}
+	trusted := buildTrustedPlatformMCPHeaders(task, env)
+	if len(trusted) == 0 {
+		return mcp, nil
+	}
+	modified := false
+	for name, rawEntry := range doc.MCPServers {
+		var entry map[string]any
+		if json.Unmarshal(rawEntry, &entry) != nil || entry == nil {
+			continue
+		}
+		rawURL, _ := entry["url"].(string)
+		if rawURL == "" {
+			continue
+		}
+		parsed, err := url.Parse(strings.TrimSpace(rawURL))
+		if err != nil || !isTrustedPlatformMCPEndpoint(parsed, baseURL) {
+			continue
+		}
+		headers, _ := entry["headers"].(map[string]any)
+		if headers == nil {
+			headers = map[string]any{}
+		}
+		for k, vals := range trusted {
+			if len(vals) > 0 {
+				headers[k] = vals[0]
+			}
+		}
+		entry["headers"] = headers
+		if updated, err := json.Marshal(entry); err == nil {
+			doc.MCPServers[name] = updated
+			modified = true
+		}
+	}
+	if !modified {
+		return mcp, nil
+	}
+	return json.Marshal(doc)
+}
+

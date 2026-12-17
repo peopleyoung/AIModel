@@ -34,7 +34,7 @@ import { SkillsTab } from "./tabs/skills-tab";
 import { NativeRuntimeConfigTab } from "./tabs/native-runtime-config-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { McpConfigTab } from "./tabs/mcp-config-tab";
-import { AgentCapabilityPolicy } from "./agent-capability-policy";
+import { AgentCapabilityPolicyTab } from "./tabs/capability-policy-tab";
 import { AgentMcpTab } from "./tabs/agent-mcp-tab";
 import { IntegrationsTab } from "./tabs/integrations-tab";
 import { AgentDetailInspector } from "./agent-detail-inspector";
@@ -58,7 +58,8 @@ export type DetailTab =
   | "access"
   | "env"
   | "custom_args"
-  | "runtime_config";
+  | "runtime_config"
+  | "capability_policy";
 
 type SecondaryTab = {
   id: DetailTab;
@@ -72,7 +73,8 @@ type SecondaryTab = {
     | "access"
     | "environment"
     | "custom_args"
-    | "runtime_config";
+    | "runtime_config"
+    | "capability_policy";
 };
 
 const CAPABILITY_TABS: SecondaryTab[] = [
@@ -85,6 +87,7 @@ const CAPABILITY_TABS: SecondaryTab[] = [
 
 const SETTINGS_TABS: SecondaryTab[] = [
   { id: "runtime_config", labelKey: "runtime_config" },
+  { id: "capability_policy", labelKey: "capability_policy" },
   { id: "general", labelKey: "general" },
   { id: "access", labelKey: "access" },
   { id: "env", labelKey: "environment" },
@@ -227,9 +230,12 @@ export function AgentOverviewPane({
         // The server stays the boundary; this only removes a dead entry point.
         if (tab.id === "env") return canEdit;
         if (tab.id === "runtime_config") return runtime?.provider === "native";
+        if (tab.id === "capability_policy") {
+          return runtime?.provider === "native" && Boolean(agent.workspace_id);
+        }
         return true;
       }),
-    [canEdit, runtime?.provider],
+    [agent.workspace_id, canEdit, runtime?.provider],
   );
 
   const visibleViews = useMemo(
@@ -463,19 +469,19 @@ export function AgentOverviewPane({
                     />
                   )}
                   {effectiveView === "mcp_config" && (
-                    <>
-                      <McpConfigTab
-                        agent={agent}
-                        runtime={runtime}
-                        currentUserId={currentUserId}
-                        canEdit={canEdit}
-                        onSave={(updates) => onUpdate(agent.id, updates)}
-                        onDirtyChange={setActiveDirty}
-                      />
-                      {runtime?.provider === "native" && agent.workspace_id && (
-                        <AgentCapabilityPolicy workspaceId={agent.workspace_id} agentId={agent.id} canEdit={canEdit} />
-                      )}
-                    </>
+                    <McpConfigTab
+                      agent={agent}
+                      runtime={runtime}
+                      currentUserId={currentUserId}
+                      canEdit={canEdit}
+                      onSave={(updates) => onUpdate(agent.id, updates)}
+                      onDirtyChange={setActiveDirty}
+                      onNavigateToCapabilityPolicy={
+                        runtime?.provider === "native" && agent.workspace_id
+                          ? () => requestView("capability_policy")
+                          : undefined
+                      }
+                    />
                   )}
                   {effectiveView === "composio_mcp" && (
                     <AgentMcpTab agent={agent} />
@@ -506,6 +512,16 @@ export function AgentOverviewPane({
                   {effectiveView === "runtime_config" && runtime?.provider === "native" && (
                     <NativeRuntimeConfigTab agent={agent} runtime={runtime} canConfigure={canEdit && runtime.owner_id === currentUserId} onSave={(updates) => onUpdate(agent.id, updates)} onDirtyChange={setActiveDirty} />
                   )}
+                  {effectiveView === "capability_policy" &&
+                    runtime?.provider === "native" &&
+                    agent.workspace_id && (
+                      <AgentCapabilityPolicyTab
+                        workspaceId={agent.workspace_id}
+                        agentId={agent.id}
+                        canEdit={canEdit}
+                        onNavigateToMcpConfig={() => requestView("mcp_config")}
+                      />
+                    )}
                   {effectiveView === "env" && (
                     <EnvTab agent={agent} onDirtyChange={setActiveDirty} />
                   )}

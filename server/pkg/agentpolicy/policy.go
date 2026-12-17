@@ -291,24 +291,57 @@ func (s Snapshot) IsStrict() bool {
 	return s.Policy.Mode == ModeStrictAllowlist && s.Policy.PolicyID != ""
 }
 
-// EffectiveBuiltinToolNames returns all permitted built-in MCP tool names.
+// EffectiveBuiltinToolNames returns all permitted built-in MCP tool names,
+// always unioning universal read-only platform tools (which require no declaration).
 func (s Snapshot) EffectiveBuiltinToolNames() []string {
-	if len(s.Policy.AllowedBuiltinTools) > 0 {
-		out := make([]string, 0, len(s.Policy.AllowedBuiltinTools))
-		for _, g := range s.Policy.AllowedBuiltinTools {
-			out = append(out, g.Name)
+	seen := make(map[string]struct{}, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+len(universalPlatformTools))
+	out := make([]string, 0, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+len(universalPlatformTools))
+	add := func(name string) {
+		if name == "" {
+			return
 		}
-		return out
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
 	}
-	return s.Policy.AllowedTools
+	for _, name := range UniversalPlatformToolNames() {
+		add(name)
+	}
+	if len(s.Policy.AllowedBuiltinTools) > 0 {
+		for _, g := range s.Policy.AllowedBuiltinTools {
+			add(g.Name)
+		}
+	} else {
+		for _, name := range s.Policy.AllowedTools {
+			add(name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
-// AllowsTool checks whether a built-in MCP tool name is permitted by this snapshot.
+// AllowsTool checks whether an MCP tool name (universal, built-in, or custom HTTP MCP)
+// is permitted by this snapshot.
 func (s Snapshot) AllowsTool(name string) bool {
 	if !s.IsStrict() {
 		return true
 	}
-	return slices.Contains(s.EffectiveBuiltinToolNames(), name)
+	if IsUniversalPlatformTool(name) {
+		return true
+	}
+	if slices.Contains(s.EffectiveBuiltinToolNames(), name) {
+		return true
+	}
+	for _, sg := range s.Policy.AllowedCustomTools {
+		for _, g := range sg.Tools {
+			if g.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // BuiltinToolMaxCalls returns the per-task call limit for a permitted built-in tool.
@@ -325,7 +358,7 @@ func (s Snapshot) BuiltinToolMaxCalls(name string) int {
 			return MaxTaskToolCalls
 		}
 	}
-	if slices.Contains(s.Policy.AllowedTools, name) {
+	if IsUniversalPlatformTool(name) || slices.Contains(s.Policy.AllowedTools, name) {
 		return MaxTaskToolCalls
 	}
 	return 0

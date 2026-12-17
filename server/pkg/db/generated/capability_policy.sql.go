@@ -29,6 +29,66 @@ func (q *Queries) CountAgentsBoundToCapabilityPolicyVersion(ctx context.Context,
 	return column_1, err
 }
 
+const createAgentCapabilityPolicyVersion = `-- name: CreateAgentCapabilityPolicyVersion :one
+INSERT INTO agent_capability_policy_version (
+    id, workspace_id, agent_id, version_num, schema_version,
+    title, description, source_format, raw_source, compiled_policy,
+    content_sha256, status, created_by
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12)
+RETURNING id, workspace_id, agent_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+`
+
+type CreateAgentCapabilityPolicyVersionParams struct {
+	ID             pgtype.UUID `json:"id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	AgentID        pgtype.UUID `json:"agent_id"`
+	VersionNum     int32       `json:"version_num"`
+	SchemaVersion  int32       `json:"schema_version"`
+	Title          string      `json:"title"`
+	Description    string      `json:"description"`
+	SourceFormat   string      `json:"source_format"`
+	RawSource      string      `json:"raw_source"`
+	CompiledPolicy []byte      `json:"compiled_policy"`
+	ContentSha256  string      `json:"content_sha256"`
+	CreatedBy      pgtype.UUID `json:"created_by"`
+}
+
+func (q *Queries) CreateAgentCapabilityPolicyVersion(ctx context.Context, arg CreateAgentCapabilityPolicyVersionParams) (AgentCapabilityPolicyVersion, error) {
+	row := q.db.QueryRow(ctx, createAgentCapabilityPolicyVersion,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.VersionNum,
+		arg.SchemaVersion,
+		arg.Title,
+		arg.Description,
+		arg.SourceFormat,
+		arg.RawSource,
+		arg.CompiledPolicy,
+		arg.ContentSha256,
+		arg.CreatedBy,
+	)
+	var i AgentCapabilityPolicyVersion
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createWorkspaceCapabilityPolicy = `-- name: CreateWorkspaceCapabilityPolicy :one
 INSERT INTO workspace_capability_policy (
     id, workspace_id, policy_id, version_num, schema_version,
@@ -103,6 +163,20 @@ func (q *Queries) DeleteAgentCapabilityPolicy(ctx context.Context, arg DeleteAge
 	return err
 }
 
+const deleteAgentCapabilityPolicyVersions = `-- name: DeleteAgentCapabilityPolicyVersions :exec
+DELETE FROM agent_capability_policy_version WHERE workspace_id = $1 AND agent_id = $2
+`
+
+type DeleteAgentCapabilityPolicyVersionsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) DeleteAgentCapabilityPolicyVersions(ctx context.Context, arg DeleteAgentCapabilityPolicyVersionsParams) error {
+	_, err := q.db.Exec(ctx, deleteAgentCapabilityPolicyVersions, arg.WorkspaceID, arg.AgentID)
+	return err
+}
+
 const deleteUnlistedWorkspaceMcpToolPins = `-- name: DeleteUnlistedWorkspaceMcpToolPins :exec
 DELETE FROM workspace_mcp_tool_pin
 WHERE workspace_id = $1
@@ -134,6 +208,41 @@ type DeleteWorkspaceMcpToolPinsByServerParams struct {
 func (q *Queries) DeleteWorkspaceMcpToolPinsByServer(ctx context.Context, arg DeleteWorkspaceMcpToolPinsByServerParams) error {
 	_, err := q.db.Exec(ctx, deleteWorkspaceMcpToolPinsByServer, arg.WorkspaceID, arg.ServerID)
 	return err
+}
+
+const deprecateAgentCapabilityPolicyVersion = `-- name: DeprecateAgentCapabilityPolicyVersion :one
+UPDATE agent_capability_policy_version
+SET status = 'deprecated'
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3
+RETURNING id, workspace_id, agent_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+`
+
+type DeprecateAgentCapabilityPolicyVersionParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) DeprecateAgentCapabilityPolicyVersion(ctx context.Context, arg DeprecateAgentCapabilityPolicyVersionParams) (AgentCapabilityPolicyVersion, error) {
+	row := q.db.QueryRow(ctx, deprecateAgentCapabilityPolicyVersion, arg.WorkspaceID, arg.AgentID, arg.ID)
+	var i AgentCapabilityPolicyVersion
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const deprecateWorkspaceCapabilityPolicy = `-- name: DeprecateWorkspaceCapabilityPolicy :one
@@ -193,6 +302,40 @@ func (q *Queries) GetAgentCapabilityPolicy(ctx context.Context, arg GetAgentCapa
 		&i.UpdatedBy,
 		&i.UpdatedAt,
 		&i.PolicyVersionID,
+	)
+	return i, err
+}
+
+const getAgentCapabilityPolicyVersionByID = `-- name: GetAgentCapabilityPolicyVersionByID :one
+SELECT id, workspace_id, agent_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3
+`
+
+type GetAgentCapabilityPolicyVersionByIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetAgentCapabilityPolicyVersionByID(ctx context.Context, arg GetAgentCapabilityPolicyVersionByIDParams) (AgentCapabilityPolicyVersion, error) {
+	row := q.db.QueryRow(ctx, getAgentCapabilityPolicyVersionByID, arg.WorkspaceID, arg.AgentID, arg.ID)
+	var i AgentCapabilityPolicyVersion
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.VersionNum,
+		&i.SchemaVersion,
+		&i.Title,
+		&i.Description,
+		&i.SourceFormat,
+		&i.RawSource,
+		&i.CompiledPolicy,
+		&i.ContentSha256,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -310,6 +453,53 @@ func (q *Queries) InsertCapabilityBrokerAudit(ctx context.Context, arg InsertCap
 		arg.DurationMs,
 	)
 	return err
+}
+
+const listAgentCapabilityPolicyVersions = `-- name: ListAgentCapabilityPolicyVersions :many
+SELECT id, workspace_id, agent_id, version_num, schema_version, title, description, source_format, raw_source, compiled_policy, content_sha256, status, created_by, created_at
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2
+ORDER BY version_num DESC
+`
+
+type ListAgentCapabilityPolicyVersionsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) ListAgentCapabilityPolicyVersions(ctx context.Context, arg ListAgentCapabilityPolicyVersionsParams) ([]AgentCapabilityPolicyVersion, error) {
+	rows, err := q.db.Query(ctx, listAgentCapabilityPolicyVersions, arg.WorkspaceID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentCapabilityPolicyVersion{}
+	for rows.Next() {
+		var i AgentCapabilityPolicyVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AgentID,
+			&i.VersionNum,
+			&i.SchemaVersion,
+			&i.Title,
+			&i.Description,
+			&i.SourceFormat,
+			&i.RawSource,
+			&i.CompiledPolicy,
+			&i.ContentSha256,
+			&i.Status,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listApprovedWorkspaceMcpToolPins = `-- name: ListApprovedWorkspaceMcpToolPins :many
@@ -522,6 +712,24 @@ func (q *Queries) LockAgentCapabilityPolicyRevision(ctx context.Context, arg Loc
 	var revision pgtype.UUID
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const nextAgentCapabilityPolicyVersionNum = `-- name: NextAgentCapabilityPolicyVersionNum :one
+SELECT (COALESCE(MAX(version_num), 0) + 1)::int AS next_version
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2
+`
+
+type NextAgentCapabilityPolicyVersionNumParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) NextAgentCapabilityPolicyVersionNum(ctx context.Context, arg NextAgentCapabilityPolicyVersionNumParams) (int32, error) {
+	row := q.db.QueryRow(ctx, nextAgentCapabilityPolicyVersionNum, arg.WorkspaceID, arg.AgentID)
+	var next_version int32
+	err := row.Scan(&next_version)
+	return next_version, err
 }
 
 const nextWorkspaceCapabilityPolicyVersion = `-- name: NextWorkspaceCapabilityPolicyVersion :one

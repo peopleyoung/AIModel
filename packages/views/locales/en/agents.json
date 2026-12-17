@@ -285,7 +285,8 @@
     "discard_dialog_title": "Discard unsaved changes?",
     "discard_dialog_description": "You have unsaved changes in this tab. Leaving now will discard them.",
     "discard_keep": "Keep editing",
-    "discard_confirm": "Discard changes"
+    "discard_confirm": "Discard changes",
+    "capability_policy": "Capability boundary"
   },
   "creation_studio": {
     "title": "Create an agent",
@@ -624,7 +625,11 @@
       "save_failed_toast": "Failed to save MCP config",
       "redacted_title": "Configured — hidden from your view",
       "redacted_hint": "Only the agent owner or a workspace admin can read this config.",
-      "dialog_json_help": "Edit the full server configuration as JSON."
+      "dialog_json_help": "Edit the full server configuration as JSON.",
+      "strict_policy_banner_title": "Strict capability boundary active",
+      "strict_policy_banner_desc": "Only tools explicitly allowed in Settings → Capability boundary can run for this agent.",
+      "strict_policy_manage_btn": "Configure boundary →",
+      "strict_policy_allowed_tools": "{{count}} tool(s) allowed"
     },
     "composio_mcp": {
       "subtitle": "Check a toolkit to let this agent mount it as an MCP server — but only when you (its creator) are the one who triggered the run, directly or down a sub-agent chain.",

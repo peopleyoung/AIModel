@@ -84,6 +84,11 @@ func isControlPlaneLoopback(endpoint *url.URL, addr netip.Addr) bool {
 	if !addr.Unmap().IsLoopback() || endpoint == nil {
 		return false
 	}
+	// Dedicated stateless MCP proxy routes (/mcp/...) behind the same reverse proxy
+	// are explicitly separated from control-plane /api/* routes.
+	if strings.HasPrefix(endpoint.Path, "/mcp/") {
+		return false
+	}
 	port := endpoint.Port()
 	if port == "" {
 		if endpoint.Scheme == "https" {

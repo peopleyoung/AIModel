@@ -22,6 +22,40 @@ RETURNING *;
 -- name: DeleteAgentCapabilityPolicy :exec
 DELETE FROM agent_capability_policy WHERE workspace_id = $1 AND agent_id = $2;
 
+-- name: ListAgentCapabilityPolicyVersions :many
+SELECT *
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2
+ORDER BY version_num DESC;
+
+-- name: GetAgentCapabilityPolicyVersionByID :one
+SELECT *
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3;
+
+-- name: NextAgentCapabilityPolicyVersionNum :one
+SELECT (COALESCE(MAX(version_num), 0) + 1)::int AS next_version
+FROM agent_capability_policy_version
+WHERE workspace_id = $1 AND agent_id = $2;
+
+-- name: CreateAgentCapabilityPolicyVersion :one
+INSERT INTO agent_capability_policy_version (
+    id, workspace_id, agent_id, version_num, schema_version,
+    title, description, source_format, raw_source, compiled_policy,
+    content_sha256, status, created_by
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12)
+RETURNING *;
+
+-- name: DeprecateAgentCapabilityPolicyVersion :one
+UPDATE agent_capability_policy_version
+SET status = 'deprecated'
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3
+RETURNING *;
+
+-- name: DeleteAgentCapabilityPolicyVersions :exec
+DELETE FROM agent_capability_policy_version WHERE workspace_id = $1 AND agent_id = $2;
+
 -- name: PinTaskCapabilityPolicy :one
 UPDATE agent_task_queue
 SET capability_policy_snapshot = COALESCE(capability_policy_snapshot, sqlc.arg(snapshot))

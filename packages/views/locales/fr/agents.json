@@ -285,7 +285,8 @@
     "discard_dialog_title": "Abandonner les modifications non enregistrées ?",
     "discard_dialog_description": "Cet onglet contient des modifications non enregistrées. Les quitter maintenant les abandonnera.",
     "discard_keep": "Continuer à modifier",
-    "discard_confirm": "Abandonner les modifications"
+    "discard_confirm": "Abandonner les modifications",
+    "capability_policy": "Politique de capacité"
   },
   "creation_studio": {
     "title": "Créer un agent",
@@ -624,7 +625,11 @@
       "save_failed_toast": "Échec de l'enregistrement de la configuration MCP",
       "redacted_title": "Configuré — masqué pour vous",
       "redacted_hint": "Seul le propriétaire de l'agent ou un administrateur de l'espace de travail peut lire cette configuration.",
-      "dialog_json_help": "Modifiez la configuration complète du serveur en JSON."
+      "dialog_json_help": "Modifiez la configuration complète du serveur en JSON.",
+      "strict_policy_banner_title": "Frontière de capacité stricte active",
+      "strict_policy_banner_desc": "Seuls les outils explicitement autorisés dans Paramètres → Politique de capacité peuvent s’exécuter.",
+      "strict_policy_manage_btn": "Configurer la politique →",
+      "strict_policy_allowed_tools": "{{count}} outil(s) autorisé(s)"
     },
     "composio_mcp": {
       "subtitle": "Cochez une boîte à outils pour permettre à cet agent de la monter comme serveur MCP — mais uniquement lorsque c'est vous (son créateur) qui avez déclenché l'exécution, directement ou via une chaîne de sous-agents.",

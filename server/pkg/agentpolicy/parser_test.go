@@ -33,7 +33,7 @@ func TestEmbeddedDataAnnotationBuiltinIsSchemaV2(t *testing.T) {
 	if got := snap.BuiltinToolMaxCalls("annotation_propose_task"); got != 10 {
 		t.Fatalf("expected annotation_propose_task max_calls=10, got %d", got)
 	}
-	if got := snap.BuiltinToolMaxCalls("multica_list_members"); got != MaxTaskToolCalls {
+	if got := snap.BuiltinToolMaxCalls("list_workspace_members"); got != MaxTaskToolCalls {
 		t.Fatalf("expected default max_calls=%d, got %d", MaxTaskToolCalls, got)
 	}
 	if got := snap.BuiltinToolMaxCalls("multica_request"); got != 0 {

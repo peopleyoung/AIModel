@@ -9,6 +9,7 @@ import {
   Server,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { agentCapabilityPolicyOptions } from "@multica/core/annotations";
 import type { Agent, AgentRuntime, WorkspaceMcpServer } from "@multica/core/types";
 import { ApiError } from "@multica/core/api";
 import {
@@ -67,6 +68,7 @@ export function McpConfigTab({
   canEdit = true,
   onSave,
   onDirtyChange,
+  onNavigateToCapabilityPolicy,
 }: {
   agent: Agent;
   runtime: AgentRuntime | null;
@@ -79,6 +81,7 @@ export function McpConfigTab({
   canEdit?: boolean;
   onSave: (updates: { mcp_config: unknown | null }) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
+  onNavigateToCapabilityPolicy?: () => void;
 }) {
   const { t } = useT("agents");
   const canReadRuntime =
@@ -98,6 +101,18 @@ export function McpConfigTab({
   const libraryQuery = useQuery(
     workspaceMcpServersOptions(agent.workspace_id ?? ""),
   );
+  const policyQuery = useQuery({
+    ...agentCapabilityPolicyOptions(agent.workspace_id ?? "", agent.id),
+    enabled: runtime?.provider === "native" && Boolean(agent.workspace_id),
+  });
+  const strictPolicyActive = policyQuery.data?.mode === "strict_allowlist";
+  const allowedToolsByServer = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const grant of policyQuery.data?.policy?.allowed_custom_tools ?? []) {
+      map.set(grant.server, grant.tools.length);
+    }
+    return map;
+  }, [policyQuery.data]);
   const addServer = useAddAgentMcpServer(agent.id);
   const setServerEnabled = useSetAgentMcpServerEnabled(agent.id);
   const removeServer = useRemoveAgentMcpServer(agent.id);
@@ -414,6 +429,31 @@ export function McpConfigTab({
             />
           )}
         </div>
+        {strictPolicyActive && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-start gap-2">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-caption font-medium">
+                  {t(($) => $.tab_body.mcp_config.strict_policy_banner_title)}
+                </p>
+                <p className="text-caption text-muted-foreground">
+                  {t(($) => $.tab_body.mcp_config.strict_policy_banner_desc)}
+                </p>
+              </div>
+            </div>
+            {onNavigateToCapabilityPolicy && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onNavigateToCapabilityPolicy}
+              >
+                {t(($) => $.tab_body.mcp_config.strict_policy_manage_btn)}
+              </Button>
+            )}
+          </div>
+        )}
         {assignedQuery.isLoading ? (
           <McpNotice
             loading
@@ -426,6 +466,8 @@ export function McpConfigTab({
                 key={server.id}
                 server={server}
                 overridden={managedNames.has(server.name)}
+                strictPolicyActive={strictPolicyActive}
+                allowedToolCount={allowedToolsByServer.get(server.name) ?? 0}
                 canEdit={canEdit}
                 busy={setServerEnabled.isPending || removeServer.isPending}
                 onToggle={(enabled) => void handleToggleWorkspaceServer(server.id, enabled)}
@@ -581,6 +623,8 @@ type McpServerView = {
 function McpWorkspaceServerRow({
   server,
   overridden,
+  strictPolicyActive,
+  allowedToolCount,
   canEdit,
   busy,
   onToggle,
@@ -588,6 +632,8 @@ function McpWorkspaceServerRow({
 }: {
   server: WorkspaceMcpServer;
   overridden: boolean;
+  strictPolicyActive: boolean;
+  allowedToolCount: number;
   canEdit: boolean;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
@@ -599,11 +645,18 @@ function McpWorkspaceServerRow({
     <li className="group flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30">
       <McpTransportIcon transport={server.transport} />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-body font-medium">{server.name}</span>
           {overridden && (
             <Badge variant="secondary">
               {t(($) => $.tab_body.mcp_config.workspace_overridden_badge)}
+            </Badge>
+          )}
+          {strictPolicyActive && enabled && (
+            <Badge variant={allowedToolCount > 0 ? "outline" : "secondary"}>
+              {t(($) => $.tab_body.mcp_config.strict_policy_allowed_tools, {
+                count: allowedToolCount,
+              })}
             </Badge>
           )}
         </div>
