@@ -41,24 +41,36 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 	descriptor := func(name, description string, schema any) map[string]any {
 		return map[string]any{"name": name, "description": description, "inputSchema": schema}
 	}
-	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"JSON payload for this endpoint. Required and non-empty for issue updates, for example {\"status\":\"in_progress\"}. GET requests can omit it."}},"required":["method","path"],"additionalProperties":false}`)
+	requestSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PATCH","PUT","DELETE"]},"path":{"type":"string"},"body":{"type":"object","additionalProperties":true,"description":"该接口的 JSON 请求体。更新工单时必填非空对象，例如 {\"status\":\"in_progress\"}；GET 请求可省略。"}},"required":["method","path"],"additionalProperties":false}`)
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"授权给当前任务的附件 UUID"}},"required":["id"],"additionalProperties":false}`)
 	zipInspectSchema := json.RawMessage(`{"type":"object","properties":{"attachment_id":{"type":"string","description":"待只读检视的 ZIP 附件 UUID"}},"required":["attachment_id"],"additionalProperties":false}`)
 	emptySchema := json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`)
+	issuePostCommentSchema := json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"评论正文（Markdown）"},"parent_id":{"type":"string","description":"可选；回复当前任务触发评论时的父评论 UUID"}},"required":["content"],"additionalProperties":false}`)
+	issueUpdateStatusSchema := json.RawMessage(`{"type":"object","properties":{"status":{"type":"string","enum":["in_progress","blocked","in_review"],"description":"目标流转状态（仅允许 in_progress、blocked、in_review；最终 done 由人类成员确认）"}},"required":["status"],"additionalProperties":false}`)
+
+	hasIssue := strings.TrimSpace(task.IssueID) != ""
 	tools := []map[string]any{
-		descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema),
+		descriptor("workspace_api_request", `调用当前工作空间业务 API。仅支持相对路径 /api/issues、/api/comments、/api/projects、/api/agents、/api/skills、/api/squads、/api/autopilots、/api/members 或 /api/issue-statuses。更新工单字段（含状态）请使用 PUT /api/issues/{id} 并附带非空 body，不支持 PATCH。写操作前请先读取当前状态，切勿自动重复不确定的写请求。`, requestSchema),
 		descriptor("read_attachment", "读取当前任务授权的附件内容（包括图片像素与限长文本文件）。", attachmentSchema),
 		descriptor("list_workspace_members", "列出当前工作空间成员（user_id、姓名、角色），用于选择任务负责人、标注员或审核员。", emptySchema),
 		descriptor("inspect_zip_attachment", "只读检视当前任务授权的 ZIP 压缩包附件目录，返回图片数量、分辨率、格式与校验摘要，不写入任何资产。", zipInspectSchema),
+	}
+	if hasIssue {
+		tools = append(tools,
+			descriptor("issue_get_current", "读取当前工单的标题、正文、状态、优先级、项目、父工单及附件列表（作用域锁定在当前工单）。", emptySchema),
+			descriptor("issue_list_comments", "读取当前工单的全部评论线程列表（作用域锁定在当前工单）。", emptySchema),
+			descriptor("issue_post_comment", "向当前工单发布评论或回复触发评论（作用域锁定在当前工单）。", issuePostCommentSchema),
+			descriptor("issue_update_status", "更新当前工单的流转状态（仅允许流转到 in_progress、blocked 或 in_review）。", issueUpdateStatusSchema),
+		)
 	}
 	tools = append(tools, harnessAssetTools()...)
 	claim := harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}
 	annotationBase := "/api/daemon/tasks/" + task.ID + "/harness/"
 
-	// Universal read-only platform tools (read_attachment, inspect_zip_attachment,
-	// list_workspace_members) are always exposed automatically via EffectiveBuiltinToolNames().
+	// Universal read-only platform tools (and current-issue tools for issue-bound runs)
+	// are automatically exposed via EffectiveBuiltinToolNamesForTask(hasIssue).
 	if task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict() {
-		effective := task.CapabilityPolicy.EffectiveBuiltinToolNames()
+		effective := task.CapabilityPolicy.EffectiveBuiltinToolNamesForTask(hasIssue)
 		allowed := make(map[string]bool, len(effective))
 		for _, t := range effective {
 			allowed[t] = true
@@ -74,10 +86,10 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 		tools = append(tools, catalog...)
 	} else {
 		if permissions.WriteFiles {
-			tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
+			tools = append(tools, descriptor("download_attachment", "将当前任务授权的附件原始字节保存到工作目录相对路径（下载不等同于已检视内容）。", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
 		}
 		if taskCanUploadArtifact(task) {
-			tools = append(tools, descriptor("multica_upload_artifact", "Upload a local workspace file to this issue or chat. Returns the attachment ID and delivery URL after server acknowledgement. Do not repeat an uncertain upload.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
+			tools = append(tools, descriptor("upload_artifact", "上传工作目录中的本地文件到当前工单或会话，服务端确认后返回附件 ID 与访问链接。切勿重复不确定的上传。", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)))
 		}
 	}
 	// Pre-compile JSON Schema validators, canonical schema digests, and per-tool
@@ -108,7 +120,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 			return
 		}
 		audit.Record(capabilityAuditEvent{
-			ServerName:       "multica-builtin",
+			ServerName:       agentpolicy.BuiltinMCPServerName,
 			ToolName:         toolName,
 			SchemaDigest:     builtinDigests[toolName],
 			ArgumentsSHA256:  argsSHA,
@@ -132,7 +144,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 		}
 		switch request.Method {
 		case "initialize":
-			writePluginHookMCPResult(w, request.ID, map[string]any{"protocolVersion": pluginHookMCPProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "multica", "version": "1"}})
+			writePluginHookMCPResult(w, request.ID, map[string]any{"protocolVersion": pluginHookMCPProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": agentpolicy.BuiltinMCPServerName, "version": "1"}})
 		case "notifications/initialized":
 			w.WriteHeader(202)
 		case "tools/list":
@@ -155,7 +167,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 			var operationError string
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
 			strictPolicy := strictPolicyMode
-			toolPermitted := !strictPolicy || task.CapabilityPolicy.AllowsTool(call.Name)
+			toolPermitted := !strictPolicy || task.CapabilityPolicy.AllowsToolForTask(call.Name, hasIssue)
 			argsSHA, argsPreview := "", ""
 			if strictPolicy {
 				argsSHA, argsPreview = remotemcp.RedactAndPreviewArguments(call.Arguments)
@@ -235,6 +247,22 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 				var response json.RawMessage
 				err = run.postJSON(c, annotationBase+"zip-inspect", map[string]any{"claim": claim, "attachment_id": args.AttachmentID}, &response)
 				text(response)
+			case call.Name == "issue_get_current" && hasIssue:
+				var raw []byte
+				raw, err = harnessCurrentIssueGet(c, run, baseURL, task, env)
+				text(raw)
+			case call.Name == "issue_list_comments" && hasIssue:
+				var raw []byte
+				raw, err = harnessCurrentIssueListComments(c, run, baseURL, task, env)
+				text(raw)
+			case call.Name == "issue_post_comment" && hasIssue:
+				var raw []byte
+				raw, err = harnessCurrentIssuePostComment(c, run, baseURL, task, env, call.Arguments)
+				text(raw)
+			case call.Name == "issue_update_status" && hasIssue:
+				var raw []byte
+				raw, err = harnessCurrentIssueUpdateStatus(c, run, baseURL, task, env, call.Arguments)
+				text(raw)
 			case call.Name == "list_workspace_members" || call.Name == "multica_list_members":
 				var raw []byte
 				raw, err = harnessListMembersRequest(c, run, baseURL, task, env)
@@ -243,7 +271,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 				var raw []byte
 				raw, err = harnessAssetRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
 				text(raw)
-			case !strictPolicy && call.Name == "multica_request":
+			case !strictPolicy && (call.Name == "workspace_api_request" || call.Name == "multica_request"):
 				var raw []byte
 				raw, err = harnessBusinessRequest(c, run, baseURL, task, env, call.Arguments)
 				text(raw)
@@ -267,11 +295,11 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 				} else {
 					err = errors.New("document exceeds inline read limit")
 				}
-			case !strictPolicy && call.Name == "multica_download_attachment" && permissions.WriteFiles:
+			case !strictPolicy && (call.Name == "download_attachment" || call.Name == "multica_download_attachment") && permissions.WriteFiles:
 				var raw []byte
 				raw, err = downloadHarnessAttachment(c, run, task, workDir, call.Arguments)
 				text(raw)
-			case !strictPolicy && call.Name == "multica_upload_artifact" && taskCanUploadArtifact(task):
+			case !strictPolicy && (call.Name == "upload_artifact" || call.Name == "multica_upload_artifact") && taskCanUploadArtifact(task):
 				var raw []byte
 				raw, err = uploadHarnessArtifact(c, run, baseURL, task, env, workDir, call.Arguments)
 				text(raw)
@@ -315,7 +343,7 @@ func startTaskHarnessPlatformWithAudit(ctx context.Context, task Task, run *Clie
 		}
 	}()
 	serverConfig := map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + path}
-	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"multica": serverConfig}})
+	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{agentpolicy.BuiltinMCPServerName: serverConfig}})
 	return raw, set, err
 }
 
@@ -345,7 +373,7 @@ func builtinAnnotationToolsCatalog(annotationBase string, _ harness.Claim) []age
 		{Name: "annotation_list_tasks", Description: "List built-in annotation tasks.", ReadOnly: true, InputSchema: schema(map[string]any{"version_id": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}}, []string{})},
 		{Name: "annotation_get_task", Description: "Read one annotation task with its items and review status.", ReadOnly: true, InputSchema: schema(map[string]any{"task_id": map[string]any{"type": "string"}}, []string{"task_id"})},
 		{Name: "annotation_read_image", Description: "Read pixel data for one image in an annotation task.", ReadOnly: true, InputSchema: schema(map[string]any{"task_id": map[string]any{"type": "string"}, "item_id": map[string]any{"type": "string"}}, []string{"task_id", "item_id"})},
-		{Name: "annotation_propose_asset_import", Description: "Propose a human-confirmed ZIP import into a Multica dataset. A human member confirms the card in chat to unpack and verify the images into managed asset storage.", InputSchema: schema(map[string]any{
+		{Name: "annotation_propose_asset_import", Description: "发起将 ZIP 压缩包导入为平台数据集资产的人工确认提案，需等待人类成员在确认卡上确认后解包入库。", InputSchema: schema(map[string]any{
 			"attachment_id": map[string]any{"type": "string"},
 			"name":          map[string]any{"type": "string"},
 			"version_label": map[string]any{"type": "string"},
@@ -407,23 +435,23 @@ func (e *harnessBusinessHTTPError) Error() string {
 func harnessPlatformErrorMessage(err error) string {
 	var parent *harnessCommentParentError
 	if errors.As(err, &parent) {
-		return "Multica comment reply requires body.parent_id set to a current task comment ID: " + strings.Join(parent.allowed, ", ") + ". Request was not sent; use the intended covered comment, not a historical thread root."
+		return "回复当前工单评论时，parent_id 必须为当前任务覆盖的评论 ID：" + strings.Join(parent.allowed, ", ") + "。请求未发送，请使用目标评论 ID 而非历史主贴 ID。"
 	}
 	if errors.Is(err, errHarnessIssueUpdateBody) {
-		return `Multica issue update requires a non-empty JSON object in body, for example {"body":{"status":"in_progress"}}. Request was not sent; read the issue, then submit only the intended changed fields.`
+		return `更新工单时请求体必须为非空 JSON 对象，例如 {"body":{"status":"in_progress"}}。请求未发送，请先读取工单再提交目标变更字段。`
 	}
-	message := "Multica operation failed"
+	message := "平台操作执行失败"
 	var response *harnessBusinessHTTPError
 	if errors.As(err, &response) {
-		message = fmt.Sprintf("Multica API returned HTTP %d", response.statusCode)
+		message = fmt.Sprintf("平台接口返回 HTTP %d", response.statusCode)
 		if response.statusCode == http.StatusMethodNotAllowed {
-			message += " (method not allowed)"
+			message += "（不支持的请求方法）"
 			if len(response.allowedMethods) > 0 {
-				message += "; allowed methods: " + strings.Join(response.allowedMethods, ", ")
+				message += "；允许的方法：" + strings.Join(response.allowedMethods, ", ")
 			}
 		}
 	}
-	return message + "; inspect the current business state before submitting a corrected request."
+	return message + "；请先检查当前业务状态后再提交修正后的请求。"
 }
 
 func harnessBusinessRequest(ctx context.Context, run *Client, base string, task Task, env map[string]string, raw []byte) ([]byte, error) {
@@ -568,4 +596,69 @@ func harnessListMembersRequest(ctx context.Context, run *Client, base string, ta
 		return nil, errors.New("invalid members response")
 	}
 	return json.Marshal(map[string]any{"members": rawMembers})
+}
+
+func harnessCurrentIssueGet(ctx context.Context, run *Client, base string, task Task, env map[string]string) ([]byte, error) {
+	if strings.TrimSpace(task.IssueID) == "" {
+		return nil, errors.New("current task has no assigned issue")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"method": http.MethodGet,
+		"path":   "/api/issues/" + url.PathEscape(task.IssueID),
+	})
+	return harnessBusinessRequest(ctx, run, base, task, env, payload)
+}
+
+func harnessCurrentIssueListComments(ctx context.Context, run *Client, base string, task Task, env map[string]string) ([]byte, error) {
+	if strings.TrimSpace(task.IssueID) == "" {
+		return nil, errors.New("current task has no assigned issue")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"method": http.MethodGet,
+		"path":   "/api/issues/" + url.PathEscape(task.IssueID) + "/comments",
+	})
+	return harnessBusinessRequest(ctx, run, base, task, env, payload)
+}
+
+func harnessCurrentIssuePostComment(ctx context.Context, run *Client, base string, task Task, env map[string]string, rawArgs []byte) ([]byte, error) {
+	if strings.TrimSpace(task.IssueID) == "" {
+		return nil, errors.New("current task has no assigned issue")
+	}
+	var args struct {
+		Content  string `json:"content"`
+		ParentID string `json:"parent_id"`
+	}
+	if json.Unmarshal(rawArgs, &args) != nil || strings.TrimSpace(args.Content) == "" {
+		return nil, errors.New("comment content is required")
+	}
+	body := map[string]any{"content": args.Content}
+	if pid := strings.TrimSpace(args.ParentID); pid != "" {
+		body["parent_id"] = pid
+	} else if task.TriggerCommentID != "" {
+		body["parent_id"] = task.TriggerCommentID
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"method": http.MethodPost,
+		"path":   "/api/issues/" + url.PathEscape(task.IssueID) + "/comments",
+		"body":   body,
+	})
+	return harnessBusinessRequest(ctx, run, base, task, env, payload)
+}
+
+func harnessCurrentIssueUpdateStatus(ctx context.Context, run *Client, base string, task Task, env map[string]string, rawArgs []byte) ([]byte, error) {
+	if strings.TrimSpace(task.IssueID) == "" {
+		return nil, errors.New("current task has no assigned issue")
+	}
+	var args struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(rawArgs, &args) != nil || !agentpolicy.IsStrictAllowedIssueStatus(args.Status) {
+		return nil, fmt.Errorf("status must be one of: %s", strings.Join(agentpolicy.StrictAllowedIssueStatuses, ", "))
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"method": http.MethodPut,
+		"path":   "/api/issues/" + url.PathEscape(task.IssueID),
+		"body":   map[string]any{"status": strings.TrimSpace(args.Status)},
+	})
+	return harnessBusinessRequest(ctx, run, base, task, env, payload)
 }

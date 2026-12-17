@@ -304,9 +304,8 @@ func RuntimeUnusableNotice(agentName string, verdict AgentVerdict) string {
 // bundle, and pointing at the docs that list them, is the honest version.
 func runtimeProfileMissingNotice(name string) string {
 	return fmt.Sprintf(
-		"%s could not start: the DeepSeek Harness CLI is installed on that machine, but the `multica` runtime profile it needs is not, so this trigger was not queued.\n\n"+
-			"The profile supplies the protocol Multica drives — the CLI itself is fine, and reinstalling it changes nothing. On that machine, either add the Multica DSH runtime bundle to the profile with `dsh plugin --profile multica add`, or set `MULTICA_DSH_PROFILE_BUNDLE` for the daemon so it installs the bundle itself. See the agent runtime install docs for the bundle to use.\n\n"+
-			"The runtime registers on its own within a couple of minutes after that; trigger the agent again then.",
+		"%s 无法启动：目标节点上的智能体运行时环境未完整初始化，本次触发未入队。\n\n"+
+			"请检查该节点上的 AIModel 智能引擎运行时包配置后重试。节点恢复在线后重新触发智能体即可。",
 		name,
 	)
 }

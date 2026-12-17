@@ -30,7 +30,7 @@ func (c *Client) harnessDeployment(ctx context.Context, taskID string) (llm.Depl
 		return result, err
 	}
 	if !result.Configured || result.Model == "" {
-		return result, errors.New("configure an enabled workspace model before running DeepSeek Harness")
+		return result, errors.New("请先在工作区设置中启用模型配置，再运行智能体任务")
 	}
 	return result, result.Capabilities.Validate()
 }
@@ -48,7 +48,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		return nil, nil, err
 	}
 	if task.RemoteMCPDaemonToken == "" || task.CapabilityProtocolVersion != "deepseek-harness-v1" {
-		return nil, nil, errors.New("update and re-register the daemon and API server for DeepSeek Harness")
+		return nil, nil, errors.New("请更新并重新注册运行时守护进程与 API 服务")
 	}
 	distribution, err := harness.DistributionAt(d.cfg.HarnessDistribution)
 	if err != nil {
@@ -100,7 +100,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 		if !available[required] {
 			customBrokers.Close()
 			auditRecorder.Close()
-			return nil, nil, fmt.Errorf("DeepSeek Harness capability is unavailable: %s", required)
+			return nil, nil, fmt.Errorf("当前运行时能力不可用：%s", required)
 		}
 	}
 	platformConfig, platform, err := startTaskHarnessPlatformWithAudit(ctx, task, client, d.client.baseURL, env, workDir, config, auditRecorder)
@@ -141,7 +141,7 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	}
 	if strictPolicy {
 		if snap := task.CapabilityPolicy; snap != nil {
-			profile.AllowedTools = snap.HarnessAllowedTools()
+			profile.AllowedTools = snap.HarnessAllowedToolsForTask(strings.TrimSpace(task.IssueID) != "")
 		}
 	}
 	var blocks []map[string]any

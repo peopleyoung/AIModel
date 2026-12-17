@@ -271,6 +271,7 @@ type AnnotationTask struct {
 	CreatedByType     string             `json:"created_by_type"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
 }
 
 type AnnotationTaskItem struct {

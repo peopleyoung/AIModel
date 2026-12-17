@@ -112,3 +112,75 @@ func TestComposeAgentPolicyYAML_CustomOnlyDerivesRoutesAndGuards(t *testing.T) {
 	}
 }
 
+func TestStrictIssueScopedToolsAndRoutes(t *testing.T) {
+	policy, err := ValidateConfig(Config{
+		PolicyID: PolicyDataAnnotationV1,
+		Mode:     ModeStrictAllowlist,
+	})
+	if err != nil {
+		t.Fatalf("ValidateConfig failed: %v", err)
+	}
+	snap, err := BuildSnapshot(policy, "rev-issue", "")
+	if err != nil {
+		t.Fatalf("BuildSnapshot failed: %v", err)
+	}
+
+	// Without an issue, current-issue tools must NOT be exposed.
+	for _, name := range IssueScopedPlatformToolNames() {
+		if snap.AllowsToolForTask(name, false) {
+			t.Errorf("tool %q must not be allowed when task has no issue", name)
+		}
+	}
+	// With an issue, all 4 current-issue tools are allowed and exposed under mcp__platform__.
+	allowedTools := snap.HarnessAllowedToolsForTask(true)
+	for _, name := range IssueScopedPlatformToolNames() {
+		if !snap.AllowsToolForTask(name, true) {
+			t.Errorf("tool %q must be allowed when task has an issue", name)
+		}
+		found := false
+		for _, fq := range allowedTools {
+			if fq == "mcp__platform__"+name {
+				found = true
+			}
+			if len(fq) >= len("mcp__multica__") && fq[:len("mcp__multica__")] == "mcp__multica__" {
+				t.Errorf("brand leak: found mcp__multica__ prefix in %q", fq)
+			}
+		}
+		if !found {
+			t.Errorf("expected mcp__platform__%s in HarnessAllowedToolsForTask(true), got %v", name, allowedTools)
+		}
+	}
+
+	// Layer-4 route guard allows ONLY exact current issue operations, never other issues.
+	issueID := "01a28293-c61e-7301-aaea-f96dd05f55cf"
+	otherID := "01a28293-c61e-7301-aaea-f96dd05f5500"
+	for _, tc := range [][2]string{
+		{http.MethodGet, "/api/issues/" + issueID},
+		{http.MethodPut, "/api/issues/" + issueID},
+		{http.MethodGet, "/api/issues/" + issueID + "/comments"},
+		{http.MethodPost, "/api/issues/" + issueID + "/comments"},
+	} {
+		if !snap.AllowsRouteForTask(tc[0], tc[1], issueID) {
+			t.Errorf("expected current-issue route %s %s to be allowed", tc[0], tc[1])
+		}
+	}
+	for _, tc := range [][2]string{
+		{http.MethodGet, "/api/issues"},
+		{http.MethodPost, "/api/issues"},
+		{http.MethodDelete, "/api/issues/" + issueID},
+		{http.MethodGet, "/api/issues/" + otherID},
+		{http.MethodPut, "/api/issues/" + otherID},
+		{http.MethodPost, "/api/issues/" + otherID + "/comments"},
+	} {
+		if snap.AllowsRouteForTask(tc[0], tc[1], issueID) {
+			t.Errorf("expected out-of-scope route %s %s to be denied", tc[0], tc[1])
+		}
+	}
+	if !IsStrictAllowedIssueStatus("in_progress") || !IsStrictAllowedIssueStatus("blocked") || !IsStrictAllowedIssueStatus("in_review") {
+		t.Fatal("expected in_progress/blocked/in_review to be allowed")
+	}
+	if IsStrictAllowedIssueStatus("done") || IsStrictAllowedIssueStatus("cancelled") {
+		t.Fatal("done and cancelled must not be allowed for strict agents")
+	}
+}
+

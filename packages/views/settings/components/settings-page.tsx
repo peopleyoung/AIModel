@@ -4,36 +4,22 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock,
   Bell,
-  Blocks,
   CircleDot,
   Cpu,
-  CreditCard,
-  FolderGit2,
-  Keyboard,
-  KeyRound,
   Laptop,
   ListPlus,
   Lock,
-  MessagesSquare,
-  Plug,
   Search,
   Server,
   Settings,
-  SlidersHorizontal,
   Tags,
   User,
   Users,
   X,
-  Zap,
 } from "lucide-react";
 import { useAuthStore } from "@multica/core/auth";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
-import {
-  BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
-  PLUGINS_V1_FLAG,
-} from "@multica/core/feature-flags";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { cn } from "@multica/ui/lib/utils";
@@ -41,23 +27,14 @@ import { resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { AppLink, useNavigation } from "../../navigation";
 import { WorkspaceAvatar } from "../../workspace/workspace-avatar";
 import { AccountTab } from "./account-tab";
-import { PreferencesTab } from "./preferences-tab";
-import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
-import { CodeTab } from "./code-tab";
-import { ChannelsTab } from "./channels-tab";
-import { ConnectedAppsTab, useComposioAvailable } from "./connected-apps-tab";
 import { NotificationsTab } from "./notifications-tab";
 import { LabelsTab } from "./labels-tab";
 import { IssueStatusesTab } from "./issue-statuses-tab";
 import { PropertiesTab } from "./properties-tab";
-import { QuickActionsTab } from "./quick-actions-tab";
-import { KeyboardShortcutsTab } from "./keyboard-shortcuts-tab";
-import { PluginsTab } from "./plugins-tab";
 import { McpTab } from "./mcp-tab";
 import { ModelsTab } from "./models-tab";
-import { BillingTab } from "./billing-tab";
 import { SETTINGS_ANCHOR_ATTR } from "./settings-layout";
 import { searchSettings } from "./settings-search";
 import { HighlightText } from "../../search/highlight-text";
@@ -111,12 +88,6 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const { role } = useCurrentMember(workspace?.id ?? "");
   const isMember = role === "member";
   const navigation = useNavigation();
-  const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
-  const billingEnabled = useFeatureEnabled(
-    BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
-    false,
-  );
-  const appsAvailable = useComposioAvailable();
   const entry = (
     value: string,
     label: string,
@@ -144,27 +115,11 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           entries: [
             entry("profile", t(($) => $.page.tabs.profile), User, <AccountTab />),
             entry(
-              "preferences",
-              t(($) => $.page.tabs.preferences),
-              SlidersHorizontal,
-              <PreferencesTab />,
-            ),
-            entry(
               "notifications",
               t(($) => $.page.tabs.notifications),
               Bell,
               <NotificationsTab />,
             ),
-            entry(
-              "shortcuts",
-              t(($) => $.page.tabs.shortcuts),
-              Keyboard,
-              <KeyboardShortcutsTab />,
-            ),
-            ...(appsAvailable
-              ? [entry("apps", t(($) => $.page.tabs.apps), Plug, <ConnectedAppsTab />)]
-              : []),
-            entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },
       ],
@@ -192,16 +147,6 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               adminOnly: true,
             }),
             entry("models", t(($) => $.models.title), Cpu, <ModelsTab />, { adminOnly: true }),
-            ...(billingEnabled
-              ? [
-                  entry(
-                    "billing",
-                    t(($) => $.page.tabs.billing),
-                    CreditCard,
-                    <BillingTab />,
-                  ),
-                ]
-              : []),
           ],
         },
         {
@@ -229,38 +174,15 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               <PropertiesTab />,
               { wide: true, adminOnly: true },
             ),
-            entry(
-              "quick-actions",
-              t(($) => $.page.tabs.quick_actions),
-              Zap,
-              <QuickActionsTab />,
-              { wide: true },
-            ),
           ],
         },
         {
           key: "connections",
           label: t(($) => $.page.groups.connections),
           entries: [
-            entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
-              adminOnly: true,
-            }),
-            entry(
-              "channels",
-              t(($) => $.page.tabs.channels),
-              MessagesSquare,
-              <ChannelsTab />,
-            ),
             entry("mcp", t(($) => $.page.tabs.mcp), Server, <McpTab />, {
               adminOnly: true,
             }),
-            ...(pluginsEnabled
-              ? [
-                  entry("plugins", t(($) => $.page.tabs.plugins), Blocks, <PluginsTab />, {
-                    adminOnly: true,
-                  }),
-                ]
-              : []),
           ],
         },
       ],
@@ -281,7 +203,11 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   );
   const location = resolveSettingsLocation(navigation.searchParams);
   const candidate =
-    location.tab === "billing" && !billingEnabled ? "workspace" : location.tab;
+    location.tab === "preferences"
+      ? "profile"
+      : location.tab === "billing"
+        ? "workspace"
+        : location.tab;
   const active =
     allEntries.find((item) => item.value === candidate) ?? allEntries[0]!;
   const href = (value: string) =>

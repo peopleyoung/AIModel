@@ -23,31 +23,42 @@ func harnessAssetTools() []map[string]any {
 		for _, field := range fields {
 			properties[field] = stringProperty()
 		}
-		if name != "multica_get_asset" {
+		if name != "asset_get" {
 			properties["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
 		}
 		return map[string]any{"name": name, "description": description, "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}}
 	}
 	return []map[string]any{
-		tool("multica_search_assets", "Search this workspace's shared dataset/model catalog. Default: published and not archived. Filters apply to the same matched version. publication: published, draft, all, archived; kind: dataset, model; verification: pending, verified, failed; review: unknown, pending, approved, rejected; sort: updated_desc, name_asc. Returns independent statuses, applied filters, matched versions, page links and next_cursor. Publication never proves verification, human review or training readiness. files_managed is true only when all declared files of the returned version have managed byte receipts; it does not imply human review or trainability. These tools never fetch source bytes.", []string{"search", "kind", "publication", "format", "framework", "task_type", "verification", "review", "project_id", "tag", "sort", "cursor"}, []string{}),
-		tool("multica_get_asset", "Read an asset declaration and its independent publication, verification, review and location states. Supply version_id from search to read the exact match. No source files are fetched; registered metadata is not verified evidence.", []string{"asset_id", "version_id"}, []string{"asset_id"}),
-		tool("multica_list_asset_versions", "List bounded version declarations for an asset in this workspace, with page links and next_cursor. Published declarations are immutable; publication is independent of verification.", []string{"asset_id", "cursor"}, []string{"asset_id"}),
-		tool("multica_get_asset_lineage", "List bounded, direct declared source-version relationships. These are provenance declarations, not proof of an executed training run. Returns page links and next_cursor.", []string{"asset_id", "cursor"}, []string{"asset_id"}),
+		tool("asset_search", "检索当前工作空间的共享数据集与模型资产目录（只读）。默认仅返回已发布且未归档资产，支持按 kind(dataset/model)、publication、verification、review、project_id、tag 等筛选。", []string{"search", "kind", "publication", "format", "framework", "task_type", "verification", "review", "project_id", "tag", "sort", "cursor"}, []string{}),
+		tool("asset_get", "查看指定资产及其特定版本的元数据、发布状态、校验状态与托管状态（只读，不下载原始文件）。", []string{"asset_id", "version_id"}, []string{"asset_id"}),
+		tool("asset_list_versions", "列出指定资产在当前工作空间中的版本列表（只读）。", []string{"asset_id", "cursor"}, []string{"asset_id"}),
+		tool("asset_get_lineage", "查询指定资产的声明式血缘关系与来源版本（只读）。", []string{"asset_id", "cursor"}, []string{"asset_id"}),
+	}
+}
+func canonicalHarnessAssetToolName(name string) string {
+	switch name {
+	case "asset_search", "multica_search_assets":
+		return "asset_search"
+	case "asset_get", "multica_get_asset":
+		return "asset_get"
+	case "asset_list_versions", "multica_list_asset_versions":
+		return "asset_list_versions"
+	case "asset_get_lineage", "multica_get_asset_lineage":
+		return "asset_get_lineage"
+	default:
+		return ""
 	}
 }
 func isHarnessAssetTool(name string) bool {
-	switch name {
-	case "multica_search_assets", "multica_get_asset", "multica_list_asset_versions", "multica_get_asset_lineage":
-		return true
-	}
-	return false
+	return canonicalHarnessAssetToolName(name) != ""
 }
 func harnessAssetRequest(ctx context.Context, run *Client, base string, task Task, env map[string]string, name string, raw []byte) ([]byte, error) {
-	if !isHarnessAssetTool(name) || !strings.HasPrefix(env["MULTICA_TOKEN"], "mat_") {
+	canonical := canonicalHarnessAssetToolName(name)
+	if canonical == "" || !strings.HasPrefix(env["MULTICA_TOKEN"], "mat_") {
 		return nil, errors.New("asset tool unavailable")
 	}
 	strictPolicy := task.CapabilityPolicy != nil && task.CapabilityPolicy.IsStrict()
-	if strictPolicy && !task.CapabilityPolicy.AllowsTool(name) {
+	if strictPolicy && !task.CapabilityPolicy.AllowsTool(name) && !task.CapabilityPolicy.AllowsTool(canonical) {
 		return nil, errors.New("asset tool is not allowed by the agent's capability policy")
 	}
 	if _, err := util.ParseUUID(task.WorkspaceID); err != nil {
@@ -59,7 +70,7 @@ func harnessAssetRequest(ctx context.Context, run *Client, base string, task Tas
 	}
 	allowed := map[string]bool{}
 	for _, descriptor := range harnessAssetTools() {
-		if descriptor["name"] == name {
+		if descriptor["name"] == canonical {
 			schema := descriptor["inputSchema"].(map[string]any)
 			for key := range schema["properties"].(map[string]any) {
 				allowed[key] = true
@@ -86,23 +97,23 @@ func harnessAssetRequest(ctx context.Context, run *Client, base string, task Tas
 		}
 	}
 	path := "/api/workspaces/" + url.PathEscape(task.WorkspaceID) + "/assets"
-	if name != "multica_search_assets" {
+	if canonical != "asset_search" {
 		if _, err := util.ParseUUID(values["asset_id"]); err != nil {
 			return nil, errors.New("asset_id must be a UUID")
 		}
 		path += "/" + url.PathEscape(values["asset_id"])
 	}
-	switch name {
-	case "multica_get_asset":
+	switch canonical {
+	case "asset_get":
 		if values["version_id"] != "" {
 			if _, err := util.ParseUUID(values["version_id"]); err != nil {
 				return nil, errors.New("version_id must be a UUID")
 			}
 			path += "/versions/" + url.PathEscape(values["version_id"])
 		}
-	case "multica_list_asset_versions":
+	case "asset_list_versions":
 		path += "/versions"
-	case "multica_get_asset_lineage":
+	case "asset_get_lineage":
 		path += "/lineage"
 	}
 	query := url.Values{}
@@ -111,7 +122,7 @@ func harnessAssetRequest(ctx context.Context, run *Client, base string, task Tas
 			query.Set(key, value)
 		}
 	}
-	if name != "multica_get_asset" && query.Get("limit") == "" {
+	if canonical != "asset_get" && query.Get("limit") == "" {
 		query.Set("limit", "20")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+path+"?"+query.Encode(), nil)

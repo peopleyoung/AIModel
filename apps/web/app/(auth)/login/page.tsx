@@ -23,9 +23,9 @@ import {
   CardContent,
 } from "@multica/ui/components/ui/card";
 import { Button } from "@multica/ui/components/ui/button";
+import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 import { Loader2 } from "lucide-react";
 import { setLoggedInCookie } from "@/features/auth/auth-cookie";
-import Link from "next/link";
 import { LoginPage, validateCliCallback } from "@multica/views/auth";
 import { useT } from "@multica/views/i18n";
 
@@ -199,6 +199,12 @@ function LoginPageContent() {
 
   return (
     <LoginPage
+      logo={
+        <div className="mx-auto mb-2 flex items-center justify-center gap-2 text-foreground">
+          <MulticaIcon className="size-7 text-primary" />
+          <span className="text-heading-sm font-semibold tracking-tight">AIModel</span>
+        </div>
+      }
       onSuccess={handleSuccess}
       cliCallback={
         cliCallbackRaw && validateCliCallback(cliCallbackRaw)
@@ -206,17 +212,6 @@ function LoginPageContent() {
           : undefined
       }
       onTokenObtained={setLoggedInCookie}
-      extra={
-        <span className="text-caption text-muted-foreground">
-          {t(($) => $.web.prefer_desktop)}{" "}
-          <Link
-            href="/download"
-            className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground/70"
-          >
-            {t(($) => $.web.download)}
-          </Link>
-        </span>
-      }
     />
   );
 }

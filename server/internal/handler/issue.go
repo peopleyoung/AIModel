@@ -30,6 +30,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	agentpkg "github.com/multica-ai/multica/server/pkg/agent"
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -3759,6 +3760,26 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	// Track which fields were explicitly present in JSON (even if null)
 	var rawFields map[string]json.RawMessage
 	json.Unmarshal(bodyBytes, &rawFields)
+
+	// Under a strict capability policy, task tokens may only update the assigned
+	// issue's workflow status within the controlled agent transition allowlist
+	// (in_progress / blocked / in_review) and optional expected_revision.
+	if snap, ok := middleware.TaskCapabilityPolicyFromContext(r.Context()); ok && snap.IsStrict() {
+		if req.Status == nil {
+			writeError(w, http.StatusForbidden, "strict capability policy only permits status updates on the assigned issue")
+			return
+		}
+		for field := range rawFields {
+			if field != "status" && field != "expected_revision" {
+				writeError(w, http.StatusForbidden, fmt.Sprintf("strict capability policy forbids modifying issue field %q", field))
+				return
+			}
+		}
+		if !agentpolicy.IsStrictAllowedIssueStatus(*req.Status) {
+			writeError(w, http.StatusForbidden, fmt.Sprintf("strict capability policy only allows status transitions to %s", strings.Join(agentpolicy.StrictAllowedIssueStatuses, ", ")))
+			return
+		}
+	}
 
 	if prevIssue.TriageState.Valid {
 		if field := triageLockedField(rawFields); field != "" {

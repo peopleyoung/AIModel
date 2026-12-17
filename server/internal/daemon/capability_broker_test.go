@@ -254,7 +254,7 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 		} `json:"mcpServers"`
 	}
 	_ = json.Unmarshal(rawCfg, &parsed)
-	platformURL := parsed.MCPServers["multica"].URL
+	platformURL := parsed.MCPServers[agentpolicy.BuiltinMCPServerName].URL
 
 	// 1. Disallowed generic multica_request is rejected & audited as denied_policy.
 	_ = postMCPJSONRPC(t, platformURL, map[string]any{
@@ -289,8 +289,8 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 
 	statuses := map[string]int{}
 	for _, ev := range sink.list() {
-		if ev.ServerName != "multica-builtin" {
-			t.Errorf("expected server_name=multica-builtin, got %q", ev.ServerName)
+		if ev.ServerName != agentpolicy.BuiltinMCPServerName {
+			t.Errorf("expected server_name=%s, got %q", agentpolicy.BuiltinMCPServerName, ev.ServerName)
 		}
 		statuses[ev.Status]++
 	}

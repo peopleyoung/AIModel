@@ -19,6 +19,7 @@ SELECT * FROM asset_import_proposal WHERE workspace_id = $1 AND id = $2 FOR UPDA
 SELECT * FROM asset_import_proposal
 WHERE workspace_id = $1
   AND (sqlc.narg(chat_session_id)::uuid IS NULL OR chat_session_id = sqlc.narg(chat_session_id)::uuid)
+  AND (sqlc.narg(issue_id)::uuid IS NULL OR issue_id = sqlc.narg(issue_id)::uuid)
   AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(status)::text)
 ORDER BY created_at DESC
 LIMIT sqlc.arg(page_limit);

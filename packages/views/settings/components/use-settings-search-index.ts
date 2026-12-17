@@ -37,58 +37,14 @@ export function useSettingsSearchIndex(
       // Personal
       { tab: "profile", anchor: "avatar", title: t(($) => $.account.avatar_label) },
       { tab: "profile", anchor: "name", title: t(($) => $.account.name_label) },
+      { tab: "profile", anchor: "language", title: t(($) => $.preferences.language.title) },
       {
         tab: "profile",
-        anchor: "about",
-        title: t(($) => $.account.profile_description_label),
-        description: t(($) => $.account.profile_description_hint),
-      },
-      { tab: "preferences", anchor: "language", title: t(($) => $.preferences.language.title) },
-      {
-        tab: "preferences",
         anchor: "timezone",
         title: t(($) => $.preferences.timezone.title),
         description: t(($) => $.preferences.timezone.hint),
       },
-      { tab: "preferences", anchor: "theme", title: t(($) => $.preferences.theme.title) },
-      {
-        tab: "preferences",
-        anchor: "sticky-comment-bar",
-        title: t(($) => $.preferences.sticky_comment_bar.title),
-      },
-      {
-        tab: "preferences",
-        anchor: "running-agent-reply",
-        title: t(($) => $.preferences.running_agent_reply.title),
-        description: t(($) => $.preferences.running_agent_reply.hint),
-      },
-      {
-        tab: "preferences",
-        anchor: "chat",
-        title: t(($) => $.chat.floating_label),
-        description: t(($) => $.chat.floating_hint),
-      },
-      {
-        tab: "preferences",
-        anchor: "issue-opening",
-        title: t(($) => $.issue.opening.click),
-        description: t(($) => $.issue.opening.hint),
-      },
-      // Same row, found by its section title or its options: someone looking
-      // for "side preview" searches for the choice, not the row's label. Only
-      // consulted when the entry above did not match (results dedupe by anchor).
-      {
-        tab: "preferences",
-        anchor: "issue-opening",
-        title: t(($) => $.issue.opening.title),
-        description: `${t(($) => $.issue.opening.page)} · ${t(($) => $.issue.opening.peek)}`,
-      },
-      {
-        tab: "preferences",
-        anchor: "issue",
-        title: t(($) => $.preferences.issue_fields_title),
-        description: t(($) => $.issue.description),
-      },
+      { tab: "profile", anchor: "theme", title: t(($) => $.preferences.theme.title) },
       ...NOTIFICATION_GROUPS.map((group) => ({
         tab: "notifications",
         anchor: group,
@@ -130,14 +86,11 @@ export function useSettingsSearchIndex(
         title: t(($) => $.workspace.context_label),
         description: t(($) => $.workspace.context_hint),
       },
-      { tab: "workspace", anchor: "slug", title: t(($) => $.workspace.slug_label) },
       {
         tab: "workspace",
         anchor: "issue-prefix",
         title: t(($) => $.workspace.issue_prefix_label),
       },
-      { tab: "workspace", anchor: "leave", title: t(($) => $.workspace.leave_title) },
-      { tab: "workspace", anchor: "delete", title: t(($) => $.workspace.delete_title) },
       { tab: "members", anchor: "invitations", title: t(($) => $.members.pending_label) },
       { tab: "members", anchor: "links", title: t(($) => $.members.share_links_label) },
       {

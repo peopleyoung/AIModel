@@ -51,7 +51,11 @@ func TaskPolicyGuard(queries *db.Queries) func(http.Handler) http.Handler {
 				return
 			}
 			if snap.IsStrict() {
-				if !snap.AllowsRoute(r.Method, r.URL.Path) {
+				taskIssueID := ""
+				if row.IssueID.Valid {
+					taskIssueID = uuid.UUID(row.IssueID.Bytes).String()
+				}
+				if !snap.AllowsRouteForTask(r.Method, r.URL.Path, taskIssueID) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
 					_, _ = w.Write([]byte(`{"error":"operation forbidden by agent capability policy"}`))

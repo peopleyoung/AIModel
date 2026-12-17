@@ -3659,9 +3659,14 @@ export class ApiClient {
     return out;
   }
 
-  async listAssetImportProposals(chatSessionId = "", status = "pending"): Promise<AssetImportProposal[]> {
+  async listAssetImportProposals(
+    chatSessionId = "",
+    status = "pending",
+    issueId = "",
+  ): Promise<AssetImportProposal[]> {
     const params = new URLSearchParams();
     if (chatSessionId) params.set("chat_session_id", chatSessionId);
+    if (issueId) params.set("issue_id", issueId);
     if (status) params.set("status", status);
     const qs = params.toString() ? `?${params.toString()}` : "";
     const endpoint = `/api/asset-import-proposals${qs}`;

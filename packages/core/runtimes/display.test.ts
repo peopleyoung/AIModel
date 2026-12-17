@@ -74,11 +74,11 @@ describe("runtimeDisplayLabel", () => {
     ).toBe("box (CodeArts)");
     expect(
       runtimeDisplayLabel({
-        name: "DeepSeek Harness (host)",
+        name: "AIModel Engine (host)",
         custom_name: "box",
         provider: "dsh",
       }),
-    ).toBe("box (DeepSeek Harness)");
+    ).toBe("box (AIModel Engine)");
     expect(
       runtimeDisplayLabel({
         name: "Qoder CN (host)",

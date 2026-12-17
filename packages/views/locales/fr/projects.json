@@ -123,7 +123,7 @@
     "mode_worktree_title": "Exécuter en parallèle, en isolation",
     "mode_worktree_description": "Les exécutions ont lieu simultanément sans toucher à votre copie de travail. Chacune restitue une branche agent/… dans ce dépôt pour relecture et fusion.",
     "mode_worktree_needs_git": "Ce dossier n'est pas un dépôt git : il n'y a donc nulle part où placer la branche. Choisissez un dépôt, ou continuez à modifier le dossier directement.",
-    "mode_worktree_needs_server_upgrade": "Votre serveur Multica est trop ancien pour lancer des exécutions en parallèle : il les lancerait silencieusement dans ce dossier. Mettez le serveur à jour avant d'activer cette option.",
+    "mode_worktree_needs_server_upgrade": "Votre serveur AIModel est trop ancien pour lancer des exécutions en parallèle : il les lancerait silencieusement dans ce dossier. Mettez le serveur à jour avant d'activer cette option.",
     "mode_cancel": "Annuler",
     "mode_save": "Enregistrer",
     "mode_add": "Ajouter le dossier",
@@ -148,7 +148,7 @@
     "toast_ref_updated": "Branche mise à jour",
     "toast_ref_cleared": "Retour à la branche par défaut",
     "toast_ref_update_failed": "Impossible de mettre à jour la branche",
-    "ref_error_commit": "Ceci est un commit, pas une branche. Les tâches livrent sur la branche depuis laquelle elles démarrent — pour une révision ponctuelle, utilisez multica repo checkout --ref.",
+    "ref_error_commit": "Ceci est un commit, pas une branche. Les tâches livrent sur la branche depuis laquelle elles démarrent — pour une révision ponctuelle, utilisez aimodel repo checkout --ref.",
     "ref_default_label": "Branche par défaut",
     "ref_default_tooltip": "Aucune branche définie — les tâches utilisent la branche par défaut du dépôt au moment voulu."
   },

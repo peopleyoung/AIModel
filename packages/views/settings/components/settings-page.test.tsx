@@ -2,43 +2,24 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider, useSidebar } from "@multica/ui/components/ui/sidebar";
-import { configStore } from "@multica/core/config";
-import {
-  BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
-  PLUGINS_V1_FLAG,
-} from "@multica/core/feature-flags";
 import { renderWithI18n } from "../../test/i18n";
 
-// This file tests the settings SHELL — the chrome around the tabs — so every
-// tab panel is stubbed out. Their contents have their own test files.
 const stub = vi.hoisted(() => (name: string) => () => ({
   [name]: () => <div>{name}</div>,
 }));
 vi.mock("./account-tab", stub("AccountTab"));
-vi.mock("./preferences-tab", stub("PreferencesTab"));
-vi.mock("./tokens-tab", stub("TokensTab"));
 vi.mock("./workspace-tab", stub("WorkspaceTab"));
 vi.mock("./members-tab", stub("MembersTab"));
-vi.mock("./code-tab", stub("CodeTab"));
-vi.mock("./channels-tab", stub("ChannelsTab"));
 vi.mock("./notifications-tab", stub("NotificationsTab"));
 vi.mock("./labels-tab", stub("LabelsTab"));
 vi.mock("./issue-statuses-tab", stub("IssueStatusesTab"));
 vi.mock("./properties-tab", stub("PropertiesTab"));
-vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
-vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
-vi.mock("./plugins-tab", stub("PluginsTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
 vi.mock("./models-tab", stub("ModelsTab"));
-vi.mock("./billing-tab", stub("BillingTab"));
+vi.mock("./wakeups-tab", stub("WakeupsTab"));
 
 const shell = vi.hoisted(() => ({
-  appsAvailable: false,
   role: "owner" as "owner" | "admin" | "member",
-}));
-vi.mock("./connected-apps-tab", () => ({
-  ConnectedAppsTab: () => <div>ConnectedAppsTab</div>,
-  useComposioAvailable: () => shell.appsAvailable,
 }));
 
 vi.mock("@multica/core/paths", () => ({
@@ -74,8 +55,6 @@ vi.mock("../../navigation/context", async (importOriginal) => ({
   }),
 }));
 
-// Compact by default: that is the width where the nav is a sheet and this
-// trigger is the only way to reach it.
 const layout = { compact: true };
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => layout.compact,
@@ -100,18 +79,13 @@ function nav() {
 beforeEach(() => {
   layout.compact = true;
   navigationState.search = "";
-  shell.appsAvailable = false;
   shell.role = "owner";
-  configStore.getState().setFeatureFlags({});
   replace.mockClear();
   push.mockClear();
 });
 
 describe("SettingsPage nav trigger", () => {
   it("opens the nav from settings at compact widths", () => {
-    // Settings builds its own chrome instead of a PageHeader, so without this
-    // control a touch user who lands here has no way back to the nav at all —
-    // the keyboard shortcut is not an answer on a tablet.
     renderWithI18n(
       <SidebarProvider>
         <NavStateProbe />
@@ -120,15 +94,11 @@ describe("SettingsPage nav trigger", () => {
     );
 
     expect(screen.getByTestId("nav-open").textContent).toBe("false");
-
     fireEvent.click(trigger());
-
     expect(screen.getByTestId("nav-open").textContent).toBe("true");
   });
 
   it("hides the trigger only where the nav is a permanent column", () => {
-    // The nav is in-flow from `xl` up, so the control is CSS-gated rather than
-    // unmounted — jsdom applies no stylesheet, hence the class assertion.
     renderWithI18n(
       <SidebarProvider>
         <SettingsPage />
@@ -139,8 +109,6 @@ describe("SettingsPage nav trigger", () => {
   });
 
   it("still renders standalone, without a sidebar around it", () => {
-    // Desktop mounts settings inside its own shell; the trigger has to no-op
-    // rather than throw when there is no SidebarProvider above it.
     renderWithI18n(<SettingsPage />);
 
     expect(
@@ -150,119 +118,46 @@ describe("SettingsPage nav trigger", () => {
   });
 });
 
-describe("SettingsPage Plugin feature flag", () => {
-  it("hides Plugins and falls back from a direct tab URL when disabled", () => {
-    navigationState.search = "tab=plugins";
-
-    renderWithI18n(<SettingsPage />);
-
-    expect(
-      screen.queryByRole("link", { name: "Plugins" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("PluginsTab")).not.toBeInTheDocument();
-    expect(screen.getByText("AccountTab")).toBeInTheDocument();
-  });
-
-  it("shows and mounts Plugins when explicitly enabled", () => {
-    navigationState.search = "tab=plugins";
-    configStore.getState().setFeatureFlags({ [PLUGINS_V1_FLAG]: true });
-
-    renderWithI18n(<SettingsPage />);
-
-    expect(screen.getByRole("link", { name: "Plugins" })).toBeInTheDocument();
-    expect(screen.getByText("PluginsTab")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsPage workspace subscription feature flag", () => {
-  it("hides Billing and falls back to Workspace General from a direct URL", () => {
-    navigationState.search = "tab=billing";
-
-    renderWithI18n(<SettingsPage />);
-
-    expect(
-      screen.queryByRole("link", { name: "Billing" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("BillingTab")).not.toBeInTheDocument();
-    expect(screen.getByText("WorkspaceTab")).toBeInTheDocument();
-  });
-
-  it("shows and mounts Billing only when explicitly enabled", () => {
-    navigationState.search = "tab=billing";
-    configStore.getState().setFeatureFlags({
-      [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true,
-    });
-
-    renderWithI18n(<SettingsPage />);
-
-    expect(screen.getByRole("link", { name: "Billing" })).toBeInTheDocument();
-    expect(screen.getByText("BillingTab")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsPage information architecture", () => {
-  it("groups pages by who they affect, then by topic", () => {
+describe("SettingsPage streamlined information architecture", () => {
+  it("groups core personal and workspace pages while hiding non-core clutter", () => {
     renderWithI18n(<SettingsPage />);
     const personal = within(nav()).getByRole("region", { name: /Personal/ });
-    expect(within(personal).getByRole("link", { name: "Preferences" })).toBeInTheDocument();
-    expect(within(personal).getByRole("link", { name: "API Tokens" })).toBeInTheDocument();
+    expect(within(personal).getByRole("link", { name: "Profile" })).toBeInTheDocument();
+    expect(within(personal).getByRole("link", { name: "Notifications" })).toBeInTheDocument();
+    expect(within(personal).queryByRole("link", { name: "Preferences" })).toBeNull();
+    expect(within(personal).queryByRole("link", { name: "API Tokens" })).toBeNull();
+    expect(within(personal).queryByRole("link", { name: "Keyboard Shortcuts" })).toBeNull();
 
-    // The workspace group is named after the workspace it configures.
     const workspace = within(nav()).getByRole("region", { name: /Acme/ });
+    expect(within(workspace).getByRole("link", { name: "General" })).toBeInTheDocument();
+    expect(within(workspace).getByRole("link", { name: "Members" })).toBeInTheDocument();
+    expect(within(workspace).getByRole("link", { name: "Models" })).toBeInTheDocument();
+
     const issues = within(workspace).getByRole("group", { name: "Issues & workflow" });
-    expect(
-      within(issues).getByRole("link", { name: "Issue Statuses" }),
-    ).toBeInTheDocument();
+    expect(within(issues).getByRole("link", { name: "Issue Statuses" })).toBeInTheDocument();
+    expect(within(issues).getByRole("link", { name: "Wakeups" })).toBeInTheDocument();
+    expect(within(issues).getByRole("link", { name: "Labels" })).toBeInTheDocument();
+    expect(within(issues).getByRole("link", { name: "Properties" })).toBeInTheDocument();
+    expect(within(issues).queryByRole("link", { name: "Quick Actions" })).toBeNull();
+
     const connections = within(workspace).getByRole("group", {
       name: "Connections & extensions",
     });
-    for (const name of ["Code", "Messaging", "MCP servers"]) {
-      expect(within(connections).getByRole("link", { name })).toBeInTheDocument();
-    }
+    expect(within(connections).getByRole("link", { name: "MCP servers" })).toBeInTheDocument();
+    expect(within(connections).queryByRole("link", { name: "Code" })).toBeNull();
+    expect(within(connections).queryByRole("link", { name: "Messaging" })).toBeNull();
+    expect(within(connections).queryByRole("link", { name: "Plugins" })).toBeNull();
   });
 
-  it("keeps retired pages out of navigation", () => {
-    renderWithI18n(<SettingsPage />);
-    expect(
-      within(nav()).queryByRole("link", {
-        name: /^(Issue|Chat|GitHub|Labs|Integrations|Repositories)$/,
-      }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("opens old issue bookmarks in preferences", () => {
-    navigationState.search = "tab=issue";
-    renderWithI18n(<SettingsPage />);
-    expect(screen.getByText("PreferencesTab")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Preferences" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-  });
-
-  it("opens the GitHub App return URL on the Code page", () => {
-    navigationState.search = "tab=repositories&github_connected=1";
-    renderWithI18n(<SettingsPage />);
-    expect(screen.getByText("CodeTab")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Code" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-  });
-
-  it("lists Connected apps with the personal pages only when Composio is available", () => {
+  it("redirects legacy preferences and billing URLs to profile and workspace general", () => {
+    navigationState.search = "tab=preferences";
     const first = renderWithI18n(<SettingsPage />);
-    expect(screen.queryByRole("link", { name: "Connected apps" })).toBeNull();
+    expect(screen.getByText("AccountTab")).toBeInTheDocument();
     first.unmount();
 
-    shell.appsAvailable = true;
-    navigationState.search = "tab=integrations&connected=notion";
+    navigationState.search = "tab=billing";
     renderWithI18n(<SettingsPage />);
-    const personal = within(nav()).getByRole("region", { name: /Personal/ });
-    expect(
-      within(personal).getByRole("link", { name: "Connected apps" }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText("ConnectedAppsTab")).toBeInTheDocument();
+    expect(screen.getByText("WorkspaceTab")).toBeInTheDocument();
   });
 
   it("marks pages a member can only view", () => {
@@ -272,7 +167,6 @@ describe("SettingsPage information architecture", () => {
     expect(
       within(general).getByLabelText("Only owners and admins can change this"),
     ).toBeInTheDocument();
-    // Labels stay editable for every member, so they carry no lock.
     const labels = screen.getByRole("link", { name: "Labels" });
     expect(within(labels).queryByLabelText(/Only owners/)).toBeNull();
   });
@@ -291,24 +185,22 @@ describe("SettingsPage information architecture", () => {
       />,
     );
     const device = screen.getByRole("region", { name: "This device" });
-    expect(
-      within(device).getByRole("link", { name: "Updates" }),
-    ).toBeInTheDocument();
+    expect(within(device).getByRole("link", { name: "Updates" })).toBeInTheDocument();
   });
 
   it("navigates from the compact selector and clears the old detail", () => {
-    navigationState.search = "tab=channels&integration=slack&keep=1";
+    navigationState.search = "tab=workspace&section=name&keep=1";
     renderWithI18n(<SettingsPage />);
     fireEvent.change(
       screen.getByRole("combobox", { name: "Go to settings page" }),
-      { target: { value: "preferences" } },
+      { target: { value: "mcp" } },
     );
-    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&keep=1");
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=mcp&keep=1");
   });
 });
 
 describe("SettingsPage search", () => {
-  it("finds settings inside pages and opens the one chosen", () => {
+  it("finds merged personal preferences under Profile and opens the chosen anchor", () => {
     renderWithI18n(<SettingsPage />);
     const input = screen.getByRole("searchbox", { name: "Search settings" });
 
@@ -316,11 +208,11 @@ describe("SettingsPage search", () => {
 
     const results = screen.getByRole("listbox", { name: "Search settings" });
     const option = within(results).getByRole("option", { name: /Time zone/ });
-    expect(option).toHaveTextContent("Personal › Preferences");
+    expect(option).toHaveTextContent("Personal › Profile");
 
     fireEvent.click(option);
     expect(push).toHaveBeenCalledWith(
-      "/acme/settings?tab=preferences&section=timezone",
+      "/acme/settings?tab=profile&section=timezone",
     );
   });
 
@@ -328,32 +220,16 @@ describe("SettingsPage search", () => {
     renderWithI18n(<SettingsPage />);
     const input = screen.getByRole("searchbox", { name: "Search settings" });
 
-    fireEvent.change(input, { target: { value: "slack" } });
+    fireEvent.change(input, { target: { value: "mcp" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(push).toHaveBeenCalledWith(
-      "/acme/settings?tab=channels&integration=slack",
-    );
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=mcp");
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(input).toHaveValue("");
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("finds the issue-opening preference by the name of its options", () => {
-    renderWithI18n(<SettingsPage />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), {
-      target: { value: "side preview" },
-    });
-    const results = screen.getByRole("listbox", { name: "Search settings" });
-    const option = within(results).getByRole("option", { name: /Opening issues/ });
-    expect(within(results).getAllByRole("option")).toHaveLength(1);
-    fireEvent.click(option);
-    expect(push).toHaveBeenCalledWith(
-      "/acme/settings?tab=preferences&section=issue-opening",
-    );
-  });
-
-  it("does not offer pages hidden by feature flags", () => {
+  it("does not offer hidden pages in search", () => {
     renderWithI18n(<SettingsPage />);
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search settings" }),

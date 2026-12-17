@@ -44,7 +44,7 @@ import type {
 } from "@multica/core/types";
 import type { ChatTimelineItem } from "@multica/core/chat";
 import { buildTimeline } from "../../common/task-transcript";
-import { traceToolArgSummary } from "../../common/task-transcript/trace-event-presenter";
+import { formatDisplayToolName, traceToolArgSummary } from "../../common/task-transcript/trace-event-presenter";
 import { OnboardingStarterCards } from "./onboarding-starter-cards";
 import { TaskStatusPill } from "./task-status-pill";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./chat-column";
@@ -1266,7 +1266,7 @@ function ToolCallRow({ item }: { item: ChatTimelineItem }) {
             !hasInput && "invisible",
           )}
         />
-        <span className="font-medium text-foreground shrink-0">{item.tool}</span>
+        <span className="font-medium text-foreground shrink-0">{formatDisplayToolName(item.tool)}</span>
         {summary && <span className="truncate text-muted-foreground">{summary}</span>}
       </CollapsibleTrigger>
       {hasInput && (
@@ -1288,7 +1288,7 @@ function ToolResultRow({ item }: { item: ChatTimelineItem }) {
 
   const preview = output.length > 120 ? output.slice(0, 120) + "..." : output;
   const labelPrefix = item.tool
-    ? t(($) => $.message_list.tool_result_named, { tool: item.tool })
+    ? t(($) => $.message_list.tool_result_named, { tool: formatDisplayToolName(item.tool) })
     : t(($) => $.message_list.tool_result_unnamed);
 
   return (

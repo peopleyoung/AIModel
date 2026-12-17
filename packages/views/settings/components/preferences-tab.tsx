@@ -125,7 +125,7 @@ export function PreferencesTab() {
   );
 }
 
-function ThemeRow() {
+export function ThemeRow() {
   const { t } = useT("settings");
   const { theme, setTheme } = useTheme();
   const value = theme === "light" || theme === "dark" ? theme : "system";
@@ -147,7 +147,7 @@ function ThemeRow() {
   );
 }
 
-function LanguageRow() {
+export function LanguageRow() {
   const { t, i18n } = useT("settings");
   const localeAdapter = useLocaleAdapter();
   const user = useAuthStore((s) => s.user);
@@ -451,7 +451,7 @@ function utcOffset(tz: string): string {
   }
 }
 
-function TimezoneRow() {
+export function TimezoneRow() {
   const { t } = useT("settings");
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);

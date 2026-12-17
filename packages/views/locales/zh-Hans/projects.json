@@ -122,7 +122,7 @@
     "mode_worktree_title": "并行隔离运行",
     "mode_worktree_description": "运行可以并行，互不干扰，也不会改动你的工作区。每次运行的结果都是这个仓库里的一个 agent/… 分支，由你 review 后合并。",
     "mode_worktree_needs_git": "这个文件夹不是 git 仓库，分支无处可放。请选择一个仓库，或者继续直接修改这个文件夹。",
-    "mode_worktree_needs_server_upgrade": "当前 Multica 服务端版本过旧，无法支持并行运行——它会直接在这个文件夹里运行。升级服务端后即可开启。",
+    "mode_worktree_needs_server_upgrade": "当前 AIModel 服务端版本过旧，无法支持并行运行——它会直接在这个文件夹里运行。升级服务端后即可开启。",
     "mode_cancel": "取消",
     "mode_save": "保存",
     "mode_add": "添加文件夹",
@@ -147,7 +147,7 @@
     "toast_ref_updated": "分支已更新",
     "toast_ref_cleared": "已恢复为默认分支",
     "toast_ref_update_failed": "无法更新分支",
-    "ref_error_commit": "这是一个 commit，不是分支。任务会交付回它起始的分支 —— 只需要某次修订，请用 multica repo checkout --ref。",
+    "ref_error_commit": "这是一个 commit，不是分支。任务会交付回它起始的分支 —— 只需要某次修订，请用 aimodel repo checkout --ref。",
     "ref_default_label": "默认分支",
     "ref_default_tooltip": "未设置分支 —— 任务使用仓库当时的默认分支。"
   },

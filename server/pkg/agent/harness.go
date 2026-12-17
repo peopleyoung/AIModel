@@ -175,13 +175,13 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 				fmt.Fprintln(b.options.Diagnostics, "Harness transport:", err)
 			}
 			result.Status = "failed"
-			result.Error = "DeepSeek Harness execution failed"
+			result.Error = "AIModel 智能引擎执行失败"
 			if errors.Is(err, context.DeadlineExceeded) {
 				result.Status = "timeout"
-				result.Error = "DeepSeek Harness execution timed out"
+				result.Error = "AIModel 智能引擎执行超时"
 			} else if ctx.Err() != nil {
 				result.Status = "cancelled"
-				result.Error = "DeepSeek Harness execution cancelled"
+				result.Error = "AIModel 智能引擎执行已取消"
 			}
 			emit(Message{Type: MessageError, Content: result.Error})
 		}
@@ -258,7 +258,7 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 					result.Status = "failed"
 					result.Error = outcomeError
 					if result.Error == "" {
-						result.Error = "DeepSeek Harness stopped: " + outcome
+						result.Error = "AIModel 智能引擎已停止：" + outcome
 					}
 				}
 				terminal.Store(true)
@@ -389,23 +389,23 @@ var _ Backend = (*harnessBackend)(nil)
 func harnessModelFailure(code string) string {
 	switch code {
 	case "INVALID_REQUEST":
-		return "DeepSeek Harness model request rejected (INVALID_REQUEST); check the model API protocol and request limits"
+		return "模型请求被拒绝（INVALID_REQUEST），请检查模型 API 协议与请求参数限制"
 	case "AUTH", "INVALID_CREDENTIAL":
-		return "DeepSeek Harness model authentication failed (" + code + ")"
+		return "模型认证失败（" + code + "），请检查模型 API Key 配置"
 	case "RATE_LIMIT", "QUOTA", "ACCOUNT_QUOTA":
-		return "DeepSeek Harness model rate limited (" + code + ")"
+		return "模型服务触发限流或配额不足（" + code + "）"
 	case "SERVER":
-		return "DeepSeek Harness model service failed (SERVER)"
+		return "模型服务内部异常（SERVER）"
 	case "CONTEXT_WINDOW_EXCEEDED":
-		return "DeepSeek Harness model context limit exceeded (CONTEXT_WINDOW_EXCEEDED)"
+		return "超出模型上下文长度限制（CONTEXT_WINDOW_EXCEEDED）"
 	case "TIMEOUT":
-		return "DeepSeek Harness model request timed out (TIMEOUT)"
+		return "模型请求超时（TIMEOUT）"
 	case "TRANSPORT", "STREAM_CLOSED":
-		return "DeepSeek Harness model connection failed (" + code + ")"
+		return "模型网络连接中断（" + code + "）"
 	case "EMPTY_RESPONSE":
-		return "DeepSeek Harness model returned an empty response (EMPTY_RESPONSE)"
+		return "模型返回空响应（EMPTY_RESPONSE）"
 	case "UNSUPPORTED_REASONING_EFFORT":
-		return "DeepSeek Harness model reasoning setting is unsupported (UNSUPPORTED_REASONING_EFFORT)"
+		return "当前模型不支持所选推理强度设置（UNSUPPORTED_REASONING_EFFORT）"
 	default:
 		return ""
 	}

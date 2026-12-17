@@ -37,7 +37,7 @@ func Parse(raw []byte) (Config, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if len(raw) > 32768 || raw[0] != '{' || decoder.Decode(&config) != nil || decoder.Decode(new(any)) != io.EOF {
-		return Config{}, errors.New("invalid Harness configuration; only write_files and shell are supported; migrate retired remote services")
+		return Config{}, errors.New("运行时配置无效，仅支持 write_files 与 shell 字段")
 	}
 	return config, nil
 }
@@ -61,7 +61,7 @@ type Distribution struct {
 // DistributionAt resolves only an explicitly managed directory, never PATH.
 func DistributionAt(root string) (Distribution, error) {
 	if !filepath.IsAbs(root) {
-		return Distribution{}, errors.New("Harness distribution must have an absolute path")
+		return Distribution{}, errors.New("内置引擎运行时路径必须为绝对路径")
 	}
 	name := "node"
 	if os.PathSeparator == '\\' {
@@ -85,12 +85,12 @@ func DistributionAt(root string) (Distribution, error) {
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "manifest.json"))
 	if err != nil || json.Unmarshal(raw, &manifest) != nil || manifest.HarnessVersion != Version || manifest.Protocol != 1 || manifest.NodeVersion != "24.9.0" || manifest.Platform != platform || manifest.Arch != arch {
-		return d, errors.New("Harness distribution is missing or incompatible; install the complete Multica runtime package")
+		return d, errors.New("AIModel 内置引擎包缺失或版本不兼容，请安装完整的 AIModel 运行时包")
 	}
 	for _, path := range []string{d.Node, d.Entry, d.Lifecycle} {
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			return d, errors.New("Harness distribution is incomplete; reinstall the Multica runtime package")
+			return d, errors.New("AIModel 内置引擎包不完整，请重新安装 AIModel 运行时包")
 		}
 	}
 	return d, nil

@@ -134,8 +134,8 @@ func TestAgentReadinessVerdict(t *testing.T) {
 	// The notice must describe the profile, not a broken CLI, and must not hand
 	// the user a command with a placeholder in it to paste.
 	notice := RuntimeUnusableNotice("Kit", profile)
-	if !strings.Contains(notice, "runtime profile") {
-		t.Errorf("notice does not name the missing profile: %q", notice)
+	if !strings.Contains(notice, "AIModel 智能引擎") {
+		t.Errorf("notice does not name AIModel engine runtime profile: %q", notice)
 	}
 	for _, wrong := range []string{"cannot be executed", "postinstall", "<bundle>", "```"} {
 		if strings.Contains(notice, wrong) {

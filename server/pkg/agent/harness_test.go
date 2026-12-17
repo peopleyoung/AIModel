@@ -153,19 +153,19 @@ func TestHarnessSupplementUsesLatestOutcome(t *testing.T) {
 
 func TestHarnessModelFailureIsActionableAndRedacted(t *testing.T) {
 	for _, tc := range []struct{ code, want string }{
-		{"INVALID_REQUEST", "DeepSeek Harness model request rejected (INVALID_REQUEST); check the model API protocol and request limits"},
-		{"AUTH", "DeepSeek Harness model authentication failed (AUTH)"},
-		{"RATE_LIMIT", "DeepSeek Harness model rate limited (RATE_LIMIT)"},
-		{"SERVER", "DeepSeek Harness model service failed (SERVER)"},
-		{"QUOTA", "DeepSeek Harness model rate limited (QUOTA)"},
-		{"ACCOUNT_QUOTA", "DeepSeek Harness model rate limited (ACCOUNT_QUOTA)"},
-		{"CONTEXT_WINDOW_EXCEEDED", "DeepSeek Harness model context limit exceeded (CONTEXT_WINDOW_EXCEEDED)"},
-		{"TIMEOUT", "DeepSeek Harness model request timed out (TIMEOUT)"},
-		{"TRANSPORT", "DeepSeek Harness model connection failed (TRANSPORT)"},
-		{"EMPTY_RESPONSE", "DeepSeek Harness model returned an empty response (EMPTY_RESPONSE)"},
-		{"UNSUPPORTED_REASONING_EFFORT", "DeepSeek Harness model reasoning setting is unsupported (UNSUPPORTED_REASONING_EFFORT)"},
-		{"UNRECOGNIZED", "DeepSeek Harness stopped: error"},
-		{"AUTH: Bearer injected-secret", "DeepSeek Harness stopped: error"},
+		{"INVALID_REQUEST", "模型请求被拒绝（INVALID_REQUEST），请检查模型 API 协议与请求参数限制"},
+		{"AUTH", "模型认证失败（AUTH），请检查模型 API Key 配置"},
+		{"RATE_LIMIT", "模型服务触发限流或配额不足（RATE_LIMIT）"},
+		{"SERVER", "模型服务内部异常（SERVER）"},
+		{"QUOTA", "模型服务触发限流或配额不足（QUOTA）"},
+		{"ACCOUNT_QUOTA", "模型服务触发限流或配额不足（ACCOUNT_QUOTA）"},
+		{"CONTEXT_WINDOW_EXCEEDED", "超出模型上下文长度限制（CONTEXT_WINDOW_EXCEEDED）"},
+		{"TIMEOUT", "模型请求超时（TIMEOUT）"},
+		{"TRANSPORT", "模型网络连接中断（TRANSPORT）"},
+		{"EMPTY_RESPONSE", "模型返回空响应（EMPTY_RESPONSE）"},
+		{"UNSUPPORTED_REASONING_EFFORT", "当前模型不支持所选推理强度设置（UNSUPPORTED_REASONING_EFFORT）"},
+		{"UNRECOGNIZED", "AIModel 智能引擎已停止：error"},
+		{"AUTH: Bearer injected-secret", "AIModel 智能引擎已停止：error"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			b := fakeHarnessBackend(t, "model-error").(*harnessBackend)

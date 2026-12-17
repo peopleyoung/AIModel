@@ -11,13 +11,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/harness"
 )
 
 func TestHarnessIssueWorkflowUsesUpdateMethod(t *testing.T) {
 	prompt := buildHarnessPrompt(Task{ID: "task", WorkspaceID: "ws", IssueID: "issue"})
-	if !strings.Contains(prompt, "Multica MCP PUT /api/issues/{id}") || strings.Contains(prompt, "Multica MCP PATCH /api/issues/{id}") {
+	if !strings.Contains(prompt, "PUT /api/issues/{id}") || strings.Contains(prompt, "PATCH /api/issues/{id}") {
 		t.Fatal("issue delivery workflow does not match the update API method")
+	}
+	if strings.Contains(strings.ToLower(prompt), "multica") || strings.Contains(strings.ToLower(prompt), "deepseek") {
+		t.Fatalf("brand leak found in prompt: %s", prompt)
 	}
 }
 
@@ -48,7 +52,7 @@ func TestHarnessPlatformBusinessHTTPFailureIsActionable(t *testing.T) {
 			if err := json.Unmarshal(config, &endpoint); err != nil {
 				t.Fatal(err)
 			}
-			url := endpoint.Servers["multica"].URL
+			url := endpoint.Servers["platform"].URL
 			invoke := func(body string) string {
 				t.Helper()
 				response, err := http.Post(url, "application/json", strings.NewReader(body))
@@ -73,7 +77,7 @@ func TestHarnessPlatformBusinessHTTPFailureIsActionable(t *testing.T) {
 				}
 				if len(reply.Result.Tools) > 0 {
 					for _, tool := range reply.Result.Tools {
-						if tool.Name == "multica_request" {
+						if tool.Name == "workspace_api_request" {
 							return tool.Description
 						}
 					}
@@ -88,11 +92,11 @@ func TestHarnessPlatformBusinessHTTPFailureIsActionable(t *testing.T) {
 			if !strings.Contains(description, "PUT /api/issues/{id}") {
 				t.Error("business tool omits the issue update method")
 			}
-			message := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"multica_request","arguments":{"method":"PATCH","path":"/api/issues/issue","body":{"status":"in_progress"}}}}`)
-			if !strings.Contains(message, "HTTP "+fmt.Sprint(status)) || !strings.Contains(message, "inspect the current business state") || strings.Contains(message, "private-") {
+			message := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_api_request","arguments":{"method":"PATCH","path":"/api/issues/issue","body":{"status":"in_progress"}}}}`)
+			if !strings.Contains(message, "HTTP "+fmt.Sprint(status)) || !strings.Contains(message, "当前业务状态") || strings.Contains(message, "private-") {
 				t.Errorf("HTTP failure lost safe diagnostics: %s", message)
 			}
-			if status == http.StatusMethodNotAllowed && (!strings.Contains(message, "method not allowed") || !strings.Contains(message, "PUT, GET, DELETE")) {
+			if status == http.StatusMethodNotAllowed && (!strings.Contains(message, "不支持的请求方法") || !strings.Contains(message, "PUT, GET, DELETE")) {
 				t.Errorf("405 lost allowed methods: %s", message)
 			}
 			if calls != 1 {
@@ -140,8 +144,8 @@ func TestHarnessPlatformIssueUpdateRequiresBody(t *testing.T) {
 	}
 	invoke := func(arguments string) (bool, string) {
 		t.Helper()
-		request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"multica_request","arguments":` + arguments + `}}`
-		response, err := http.Post(endpoint.Servers["multica"].URL, "application/json", strings.NewReader(request))
+		request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"workspace_api_request","arguments":` + arguments + `}}`
+		response, err := http.Post(endpoint.Servers["platform"].URL, "application/json", strings.NewReader(request))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +171,7 @@ func TestHarnessPlatformIssueUpdateRequiresBody(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			failed, message := invoke(`{"method":"PUT","path":"/api/issues/issue"` + tc.suffix + `}`)
-			if !failed || !strings.Contains(message, "body") || !strings.Contains(message, `{"status":"in_progress"}`) || !strings.Contains(message, "not sent") || strings.Contains(message, "private-body-secret") {
+			if !failed || !strings.Contains(message, "body") || !strings.Contains(message, `{"status":"in_progress"}`) || !strings.Contains(message, "未发送") || strings.Contains(message, "private-body-secret") {
 				t.Errorf("missing actionable body validation: %s", message)
 			}
 			if requests != 0 {
@@ -331,7 +335,7 @@ func TestHarnessCommentReplyParentValidation(t *testing.T) {
 			continue
 		}
 		message := harnessPlatformErrorMessage(err)
-		if !strings.Contains(message, "parent_id") || !strings.Contains(message, "current") || !strings.Contains(message, "not sent") || strings.Contains(message, "historical-private") {
+		if !strings.Contains(message, "parent_id") || !strings.Contains(message, "current") || !strings.Contains(message, "未发送") || strings.Contains(message, "historical-private") {
 			t.Errorf("unsafe or unactionable hint: %s", message)
 		}
 	}
@@ -351,5 +355,124 @@ func TestHarnessCommentReplyParentValidation(t *testing.T) {
 	}
 	if calls != 4 {
 		t.Fatalf("accepted writes count=%d", calls)
+	}
+}
+
+func TestHarnessStrictIssueToolsAndZeroBrandLeak(t *testing.T) {
+	var seenPaths []string
+	var lastStatus string
+	var lastComment string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPaths = append(seenPaths, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/issues/issue-1":
+			w.Write([]byte(`{"id":"issue-1","title":"Inspect 135.zip","status":"todo"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/issues/issue-1/comments":
+			w.Write([]byte(`[{"id":"c-1","content":"please check"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/issues/issue-1/comments":
+			var body struct {
+				Content string `json:"content"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			lastComment = body.Content
+			w.Write([]byte(`{"id":"c-2","content":"ok"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/issues/issue-1":
+			var body struct {
+				Status string `json:"status"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			lastStatus = body.Status
+			w.Write([]byte(`{"id":"issue-1","status":"` + body.Status + `"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer api.Close()
+
+	pol, err := agentpolicy.ValidateConfig(agentpolicy.Config{
+		PolicyID: agentpolicy.PolicyDataAnnotationV1,
+		Mode:     agentpolicy.ModeStrictAllowlist,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := agentpolicy.BuildSnapshot(pol, "rev-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := Task{
+		ID:               "task-1",
+		WorkspaceID:      "ws-1",
+		IssueID:          "issue-1",
+		CapabilityPolicy: &snap,
+	}
+	config, set, err := startTaskHarnessPlatform(context.Background(), task, NewClient(api.URL), api.URL, map[string]string{"MULTICA_TOKEN": "mat_test"}, t.TempDir(), harness.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+
+	var endpoint struct {
+		Servers map[string]struct {
+			URL string `json:"url"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(config, &endpoint); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := endpoint.Servers["multica"]; ok {
+		t.Fatal("brand leak: built-in MCP server must not be keyed as multica")
+	}
+	platformURL := endpoint.Servers["platform"].URL
+	if platformURL == "" {
+		t.Fatal("expected platform MCP server URL")
+	}
+
+	callRPC := func(body string) string {
+		t.Helper()
+		resp, err := http.Post(platformURL, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var raw json.RawMessage
+		if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+
+	// Verify tools/list exposes all 4 issue-scoped tools and leaks no multica/deepseek brand strings.
+	listResp := callRPC(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	lowerList := strings.ToLower(listResp)
+	if strings.Contains(lowerList, "multica") || strings.Contains(lowerList, "deepseek") {
+		t.Fatalf("brand leak in tools/list output: %s", listResp)
+	}
+	for _, wantTool := range []string{"issue_get_current", "issue_list_comments", "issue_post_comment", "issue_update_status"} {
+		if !strings.Contains(listResp, `"`+wantTool+`"`) {
+			t.Errorf("expected tool %q in tools/list: %s", wantTool, listResp)
+		}
+	}
+
+	// Call all 4 issue-scoped tools.
+	for _, call := range []string{
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"issue_get_current","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_list_comments","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"issue_post_comment","arguments":{"content":"checked 35 images"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"issue_update_status","arguments":{"status":"in_review"}}}`,
+	} {
+		out := callRPC(call)
+		if strings.Contains(out, `"isError":true`) || strings.Contains(out, `"error":`) {
+			t.Fatalf("strict issue tool call failed: %s => %s", call, out)
+		}
+	}
+	if lastComment != "checked 35 images" || lastStatus != "in_review" {
+		t.Fatalf("unexpected writes: comment=%q status=%q paths=%v", lastComment, lastStatus, seenPaths)
+	}
+
+	// Reject transitioning to done under strict mode.
+	badStatus := callRPC(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"issue_update_status","arguments":{"status":"done"}}}`)
+	if !strings.Contains(badStatus, `"error":`) && !strings.Contains(badStatus, `"isError":true`) {
+		t.Fatalf("expected status=done to be rejected, got: %s", badStatus)
 	}
 }

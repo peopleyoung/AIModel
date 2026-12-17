@@ -58,16 +58,16 @@ func (q *Queries) CreateAnnotationReviewEvent(ctx context.Context, arg CreateAnn
 
 const createAnnotationTask = `-- name: CreateAnnotationTask :one
 INSERT INTO annotation_task (
-    id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id,
+    id, workspace_id, project_id, chat_session_id, issue_id, asset_id, version_id, spec_id,
     title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids,
     total_items, completed_items, approved_items, revision, create_operation_id,
     created_by, created_by_type
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13,
-    $14, 0, 0, 1, $15,
-    $16, $17
-) RETURNING id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at
+    $1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14,
+    $15, 0, 0, 1, $16,
+    $17, $18
+) RETURNING id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at, issue_id
 `
 
 type CreateAnnotationTaskParams struct {
@@ -75,6 +75,7 @@ type CreateAnnotationTaskParams struct {
 	WorkspaceID       pgtype.UUID   `json:"workspace_id"`
 	ProjectID         pgtype.UUID   `json:"project_id"`
 	ChatSessionID     pgtype.UUID   `json:"chat_session_id"`
+	IssueID           pgtype.UUID   `json:"issue_id"`
 	AssetID           pgtype.UUID   `json:"asset_id"`
 	VersionID         pgtype.UUID   `json:"version_id"`
 	SpecID            pgtype.UUID   `json:"spec_id"`
@@ -96,6 +97,7 @@ func (q *Queries) CreateAnnotationTask(ctx context.Context, arg CreateAnnotation
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.ChatSessionID,
+		arg.IssueID,
 		arg.AssetID,
 		arg.VersionID,
 		arg.SpecID,
@@ -135,6 +137,7 @@ func (q *Queries) CreateAnnotationTask(ctx context.Context, arg CreateAnnotation
 		&i.CreatedByType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueID,
 	)
 	return i, err
 }
@@ -234,7 +237,7 @@ func (q *Queries) GetAnnotationSpecByVersion(ctx context.Context, arg GetAnnotat
 }
 
 const getAnnotationTask = `-- name: GetAnnotationTask :one
-SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at FROM annotation_task WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at, issue_id FROM annotation_task WHERE workspace_id = $1 AND id = $2
 `
 
 type GetAnnotationTaskParams struct {
@@ -269,12 +272,13 @@ func (q *Queries) GetAnnotationTask(ctx context.Context, arg GetAnnotationTaskPa
 		&i.CreatedByType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueID,
 	)
 	return i, err
 }
 
 const getAnnotationTaskByOperation = `-- name: GetAnnotationTaskByOperation :one
-SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at FROM annotation_task WHERE workspace_id = $1 AND create_operation_id = $2
+SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at, issue_id FROM annotation_task WHERE workspace_id = $1 AND create_operation_id = $2
 `
 
 type GetAnnotationTaskByOperationParams struct {
@@ -309,6 +313,7 @@ func (q *Queries) GetAnnotationTaskByOperation(ctx context.Context, arg GetAnnot
 		&i.CreatedByType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueID,
 	)
 	return i, err
 }
@@ -512,7 +517,7 @@ func (q *Queries) ListAnnotationTaskItems(ctx context.Context, arg ListAnnotatio
 }
 
 const listAnnotationTasks = `-- name: ListAnnotationTasks :many
-SELECT t.id, t.workspace_id, t.project_id, t.chat_session_id, t.asset_id, t.version_id, t.spec_id, t.title, t.annotator_id, t.reviewer_id, t.status, t.spec_snapshot, t.proposed_file_ids, t.total_items, t.completed_items, t.approved_items, t.output_version_id, t.revision, t.create_operation_id, t.created_by, t.created_by_type, t.created_at, t.updated_at, a.name AS asset_name, v.label AS version_label
+SELECT t.id, t.workspace_id, t.project_id, t.chat_session_id, t.asset_id, t.version_id, t.spec_id, t.title, t.annotator_id, t.reviewer_id, t.status, t.spec_snapshot, t.proposed_file_ids, t.total_items, t.completed_items, t.approved_items, t.output_version_id, t.revision, t.create_operation_id, t.created_by, t.created_by_type, t.created_at, t.updated_at, t.issue_id, a.name AS asset_name, v.label AS version_label
 FROM annotation_task t
 JOIN asset a ON a.id = t.asset_id AND a.workspace_id = t.workspace_id
 JOIN asset_version v ON v.id = t.version_id AND v.workspace_id = t.workspace_id
@@ -520,11 +525,12 @@ WHERE t.workspace_id = $1
   AND ($2::uuid IS NULL OR t.version_id = $2::uuid)
   AND ($3::uuid IS NULL OR t.project_id = $3::uuid)
   AND ($4::uuid IS NULL OR t.chat_session_id = $4::uuid)
-  AND ($5::uuid IS NULL OR t.annotator_id = $5::uuid)
-  AND ($6::uuid IS NULL OR t.reviewer_id = $6::uuid)
-  AND ($7::text = '' OR t.status = $7::text)
+  AND ($5::uuid IS NULL OR t.issue_id = $5::uuid)
+  AND ($6::uuid IS NULL OR t.annotator_id = $6::uuid)
+  AND ($7::uuid IS NULL OR t.reviewer_id = $7::uuid)
+  AND ($8::text = '' OR t.status = $8::text)
 ORDER BY t.updated_at DESC, t.id DESC
-LIMIT $8
+LIMIT $9
 `
 
 type ListAnnotationTasksParams struct {
@@ -532,6 +538,7 @@ type ListAnnotationTasksParams struct {
 	VersionID     pgtype.UUID `json:"version_id"`
 	ProjectID     pgtype.UUID `json:"project_id"`
 	ChatSessionID pgtype.UUID `json:"chat_session_id"`
+	IssueID       pgtype.UUID `json:"issue_id"`
 	AnnotatorID   pgtype.UUID `json:"annotator_id"`
 	ReviewerID    pgtype.UUID `json:"reviewer_id"`
 	Status        string      `json:"status"`
@@ -562,6 +569,7 @@ type ListAnnotationTasksRow struct {
 	CreatedByType     string             `json:"created_by_type"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
 	AssetName         string             `json:"asset_name"`
 	VersionLabel      string             `json:"version_label"`
 }
@@ -572,6 +580,7 @@ func (q *Queries) ListAnnotationTasks(ctx context.Context, arg ListAnnotationTas
 		arg.VersionID,
 		arg.ProjectID,
 		arg.ChatSessionID,
+		arg.IssueID,
 		arg.AnnotatorID,
 		arg.ReviewerID,
 		arg.Status,
@@ -608,6 +617,7 @@ func (q *Queries) ListAnnotationTasks(ctx context.Context, arg ListAnnotationTas
 			&i.CreatedByType,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IssueID,
 			&i.AssetName,
 			&i.VersionLabel,
 		); err != nil {
@@ -652,7 +662,7 @@ func (q *Queries) ListLockedFileIDsForVersion(ctx context.Context, arg ListLocke
 }
 
 const lockAnnotationTask = `-- name: LockAnnotationTask :one
-SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at FROM annotation_task WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at, issue_id FROM annotation_task WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockAnnotationTaskParams struct {
@@ -687,6 +697,7 @@ func (q *Queries) LockAnnotationTask(ctx context.Context, arg LockAnnotationTask
 		&i.CreatedByType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueID,
 	)
 	return i, err
 }
@@ -946,7 +957,7 @@ SET status = $3,
     revision = revision + 1,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2 AND revision = $7
-RETURNING id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at
+RETURNING id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id, title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids, total_items, completed_items, approved_items, output_version_id, revision, create_operation_id, created_by, created_by_type, created_at, updated_at, issue_id
 `
 
 type UpdateAnnotationTaskStateParams struct {
@@ -996,6 +1007,7 @@ func (q *Queries) UpdateAnnotationTaskState(ctx context.Context, arg UpdateAnnot
 		&i.CreatedByType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueID,
 	)
 	return i, err
 }

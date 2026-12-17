@@ -298,7 +298,7 @@ func (h *Handler) ListAnnotationTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	var versionID, projectID, chatSessionID, annotatorID, reviewerID pgtype.UUID
+	var versionID, projectID, chatSessionID, issueID, annotatorID, reviewerID pgtype.UUID
 	parseOpt := func(param string, target *pgtype.UUID) bool {
 		raw := strings.TrimSpace(q.Get(param))
 		if raw == "" {
@@ -312,8 +312,8 @@ func (h *Handler) ListAnnotationTasks(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	if !parseOpt("version_id", &versionID) || !parseOpt("project_id", &projectID) ||
-		!parseOpt("chat_session_id", &chatSessionID) || !parseOpt("annotator_id", &annotatorID) ||
-		!parseOpt("reviewer_id", &reviewerID) {
+		!parseOpt("chat_session_id", &chatSessionID) || !parseOpt("issue_id", &issueID) ||
+		!parseOpt("annotator_id", &annotatorID) || !parseOpt("reviewer_id", &reviewerID) {
 		return
 	}
 	rows, err := h.Queries.ListAnnotationTasks(r.Context(), db.ListAnnotationTasksParams{
@@ -321,6 +321,7 @@ func (h *Handler) ListAnnotationTasks(w http.ResponseWriter, r *http.Request) {
 		VersionID:     versionID,
 		ProjectID:     projectID,
 		ChatSessionID: chatSessionID,
+		IssueID:       issueID,
 		AnnotatorID:   annotatorID,
 		ReviewerID:    reviewerID,
 		Status:        strings.TrimSpace(q.Get("status")),
@@ -345,6 +346,7 @@ func formatAnnotationTaskRow(row db.ListAnnotationTasksRow) map[string]any {
 		"workspace_id":      uuidToString(row.WorkspaceID),
 		"project_id":        uuidToString(row.ProjectID),
 		"chat_session_id":   uuidToString(row.ChatSessionID),
+		"issue_id":          uuidToString(row.IssueID),
 		"asset_id":          uuidToString(row.AssetID),
 		"asset_name":        row.AssetName,
 		"version_id":        uuidToString(row.VersionID),
@@ -379,6 +381,7 @@ func formatAnnotationTask(row db.AnnotationTask) map[string]any {
 		"workspace_id":      uuidToString(row.WorkspaceID),
 		"project_id":        uuidToString(row.ProjectID),
 		"chat_session_id":   uuidToString(row.ChatSessionID),
+		"issue_id":          uuidToString(row.IssueID),
 		"asset_id":          uuidToString(row.AssetID),
 		"version_id":        uuidToString(row.VersionID),
 		"spec_id":           uuidToString(row.SpecID),
@@ -459,7 +462,7 @@ func (h *Handler) CreateAnnotationTask(w http.ResponseWriter, r *http.Request) {
 	if !decodeNativeSessionRequest(w, r, &req) {
 		return
 	}
-	taskRow, items, status, errMsg := h.createAnnotationTaskInternal(r.Context(), ws, actor, "member", pgtype.UUID{}, req, false)
+	taskRow, items, status, errMsg := h.createAnnotationTaskInternal(r.Context(), ws, actor, "member", pgtype.UUID{}, pgtype.UUID{}, req, false)
 	if status != 0 {
 		writeError(w, status, errMsg)
 		return
@@ -476,6 +479,7 @@ func (h *Handler) createAnnotationTaskInternal(
 	actor pgtype.UUID,
 	actorType string,
 	chatSessionID pgtype.UUID,
+	issueID pgtype.UUID,
 	req createAnnotationTaskRequest,
 	proposedOnly bool,
 ) (db.AnnotationTask, []map[string]any, int, string) {
@@ -654,6 +658,7 @@ func (h *Handler) createAnnotationTaskInternal(
 		WorkspaceID:       ws,
 		ProjectID:         asset.ProjectID,
 		ChatSessionID:     chatSessionID,
+		IssueID:           issueID,
 		AssetID:           asset.ID,
 		VersionID:         version.ID,
 		SpecID:            specID,
@@ -2044,7 +2049,7 @@ func (h *Handler) HarnessAnnotation(w http.ResponseWriter, r *http.Request) {
 			"suggested_name":        proposal.SuggestedName,
 			"suggested_version":     proposal.SuggestedVersionLabel,
 			"image_count":           len(inspection.Images),
-			"requires_human_action": "A human member must confirm this proposal in Multica before files are imported into managed asset storage.",
+			"requires_human_action": "请等待人类成员在当前对话或工单确认卡上确认导入，确认后系统会将图片解包并校验写入资产存储。",
 		})
 
 	case "annotation_propose_task":
@@ -2079,7 +2084,7 @@ func (h *Handler) HarnessAnnotation(w http.ResponseWriter, r *http.Request) {
 				AllowEmpty:    allowEmpty,
 			}
 		}
-		taskRow, _, status, errMsg := h.createAnnotationTaskInternal(ctx, ws, agent.ID, "agent", task.ChatSessionID, createAnnotationTaskRequest{
+		taskRow, _, status, errMsg := h.createAnnotationTaskInternal(ctx, ws, agent.ID, "agent", task.ChatSessionID, task.IssueID, createAnnotationTaskRequest{
 			AssetID:     args.AssetID,
 			VersionID:   args.VersionID,
 			Title:       args.Title,
@@ -2095,7 +2100,7 @@ func (h *Handler) HarnessAnnotation(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"task":                  formatAnnotationTask(taskRow),
-			"requires_human_action": "A human member must confirm this proposed annotation task in Multica to lock images and open the annotation workbench.",
+			"requires_human_action": "请等待人类成员在当前对话或工单确认卡上确认该标注任务，确认后系统将锁定图片并开启标注工作台。",
 		})
 
 	case "annotation_save_ai_draft":

@@ -73,49 +73,33 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.multica.ai"),
   title: {
     default: SITE_TITLE,
     template: TITLE_TEMPLATE,
   },
   description:
-    "Source-available platform that turns coding agents into real teammates. Assign tasks, track progress, compound skills.",
+    "AIModel — 工单流转驱动的多智能体协同平台。围绕工单组织人类成员与专业智能体高效协同、沉淀数据资产与能力边界。",
   icons: {
     icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
     shortcut: ["/favicon.svg"],
-    // iOS never reads the manifest's icons for the home screen; it needs its
-    // own opaque, full-bleed square and rounds the corners itself.
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
   },
-  // Home-screen behaviour: launch without browser chrome, and label the icon
-  // "Multica" rather than the long SEO <title>. `capable` renders the
-  // standardised `mobile-web-app-capable` tag — Next 16 no longer emits the
-  // deprecated apple-prefixed spelling, so iOS standalone rides on the
-  // manifest's `display` instead (honoured since iOS 16.4).
   appleWebApp: {
     capable: true,
-    title: "Multica",
-    // `default` keeps the web view below the status bar. Going edge-to-edge
-    // (`black-translucent` + viewport-fit=cover) needs env(safe-area-inset-*)
-    // padding, which no surface in the app has yet.
+    title: "AIModel",
     statusBarStyle: "default",
   },
   openGraph: {
     type: "website",
-    siteName: "Multica",
-    locale: "en_US",
-  },
-  twitter: {
-    card: "summary_large_image",
-    site: "@multica_hq",
-    creator: "@multica_hq",
+    siteName: "AIModel",
+    locale: "zh_CN",
   },
   alternates: {
     canonical: "/",
   },
   robots: {
-    index: true,
-    follow: true,
+    index: false,
+    follow: false,
   },
 };
 

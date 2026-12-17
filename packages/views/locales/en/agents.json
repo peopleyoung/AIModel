@@ -470,12 +470,12 @@
       "intro": "Set the system prompt used for every run. Markdown is supported.",
       "system_prompt_label": "System prompt",
       "placeholder": "Define this agent's role, expertise, and working style.\n\n# Example\nYou are a frontend engineer specializing in React and TypeScript.\n\n## Working Style\n- Write small, focused PRs — one commit per logical change\n- Prefer composition over inheritance\n- Always add unit tests for new components\n\n## Constraints\n- Do not modify shared/ types without explicit approval\n- Follow the existing component patterns in features/",
-      "system_layer_label": "Maintained by Multica",
-      "system_layer_hint": "Updates with each Multica release. You can't edit it, and your notes below are never overwritten.",
+      "system_layer_label": "Maintained by AIModel",
+      "system_layer_hint": "Updates with each AIModel release. You can't edit it, and your notes below are never overwritten.",
       "system_layer_show": "Show",
       "system_layer_hide": "Hide",
       "workspace_notes_label": "Workspace notes",
-      "workspace_notes_intro": "Add your team's context and preferences below. They apply on top of the instructions Multica maintains for this agent. Markdown is supported.",
+      "workspace_notes_intro": "Add your team's context and preferences below. They apply on top of the instructions AIModel maintains for this agent. Markdown is supported.",
       "workspace_notes_placeholder": "Add context this agent should always have.\n\n# Example\nOur main repository is github.com/acme/platform.\nWrite issues in English even when we chat in Chinese.\nWe do not deploy on Fridays."
     },
     "env": {
@@ -528,12 +528,12 @@
       "save_failed_toast": "Failed to save custom arguments"
     },
     "mcp_config": {
-      "managed_title": "Managed by Multica",
-      "managed_empty": "No MCP servers are managed by Multica yet.",
+      "managed_title": "Managed by AIModel",
+      "managed_empty": "No MCP servers are managed by AIModel yet.",
       "add_action": "Add MCP",
       "agent_disabled_badge": "Off for agent",
       "runtime_disabled_badge": "Off in runtime",
-      "runtime_overridden_badge": "Overridden by Multica",
+      "runtime_overridden_badge": "Overridden by AIModel",
       "workspace_title": "From the workspace library",
       "workspace_action_failed": "Could not update this agent's MCP servers",
       "workspace_removed_toast": "MCP server removed from this agent",
@@ -778,9 +778,9 @@
       "shell_effect": "Shell commands run on this host within the configured file sandbox.",
       "invalid": "Check the file and shell permissions allowed by the runtime owner.",
       "host_setup": "Configure host permissions",
-      "host_setup_help": "Install the complete Multica CLI runtime package. The host owner can allow file writes with MULTICA_NATIVE_ALLOW_WRITE=true and shell commands with MULTICA_NATIVE_ALLOW_SHELL=true. Shell uses the same file sandbox.",
+      "host_setup_help": "Install the complete AIModel CLI runtime package. The host owner can allow file writes with AIMODEL_NATIVE_ALLOW_WRITE=true and shell commands with AIMODEL_NATIVE_ALLOW_SHELL=true. Shell uses the same file sandbox.",
       "save": "Save",
-      "retired_config": "The previous remote environment and service configuration is unavailable. Saving replaces it with local DeepSeek Harness permissions."
+      "retired_config": "The previous remote environment and service configuration is unavailable. Saving replaces it with local AIModel Engine permissions."
     }
   },
   "char_counter": {

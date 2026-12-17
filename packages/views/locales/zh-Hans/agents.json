@@ -459,12 +459,12 @@
       "intro": "设置每次运行都会使用的 System Prompt，支持 Markdown。",
       "system_prompt_label": "System Prompt",
       "placeholder": "定义这个智能体的角色、专长和工作风格。\n\n# 示例\n你是一名专注 React 和 TypeScript 的前端工程师。\n\n## 工作风格\n- 写小而聚焦的 PR——每个逻辑变更一个 commit\n- 优先组合而不是继承\n- 新组件总是配单元测试\n\n## 约束\n- 未经明确批准不要修改 shared/ 下的 type\n- 遵循 features/ 中现有的组件模式",
-      "system_layer_label": "由 Multica 维护",
-      "system_layer_hint": "随 Multica 版本更新。你无法编辑这部分，你在下面写的内容也永远不会被覆盖。",
+      "system_layer_label": "由 AIModel 维护",
+      "system_layer_hint": "随 AIModel 版本更新。你无法编辑这部分，你在下面写的内容也永远不会被覆盖。",
       "system_layer_show": "查看",
       "system_layer_hide": "收起",
       "workspace_notes_label": "工作区补充",
-      "workspace_notes_intro": "在下面补充你们团队的上下文和偏好，它们会叠加在 Multica 为这个智能体维护的指令之上。支持 Markdown。",
+      "workspace_notes_intro": "在下面补充你们团队的上下文和偏好，它们会叠加在 AIModel 为这个智能体维护的指令之上。支持 Markdown。",
       "workspace_notes_placeholder": "写下这个智能体应该始终知道的上下文。\n\n# 示例\n我们的主仓库是 github.com/acme/platform。\n即使聊天用中文，任务也一律用英文写。\n周五不部署。"
     },
     "env": {
@@ -516,12 +516,12 @@
       "save_failed_toast": "保存自定义参数失败"
     },
     "mcp_config": {
-      "managed_title": "由 Multica 管理",
-      "managed_empty": "暂无由 Multica 管理的 MCP Server。",
+      "managed_title": "由 AIModel 管理",
+      "managed_empty": "暂无由 AIModel 管理的 MCP Server。",
       "add_action": "添加 MCP Server",
       "agent_disabled_badge": "已对该智能体关闭",
       "runtime_disabled_badge": "已在运行时中关闭",
-      "runtime_overridden_badge": "已由 Multica 覆盖",
+      "runtime_overridden_badge": "已由 AIModel 覆盖",
       "workspace_title": "工作区 MCP Server",
       "workspace_action_failed": "无法更新该智能体的 MCP Server",
       "workspace_removed_toast": "已从该智能体移除 MCP Server",
@@ -763,9 +763,9 @@
       "shell_effect": "命令在本机执行，并遵守所选文件沙箱策略。",
       "invalid": "请检查运行时所有者允许的文件和命令权限。",
       "host_setup": "配置主机权限",
-      "host_setup_help": "安装完整的 Multica CLI 运行包。运行环境所有者可通过 MULTICA_NATIVE_ALLOW_WRITE=true 允许文件写入，通过 MULTICA_NATIVE_ALLOW_SHELL=true 允许执行命令；命令遵守相同的文件沙箱策略。",
+      "host_setup_help": "安装完整的 AIModel 运行引擎 运行包。运行环境所有者可通过 AIMODEL_NATIVE_ALLOW_WRITE=true 允许文件写入，通过 AIMODEL_NATIVE_ALLOW_SHELL=true 允许执行命令；命令遵守相同的文件沙箱策略。",
       "save": "保存",
-      "retired_config": "原远程环境和服务配置已停用。保存后将替换为本机 DeepSeek Harness 权限。"
+      "retired_config": "原远程环境和服务配置已停用。保存后将替换为本机 AIModel 智能引擎 权限。"
     }
   },
   "char_counter": {

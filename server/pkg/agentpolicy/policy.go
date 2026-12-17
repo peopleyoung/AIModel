@@ -291,12 +291,51 @@ func (s Snapshot) IsStrict() bool {
 	return s.Policy.Mode == ModeStrictAllowlist && s.Policy.PolicyID != ""
 }
 
+// BuiltinMCPServerName is the canonical MCP server key registered for built-in
+// platform tools (`mcp__platform__<tool>`).
+const BuiltinMCPServerName = "platform"
+
+// CanonicalBuiltinToolName normalizes legacy `multica_*` built-in tool aliases to
+// their brand-free canonical platform tool names.
+func CanonicalBuiltinToolName(name string) string {
+	switch name {
+	case "multica_read_attachment":
+		return "read_attachment"
+	case "multica_inspect_zip_attachment":
+		return "inspect_zip_attachment"
+	case "multica_list_members":
+		return "list_workspace_members"
+	case "multica_search_assets":
+		return "asset_search"
+	case "multica_get_asset":
+		return "asset_get"
+	case "multica_list_asset_versions":
+		return "asset_list_versions"
+	case "multica_get_asset_lineage":
+		return "asset_get_lineage"
+	default:
+		return name
+	}
+}
+
 // EffectiveBuiltinToolNames returns all permitted built-in MCP tool names,
 // always unioning universal read-only platform tools (which require no declaration).
 func (s Snapshot) EffectiveBuiltinToolNames() []string {
-	seen := make(map[string]struct{}, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+len(universalPlatformTools))
-	out := make([]string, 0, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+len(universalPlatformTools))
+	return s.EffectiveBuiltinToolNamesForTask(false)
+}
+
+// EffectiveBuiltinToolNamesForTask returns permitted built-in MCP tool names for a
+// task. When hasIssue is true, current-issue collaboration tools (strictly pinned to
+// task.IssueID) are automatically included.
+func (s Snapshot) EffectiveBuiltinToolNamesForTask(hasIssue bool) []string {
+	extra := len(universalPlatformTools)
+	if hasIssue {
+		extra += len(issueScopedPlatformTools)
+	}
+	seen := make(map[string]struct{}, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+extra)
+	out := make([]string, 0, len(s.Policy.AllowedBuiltinTools)+len(s.Policy.AllowedTools)+extra)
 	add := func(name string) {
+		name = CanonicalBuiltinToolName(name)
 		if name == "" {
 			return
 		}
@@ -308,6 +347,11 @@ func (s Snapshot) EffectiveBuiltinToolNames() []string {
 	}
 	for _, name := range UniversalPlatformToolNames() {
 		add(name)
+	}
+	if hasIssue {
+		for _, name := range IssueScopedPlatformToolNames() {
+			add(name)
+		}
 	}
 	if len(s.Policy.AllowedBuiltinTools) > 0 {
 		for _, g := range s.Policy.AllowedBuiltinTools {
@@ -325,18 +369,28 @@ func (s Snapshot) EffectiveBuiltinToolNames() []string {
 // AllowsTool checks whether an MCP tool name (universal, built-in, or custom HTTP MCP)
 // is permitted by this snapshot.
 func (s Snapshot) AllowsTool(name string) bool {
+	return s.AllowsToolForTask(name, false)
+}
+
+// AllowsToolForTask checks whether an MCP tool name is permitted by this snapshot,
+// accounting for current-issue collaboration tools when hasIssue is true.
+func (s Snapshot) AllowsToolForTask(name string, hasIssue bool) bool {
 	if !s.IsStrict() {
 		return true
 	}
-	if IsUniversalPlatformTool(name) {
+	canonical := CanonicalBuiltinToolName(name)
+	if IsUniversalPlatformTool(canonical) {
 		return true
 	}
-	if slices.Contains(s.EffectiveBuiltinToolNames(), name) {
+	if hasIssue && IsIssueScopedPlatformTool(canonical) {
+		return true
+	}
+	if slices.Contains(s.EffectiveBuiltinToolNamesForTask(hasIssue), canonical) {
 		return true
 	}
 	for _, sg := range s.Policy.AllowedCustomTools {
 		for _, g := range sg.Tools {
-			if g.Name == name {
+			if g.Name == name || g.Name == canonical {
 				return true
 			}
 		}
@@ -350,15 +404,16 @@ func (s Snapshot) BuiltinToolMaxCalls(name string) int {
 	if !s.IsStrict() {
 		return MaxTaskToolCalls
 	}
+	canonical := CanonicalBuiltinToolName(name)
 	for _, g := range s.Policy.AllowedBuiltinTools {
-		if g.Name == name {
+		if CanonicalBuiltinToolName(g.Name) == canonical {
 			if g.MaxCalls > 0 {
 				return g.MaxCalls
 			}
 			return MaxTaskToolCalls
 		}
 	}
-	if IsUniversalPlatformTool(name) || slices.Contains(s.Policy.AllowedTools, name) {
+	if IsUniversalPlatformTool(canonical) || IsIssueScopedPlatformTool(canonical) || slices.Contains(s.EffectiveBuiltinToolNamesForTask(true), canonical) {
 		return MaxTaskToolCalls
 	}
 	return 0
@@ -385,16 +440,22 @@ func (s Snapshot) CustomToolMaxCalls(server, name string) (int, bool) {
 	return 0, false
 }
 
-// HarnessAllowedTools returns the fully-qualified DeepSeek Harness MCP tool
-// names (`mcp__multica__<tool>` and `mcp__custom_<server>__<tool>`) permitted for this run.
+// HarnessAllowedTools returns the fully-qualified runtime MCP tool names
+// (`mcp__platform__<tool>` and `mcp__custom_<server>__<tool>`) permitted for this run.
 func (s Snapshot) HarnessAllowedTools() []string {
+	return s.HarnessAllowedToolsForTask(false)
+}
+
+// HarnessAllowedToolsForTask returns the fully-qualified runtime MCP tool names
+// permitted for a task, including current-issue collaboration tools when hasIssue is true.
+func (s Snapshot) HarnessAllowedToolsForTask(hasIssue bool) []string {
 	if !s.IsStrict() {
 		return nil
 	}
-	names := s.EffectiveBuiltinToolNames()
+	names := s.EffectiveBuiltinToolNamesForTask(hasIssue)
 	out := make([]string, 0, len(names)+len(s.CustomConnections)*2)
 	for _, name := range names {
-		out = append(out, "mcp__multica__"+name)
+		out = append(out, "mcp__"+BuiltinMCPServerName+"__"+name)
 	}
 	for _, conn := range s.CustomConnections {
 		serverID := strings.TrimPrefix(conn.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
@@ -418,15 +479,37 @@ func (s Snapshot) AllowsAssetKind(kind string) bool {
 // AllowsRoute enforces Layer-4 HTTP API fail-closed filtering for mat_ task tokens.
 // Any route outside the policy's derived route rules returns false -> HTTP 403.
 func (s Snapshot) AllowsRoute(method, path string) bool {
+	return s.AllowsRouteForTask(method, path, "")
+}
+
+// AllowsRouteForTask enforces Layer-4 HTTP API fail-closed filtering for mat_ task
+// tokens. When taskIssueID is non-empty, exact operations on that assigned issue
+// (read issue, list/post comments, update issue) are permitted while cross-issue
+// access remains denied.
+func (s Snapshot) AllowsRouteForTask(method, path, taskIssueID string) bool {
 	if !s.IsStrict() {
 		return true
-	}
-	if method != http.MethodGet {
-		return false
 	}
 	clean := strings.TrimRight(path, "/")
 	if clean == "" {
 		clean = "/"
+	}
+	if issueID := strings.TrimSpace(taskIssueID); issueID != "" {
+		issueRoot := "/api/issues/" + issueID
+		issueComments := issueRoot + "/comments"
+		switch {
+		case method == http.MethodGet && clean == issueRoot:
+			return true
+		case method == http.MethodPut && clean == issueRoot:
+			return true
+		case method == http.MethodGet && clean == issueComments:
+			return true
+		case method == http.MethodPost && clean == issueComments:
+			return true
+		}
+	}
+	if method != http.MethodGet {
+		return false
 	}
 	// Derive effective allowed route groups from AllowedBuiltinTools / AllowedTools.
 	routes := s.Policy.AllowedRoutes

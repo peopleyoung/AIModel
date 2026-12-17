@@ -129,7 +129,7 @@ type createRuntimeProfileRequest struct {
 // CreateRuntimeProfile creates a workspace runtime profile. Admin-gated by the
 // router. protocol_family is validated against the agent backend whitelist.
 func (h *Handler) CreateRuntimeProfile(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusGone, "CLI runtime profiles have been retired; use Multica Native")
+	writeError(w, http.StatusGone, "外部 CLI 运行时配置已停用，请使用 AIModel 智能引擎")
 }
 
 func (h *Handler) ListRuntimeProfiles(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +194,7 @@ type updateRuntimeProfileRequest struct {
 // (changing it would silently repoint bound agents onto a different backend).
 // Admin-gated by the router.
 func (h *Handler) UpdateRuntimeProfile(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusGone, "CLI runtime profiles have been retired; use Multica Native")
+	writeError(w, http.StatusGone, "外部 CLI 运行时配置已停用，请使用 AIModel 智能引擎")
 }
 
 func profileDeleteBlockedByAgents(profileName string, agents []db.ListActiveAgentsByProfileRow) map[string]any {

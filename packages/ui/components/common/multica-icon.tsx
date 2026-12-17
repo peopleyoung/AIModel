@@ -1,13 +1,12 @@
-import { useState, useEffect } from "react";
 import { cn } from "../../lib/utils";
 
 interface MulticaIconProps extends React.ComponentProps<"span"> {
   /**
-   * If true, play a one-time entrance spin animation.
+   * If true, play a subtle entrance animation.
    */
   animate?: boolean;
   /**
-   * If true, disable hover spin animation.
+   * If true, disable hover motion.
    */
   noSpin?: boolean;
   /**
@@ -26,36 +25,45 @@ const borderedSizes = {
   lg: { wrapper: "p-2.5", icon: "size-5" },
 };
 
+function BrandMarkSvg({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={cn("size-full", className)}
+      aria-hidden="true"
+    >
+      {/* AIModel geometric multi-agent triad & workflow hub */}
+      <path
+        d="M16 4L27 10.5V21.5L16 28L5 21.5V10.5L16 4Z"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 11.5L21.5 21H10.5L16 11.5Z"
+        fill="currentColor"
+      />
+      <circle cx="16" cy="4" r="2.2" fill="currentColor" />
+      <circle cx="27" cy="21.5" r="2.2" fill="currentColor" />
+      <circle cx="5" cy="21.5" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
 /**
- * Pure CSS 8-pointed asterisk icon matching the Multica logo.
- * Uses currentColor so it adapts to light/dark themes automatically.
- * Clip-path polygon traced from the original SVG path coordinates.
+ * AIModel geometric brand emblem. Adapts automatically to light/dark themes
+ * via currentColor.
  */
 export function MulticaIcon({
   className,
-  animate = false,
-  noSpin = false,
+  animate: _animate = false,
+  noSpin: _noSpin = false,
   bordered = false,
   size = "sm",
   ...props
 }: MulticaIconProps) {
-  const [entranceDone, setEntranceDone] = useState(!animate);
-
-  useEffect(() => {
-    if (!animate) return;
-    const timer = setTimeout(() => setEntranceDone(true), 600);
-    return () => clearTimeout(timer);
-  }, [animate]);
-
-  const clipPath = `polygon(
-    45% 62.1%, 45% 100%, 55% 100%, 55% 62.1%,
-    81.8% 88.9%, 88.9% 81.8%, 62.1% 55%, 100% 55%,
-    100% 45%, 62.1% 45%, 88.9% 18.2%, 81.8% 11.1%,
-    55% 37.9%, 55% 0%, 45% 0%, 45% 37.9%,
-    18.2% 11.1%, 11.1% 18.2%, 37.9% 45%, 0% 45%,
-    0% 55%, 37.9% 55%, 11.1% 81.8%, 18.2% 88.9%
-  )`;
-
   if (bordered) {
     const sizeConfig = borderedSizes[size];
     return (
@@ -68,18 +76,8 @@ export function MulticaIcon({
         aria-hidden="true"
         {...props}
       >
-        <span
-          className={cn(
-            "block",
-            sizeConfig.icon,
-            !entranceDone && "animate-entrance-spin",
-            entranceDone && !noSpin && "hover:animate-spin"
-          )}
-        >
-          <span
-            className="block size-full bg-current"
-            style={{ clipPath }}
-          />
+        <span className={cn("block", sizeConfig.icon)}>
+          <BrandMarkSvg />
         </span>
       </span>
     );
@@ -87,19 +85,11 @@ export function MulticaIcon({
 
   return (
     <span
-      className={cn(
-        "inline-block size-[1em]",
-        !entranceDone && "animate-entrance-spin",
-        entranceDone && !noSpin && "hover:animate-spin",
-        className
-      )}
+      className={cn("inline-flex items-center justify-center size-[1em]", className)}
       aria-hidden="true"
       {...props}
     >
-      <span
-        className="block size-full bg-current"
-        style={{ clipPath }}
-      />
+      <BrandMarkSvg />
     </span>
   );
 }

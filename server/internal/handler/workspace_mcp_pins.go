@@ -631,8 +631,8 @@ func (h *Handler) RecordCapabilityBrokerAudit(w http.ResponseWriter, r *http.Req
 			continue
 		}
 		serverName := strings.TrimSpace(ev.ServerName)
-		if serverName == "" {
-			serverName = "multica-builtin"
+		if serverName == "" || serverName == "multica-builtin" {
+			serverName = agentpolicy.BuiltinMCPServerName
 		}
 		toolName := strings.TrimSpace(ev.ToolName)
 		if toolName == "" {

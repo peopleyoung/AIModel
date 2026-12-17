@@ -43,10 +43,69 @@ var universalPlatformTools = []UniversalPlatformTool{
 	},
 }
 
+// issueScopedPlatformTools are automatically exposed ONLY when a task is executing
+// against an assigned issue (task.IssueID != ""). Each tool is strictly pinned to
+// task.IssueID on the daemon & server side so strict_allowlist agents can read the
+// issue, read/reply to comments, and update the issue's workflow status without
+// ever receiving cross-issue or generic API permissions.
+var issueScopedPlatformTools = []UniversalPlatformTool{
+	{
+		Name:        "issue_get_current",
+		Description: "读取当前工单的标题、正文、状态、优先级、项目、父工单与附件列表（作用域锁定在当前工单）。",
+	},
+	{
+		Name:        "issue_list_comments",
+		Description: "读取当前工单的评论线程列表（作用域锁定在当前工单）。",
+	},
+	{
+		Name:        "issue_post_comment",
+		Description: "向当前工单发布评论或回复触发评论（作用域锁定在当前工单）。",
+	},
+	{
+		Name:        "issue_update_status",
+		Description: "更新当前工单的流转状态（仅允许流转到 in_progress、blocked 或 in_review）。",
+	},
+}
+
+// StrictAllowedIssueStatuses defines the workflow statuses a strict_allowlist agent
+// is permitted to transition its currently assigned issue to. Final completion
+// (`done`) remains human/coordinator owned.
+var StrictAllowedIssueStatuses = []string{"in_progress", "blocked", "in_review"}
+
+// IsStrictAllowedIssueStatus reports whether status is permitted for a strict agent.
+func IsStrictAllowedIssueStatus(status string) bool {
+	return slices.Contains(StrictAllowedIssueStatuses, strings.TrimSpace(status))
+}
+
 // UniversalPlatformTools returns the always-on read-only platform tools available
 // to every agent without requiring declaration in a policy or MCP server.
 func UniversalPlatformTools() []UniversalPlatformTool {
 	return slices.Clone(universalPlatformTools)
+}
+
+// IssueScopedPlatformTools returns the current-issue collaboration tools automatically
+// exposed for issue-bound runs.
+func IssueScopedPlatformTools() []UniversalPlatformTool {
+	return slices.Clone(issueScopedPlatformTools)
+}
+
+// IssueScopedPlatformToolNames returns the names of current-issue collaboration tools.
+func IssueScopedPlatformToolNames() []string {
+	out := make([]string, len(issueScopedPlatformTools))
+	for i, t := range issueScopedPlatformTools {
+		out[i] = t.Name
+	}
+	return out
+}
+
+// IsIssueScopedPlatformTool reports whether name is a current-issue collaboration tool.
+func IsIssueScopedPlatformTool(name string) bool {
+	for _, t := range issueScopedPlatformTools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // UniversalPlatformToolNames returns the names of always-on universal platform tools.

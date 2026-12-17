@@ -470,12 +470,12 @@
       "intro": "Définissez le prompt système utilisé à chaque exécution. Markdown est pris en charge.",
       "system_prompt_label": "Invite système",
       "placeholder": "Définissez le rôle, l'expertise et la façon de travailler de cet agent.\n\n# Exemple\nVous êtes ingénieur frontend spécialisé en React et TypeScript.\n\n## Façon de travailler\n- Rédiger des PR courtes et ciblées — un commit par changement logique\n- Préférer la composition à l'héritage\n- Toujours ajouter des tests unitaires pour les nouveaux composants\n\n## Contraintes\n- Ne pas modifier les types de shared/ sans accord explicite\n- Suivre les motifs de composants existants dans features/",
-      "system_layer_label": "Maintenu par Multica",
-      "system_layer_hint": "Mis à jour à chaque version de Multica. Vous ne pouvez pas le modifier, et vos notes ci-dessous ne sont jamais écrasées.",
+      "system_layer_label": "Maintenu par AIModel",
+      "system_layer_hint": "Mis à jour à chaque version de AIModel. Vous ne pouvez pas le modifier, et vos notes ci-dessous ne sont jamais écrasées.",
       "system_layer_show": "Afficher",
       "system_layer_hide": "Masquer",
       "workspace_notes_label": "Notes de l'espace de travail",
-      "workspace_notes_intro": "Ajoutez ci-dessous le contexte et les préférences de votre équipe. Ils s'appliquent par-dessus les instructions que Multica maintient pour cet agent. Le Markdown est pris en charge.",
+      "workspace_notes_intro": "Ajoutez ci-dessous le contexte et les préférences de votre équipe. Ils s'appliquent par-dessus les instructions que AIModel maintient pour cet agent. Le Markdown est pris en charge.",
       "workspace_notes_placeholder": "Ajoutez le contexte que cet agent doit toujours avoir.\n\n# Exemple\nNotre dépôt principal est github.com/acme/platform.\nRédige les tâches en anglais même quand nous discutons en français.\nNous ne déployons pas le vendredi."
     },
     "env": {
@@ -528,12 +528,12 @@
       "save_failed_toast": "Échec de l'enregistrement des arguments personnalisés"
     },
     "mcp_config": {
-      "managed_title": "Géré par Multica",
-      "managed_empty": "Aucun serveur MCP n'est encore géré par Multica.",
+      "managed_title": "Géré par AIModel",
+      "managed_empty": "Aucun serveur MCP n'est encore géré par AIModel.",
       "add_action": "Ajouter un MCP",
       "agent_disabled_badge": "Désactivé pour l'agent",
       "runtime_disabled_badge": "Désactivé dans le runtime",
-      "runtime_overridden_badge": "Remplacé par Multica",
+      "runtime_overridden_badge": "Remplacé par AIModel",
       "workspace_title": "Depuis la bibliothèque de l'espace de travail",
       "workspace_action_failed": "Impossible de mettre à jour les serveurs MCP de cet agent",
       "workspace_removed_toast": "Serveur MCP retiré de cet agent",
@@ -778,9 +778,9 @@
       "shell_effect": "Les commandes s’exécutent sur cet hôte dans le bac à sable de fichiers configuré.",
       "invalid": "Vérifiez les autorisations de fichiers et de commandes accordées par le propriétaire.",
       "host_setup": "Configurer les autorisations de l’hôte",
-      "host_setup_help": "Installez le paquet complet du runtime Multica CLI. Le propriétaire peut autoriser les écritures avec MULTICA_NATIVE_ALLOW_WRITE=true et les commandes avec MULTICA_NATIVE_ALLOW_SHELL=true. Les commandes respectent le même bac à sable de fichiers.",
+      "host_setup_help": "Installez le paquet complet du runtime AIModel CLI. Le propriétaire peut autoriser les écritures avec AIMODEL_NATIVE_ALLOW_WRITE=true et les commandes avec AIMODEL_NATIVE_ALLOW_SHELL=true. Les commandes respectent le même bac à sable de fichiers.",
       "save": "Enregistrer",
-      "retired_config": "Les anciens paramètres de services et d’environnement distant sont indisponibles. Enregistrer les remplace par les permissions locales de DeepSeek Harness."
+      "retired_config": "Les anciens paramètres de services et d’environnement distant sont indisponibles. Enregistrer les remplace par les permissions locales de AIModel Engine."
     }
   },
   "char_counter": {

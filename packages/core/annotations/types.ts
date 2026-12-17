@@ -308,6 +308,7 @@ export interface AnnotationTask {
   workspace_id: string;
   project_id: string;
   chat_session_id: string;
+  issue_id?: string;
   asset_id: string;
   asset_name?: string;
   version_id: string;

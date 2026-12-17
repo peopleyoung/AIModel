@@ -51,9 +51,33 @@ export function traceEventKind(event: TraceEvent): TraceEventKind {
 }
 
 /**
- * Human label. Tool events show the provider-native tool name verbatim
- * (exec_command, patch_apply — never renamed); an unknown type shows its own
- * raw type string so evidence is never mislabeled.
+ * Formats an internal MCP / runtime tool name for user-facing display,
+ * stripping internal platform/custom broker prefixes (`mcp__platform__`,
+ * legacy `mcp__multica__`, and `mcp__custom_<server>_<hash>__`) so tool
+ * execution traces stay concise and free of internal branding.
+ */
+export function formatDisplayToolName(rawName: string | undefined): string {
+  if (!rawName) return "";
+  if (rawName.startsWith("mcp__platform__")) {
+    return rawName.slice("mcp__platform__".length);
+  }
+  if (rawName.startsWith("mcp__multica__")) {
+    const bare = rawName.slice("mcp__multica__".length);
+    return bare.startsWith("multica_") ? bare.slice("multica_".length) : bare;
+  }
+  const customMatch = /^mcp__custom_(.+?)_[a-f0-9]{6,12}__(.+)$/i.exec(rawName);
+  if (customMatch) {
+    return `${customMatch[1]} · ${customMatch[2]}`;
+  }
+  if (rawName.startsWith("multica_")) {
+    return rawName.slice("multica_".length);
+  }
+  return rawName;
+}
+
+/**
+ * Human label. Tool events show a clean display name; an unknown type shows its
+ * own raw type string so evidence is never mislabeled.
  */
 export function traceEventLabel(event: TraceEvent): string {
   switch (event.type) {
@@ -62,9 +86,9 @@ export function traceEventLabel(event: TraceEvent): string {
     case "thinking":
       return "Thinking";
     case "tool_use":
-      return event.tool && event.tool.length > 0 ? event.tool : "Tool";
+      return event.tool && event.tool.length > 0 ? formatDisplayToolName(event.tool) : "Tool";
     case "tool_result":
-      return event.tool && event.tool.length > 0 ? event.tool : "Result";
+      return event.tool && event.tool.length > 0 ? formatDisplayToolName(event.tool) : "Result";
     case "error":
       return "Error";
     default:

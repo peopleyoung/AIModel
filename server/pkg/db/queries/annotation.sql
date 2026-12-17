@@ -24,15 +24,15 @@ RETURNING *;
 
 -- name: CreateAnnotationTask :one
 INSERT INTO annotation_task (
-    id, workspace_id, project_id, chat_session_id, asset_id, version_id, spec_id,
+    id, workspace_id, project_id, chat_session_id, issue_id, asset_id, version_id, spec_id,
     title, annotator_id, reviewer_id, status, spec_snapshot, proposed_file_ids,
     total_items, completed_items, approved_items, revision, create_operation_id,
     created_by, created_by_type
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13,
-    $14, 0, 0, 1, $15,
-    $16, $17
+    $1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14,
+    $15, 0, 0, 1, $16,
+    $17, $18
 ) RETURNING *;
 
 -- name: GetAnnotationTask :one
@@ -53,6 +53,7 @@ WHERE t.workspace_id = $1
   AND (sqlc.narg(version_id)::uuid IS NULL OR t.version_id = sqlc.narg(version_id)::uuid)
   AND (sqlc.narg(project_id)::uuid IS NULL OR t.project_id = sqlc.narg(project_id)::uuid)
   AND (sqlc.narg(chat_session_id)::uuid IS NULL OR t.chat_session_id = sqlc.narg(chat_session_id)::uuid)
+  AND (sqlc.narg(issue_id)::uuid IS NULL OR t.issue_id = sqlc.narg(issue_id)::uuid)
   AND (sqlc.narg(annotator_id)::uuid IS NULL OR t.annotator_id = sqlc.narg(annotator_id)::uuid)
   AND (sqlc.narg(reviewer_id)::uuid IS NULL OR t.reviewer_id = sqlc.narg(reviewer_id)::uuid)
   AND (sqlc.arg(status)::text = '' OR t.status = sqlc.arg(status)::text)

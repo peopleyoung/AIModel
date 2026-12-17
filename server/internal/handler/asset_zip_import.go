@@ -527,7 +527,7 @@ func (h *Handler) ListAssetImportProposals(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	var chatID pgtype.UUID
+	var chatID, issueID pgtype.UUID
 	if raw := strings.TrimSpace(r.URL.Query().Get("chat_session_id")); raw != "" {
 		id, ok := parseUUIDOrBadRequest(w, raw, "chat_session_id")
 		if !ok {
@@ -535,10 +535,18 @@ func (h *Handler) ListAssetImportProposals(w http.ResponseWriter, r *http.Reques
 		}
 		chatID = id
 	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("issue_id")); raw != "" {
+		id, ok := parseUUIDOrBadRequest(w, raw, "issue_id")
+		if !ok {
+			return
+		}
+		issueID = id
+	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	rows, err := h.Queries.ListAssetImportProposals(r.Context(), db.ListAssetImportProposalsParams{
 		WorkspaceID:   ws,
 		ChatSessionID: chatID,
+		IssueID:       issueID,
 		Status:        status,
 		PageLimit:     50,
 	})

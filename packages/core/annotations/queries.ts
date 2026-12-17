@@ -22,8 +22,8 @@ export const annotationKeys = {
     ["workspace-mcp-pinned-tools", wsId, serverId] as const,
   capabilityAudit: (wsId: string, filters?: Record<string, string>) =>
     ["capability-broker-audit", wsId, filters ?? {}] as const,
-  importProposals: (wsId: string, chatSessionId = "", status = "pending") =>
-    ["asset-import-proposals", wsId, chatSessionId, status] as const,
+  importProposals: (wsId: string, chatSessionId = "", status = "pending", issueId = "") =>
+    ["asset-import-proposals", wsId, chatSessionId, issueId, status] as const,
 };
 
 export const annotationSpecOptions = (wsId: string, assetId: string, versionId: string) =>
@@ -125,9 +125,14 @@ export const agentCapabilityAuditOptions = (
     enabled: Boolean(wsId && agentId),
   });
 
-export const assetImportProposalsOptions = (wsId: string, chatSessionId = "", status = "pending") =>
+export const assetImportProposalsOptions = (
+  wsId: string,
+  chatSessionId = "",
+  status = "pending",
+  issueId = "",
+) =>
   queryOptions({
-    queryKey: annotationKeys.importProposals(wsId, chatSessionId, status),
-    queryFn: () => api.listAssetImportProposals(chatSessionId, status),
-    enabled: Boolean(wsId),
+    queryKey: annotationKeys.importProposals(wsId, chatSessionId, status, issueId),
+    queryFn: () => api.listAssetImportProposals(chatSessionId, status, issueId),
+    enabled: Boolean(wsId && (chatSessionId || issueId)),
   });

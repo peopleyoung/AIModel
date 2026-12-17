@@ -79,7 +79,7 @@ func TestStrictCapabilityPolicyEnforcesToolAllowlistAndMembersLookup(t *testing.
 		t.Fatal(err)
 	}
 	invoke := func(payload string) string {
-		resp, err := http.Post(endpoint.Servers["multica"].URL, "application/json", strings.NewReader(payload))
+		resp, err := http.Post(endpoint.Servers[agentpolicy.BuiltinMCPServerName].URL, "application/json", strings.NewReader(payload))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,12 +88,12 @@ func TestStrictCapabilityPolicyEnforcesToolAllowlistAndMembersLookup(t *testing.
 		return string(raw)
 	}
 
-	// 1. tools/list exposes allowed annotation & member tools, hides multica_request.
+	// 1. tools/list exposes allowed annotation & member tools, hides workspace_api_request / multica_request.
 	listResp := invoke(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	for _, mustHave := range []string{
-		"multica_list_members",
-		"multica_inspect_zip_attachment",
-		"multica_search_assets",
+		"list_workspace_members",
+		"inspect_zip_attachment",
+		"asset_search",
 		"annotation_propose_asset_import",
 		"annotation_propose_task",
 		"annotation_save_ai_draft",
@@ -103,7 +103,7 @@ func TestStrictCapabilityPolicyEnforcesToolAllowlistAndMembersLookup(t *testing.
 			t.Fatalf("expected allowed tool %s in tools/list: %s", mustHave, listResp)
 		}
 	}
-	for _, mustHide := range []string{"multica_request", "multica_download_attachment", "multica_upload_artifact", "multica_get_asset_lineage"} {
+	for _, mustHide := range []string{"workspace_api_request", "multica_request", "download_attachment", "upload_artifact", "asset_get_lineage"} {
 		if strings.Contains(listResp, mustHide) {
 			t.Fatalf("forbidden tool %s leaked into tools/list: %s", mustHide, listResp)
 		}

@@ -226,14 +226,16 @@ const listAssetImportProposals = `-- name: ListAssetImportProposals :many
 SELECT id, workspace_id, project_id, chat_session_id, issue_id, attachment_id, target_asset_id, suggested_name, suggested_version_label, source_summary, auto_publish, preview_summary, status, result_asset_id, result_version_id, created_by, created_by_type, confirmed_by, confirmed_at, created_at, updated_at FROM asset_import_proposal
 WHERE workspace_id = $1
   AND ($2::uuid IS NULL OR chat_session_id = $2::uuid)
-  AND ($3::text = '' OR status = $3::text)
+  AND ($3::uuid IS NULL OR issue_id = $3::uuid)
+  AND ($4::text = '' OR status = $4::text)
 ORDER BY created_at DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListAssetImportProposalsParams struct {
 	WorkspaceID   pgtype.UUID `json:"workspace_id"`
 	ChatSessionID pgtype.UUID `json:"chat_session_id"`
+	IssueID       pgtype.UUID `json:"issue_id"`
 	Status        string      `json:"status"`
 	PageLimit     int32       `json:"page_limit"`
 }
@@ -242,6 +244,7 @@ func (q *Queries) ListAssetImportProposals(ctx context.Context, arg ListAssetImp
 	rows, err := q.db.Query(ctx, listAssetImportProposals,
 		arg.WorkspaceID,
 		arg.ChatSessionID,
+		arg.IssueID,
 		arg.Status,
 		arg.PageLimit,
 	)

@@ -115,6 +115,7 @@ import { PluginPanelSection } from "../../plugins";
 import { PullRequestsSection } from "./pull-requests-section";
 import { useGitHubSettings } from "@multica/core/github";
 import { DeliverablesSection } from "./deliverables/deliverables-section";
+import { ChatProposals } from "../../chat/components/chat-proposals";
 import { DeliverablesOverview } from "./deliverables/deliverables-overview";
 import {
   DESCRIPTION_BLOCK_ID,
@@ -3523,6 +3524,16 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
             </div>
             {descDragOver && <FileDropOverlay />}
           </div>
+
+          {/* Pending human-confirmation proposals created by agents working on this issue */}
+          {wsId && (
+            <ChatProposals
+              workspaceId={wsId}
+              issueId={issue.id}
+              running={(commentTasks ?? []).some((task) => task.status === "running" || task.status === "dispatched")}
+              className="mt-4 space-y-2 rounded-lg border bg-muted/30 p-3"
+            />
+          )}
 
           {/* Sub-issues — Linear-style */}
           {childIssues.length === 0 && (

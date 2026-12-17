@@ -16,45 +16,59 @@ import { useNavigation } from "../../navigation";
 
 /**
  * Displays pending agent-generated ZIP dataset import proposals and proposed
- * built-in annotation tasks inside a chat session so a human member can review
- * and confirm them with one click.
+ * built-in annotation tasks inside a chat session OR an issue detail view so a
+ * human member can review and confirm them with one click.
  */
 export function ChatProposals({
   workspaceId,
-  sessionId,
+  sessionId = "",
+  issueId = "",
   running = false,
+  className,
 }: {
   workspaceId: string;
-  sessionId: string;
+  sessionId?: string;
+  issueId?: string;
   running?: boolean;
+  className?: string;
 }) {
   const client = useQueryClient();
   const paths = useWorkspacePaths();
   const nav = useNavigation();
+  const hasScope = Boolean(workspaceId && (sessionId || issueId));
 
   const importProposals = useQuery({
-    ...assetImportProposalsOptions(workspaceId, sessionId, "pending"),
+    ...assetImportProposalsOptions(workspaceId, sessionId, "pending", issueId),
+    enabled: hasScope,
     refetchInterval: running ? 2500 : false,
   });
+  const taskFilters: Record<string, string> = { status: "proposed" };
+  if (sessionId) taskFilters.chat_session_id = sessionId;
+  if (issueId) taskFilters.issue_id = issueId;
   const proposedTasks = useQuery({
-    ...annotationTasksOptions(workspaceId, { chat_session_id: sessionId, status: "proposed" }),
+    ...annotationTasksOptions(workspaceId, taskFilters),
+    enabled: hasScope,
     refetchInterval: running ? 2500 : false,
   });
 
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running) {
-      void client.invalidateQueries({ queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending") });
+    if (wasRunning.current && !running && hasScope) {
+      void client.invalidateQueries({
+        queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending", issueId),
+      });
       void client.invalidateQueries({ queryKey: annotationKeys.all(workspaceId) });
     }
     wasRunning.current = running;
-  }, [running, client, workspaceId, sessionId]);
+  }, [running, client, workspaceId, sessionId, issueId, hasScope]);
 
   const confirmImport = useMutation({
     mutationFn: (proposalId: string) => api.confirmAssetImportProposal(proposalId, { auto_publish: true }),
     onSuccess: async (res) => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending") }),
+        client.invalidateQueries({
+          queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending", issueId),
+        }),
         client.invalidateQueries({ queryKey: assetKeys.all(workspaceId) }),
       ]);
       nav.push(paths.assetDetail(res.asset_id, res.version_id));
@@ -64,7 +78,9 @@ export function ChatProposals({
   const dismissImport = useMutation({
     mutationFn: (proposalId: string) => api.dismissAssetImportProposal(proposalId),
     onSuccess: () =>
-      client.invalidateQueries({ queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending") }),
+      client.invalidateQueries({
+        queryKey: annotationKeys.importProposals(workspaceId, sessionId, "pending", issueId),
+      }),
   });
 
   const confirmTask = useMutation({
@@ -82,10 +98,13 @@ export function ChatProposals({
 
   const pendingImports = importProposals.data ?? [];
   const pendingTasks = proposedTasks.data ?? [];
-  if (pendingImports.length === 0 && pendingTasks.length === 0) return null;
+  if (!hasScope || (pendingImports.length === 0 && pendingTasks.length === 0)) return null;
 
   return (
-    <section className="space-y-2 border-t bg-muted/30 px-3 py-2.5" aria-label="待确认提案">
+    <section
+      className={className ?? "space-y-2 border-t bg-muted/30 px-3 py-2.5"}
+      aria-label="待确认提案"
+    >
       {pendingImports.map((p) => (
         <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background p-2.5 text-caption">
           <div className="min-w-0 space-y-0.5">

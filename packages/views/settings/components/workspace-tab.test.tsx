@@ -134,11 +134,11 @@ describe("WorkspaceTab — automatic updates", () => {
     return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   }
 
-  it("shows the prefix and slug as values, not editable fields", () => {
+  it("shows the prefix as a value and hides slug and danger zone clutter", () => {
     render(<WorkspaceTab />, { wrapper: I18nWrapper });
 
     expect(screen.getByText("TES")).toBeInTheDocument();
-    expect(screen.getByText("test-workspace")).toBeInTheDocument();
+    expect(screen.queryByText("test-workspace")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Slug" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Save$/ })).toBeNull();
   });

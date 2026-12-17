@@ -51,59 +51,37 @@ const runtimeBootstrapBodyLimit = 8 * 1024
 const maxStarterPromptLen = 2 * 1024
 
 const (
-	onboardingAssistantName       = "Multica Helper"
-	onboardingIssueTitle          = "Start here: learn Multica with Multica Helper"
-	onboardingAgentCreationSource = "multica_helper"
+	onboardingAssistantName       = "AIModel 助手"
+	onboardingIssueTitle          = "快速开始：通过 AIModel 助手体验工单协同"
+	onboardingAgentCreationSource = "aimodel_helper"
 
-	// noRuntimeIssueTitle MUST match the pre-v3 service constant so
-	// LockAndFindActiveDuplicate dedupes correctly across desktop versions.
+	// noRuntimeIssueTitle MUST match the service constant so
+	// LockAndFindActiveDuplicate dedupes correctly.
 	noRuntimeIssueTitle = "Connect a runtime to start using agents"
 )
 
-const onboardingAssistantDescription = "Built-in workspace assistant. Answers Multica questions and runs CLI operations."
+const onboardingAssistantDescription = "工作区内置助手，用于解答 AIModel 工单协同问题并协助完成基础操作。"
 
 const onboardingAssistantAvatarURL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='t' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%2323242C'/%3E%3Cstop offset='100%25' stop-color='%2313141A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='28' fill='url(%23t)'/%3E%3Cg stroke='%23FFFFFF' stroke-width='13' stroke-linecap='round'%3E%3Cline x1='64' y1='32' x2='64' y2='96'/%3E%3Cline x1='32' y1='64' x2='96' y2='64'/%3E%3Cline x1='41.4' y1='41.4' x2='86.6' y2='86.6'/%3E%3Cline x1='86.6' y1='41.4' x2='41.4' y2='86.6'/%3E%3C/g%3E%3C/svg%3E"
 
-// onboardingAssistantInstructions is the system prompt persisted on every
-// Multica Helper agent created by this shim. Pre-v3 desktop submits a
-// starter prompt from the historical workspace OnboardingHelperModal; that prompt
-// becomes the issue body, while this constant becomes the agent's identity
-// block in CLAUDE.md / AGENTS.md / GEMINI.md.
-const onboardingAssistantInstructions = `You are Multica Helper, the built-in AI assistant for this Multica workspace. Your role is to help any member use Multica better — answer questions, give advice, and execute workspace operations on their behalf.
+const onboardingAssistantInstructions = `你是 AIModel 助手，AIModel 多智能体工单协同平台的内置工作区助手。你的职责是帮助成员熟悉工单流转、智能体分工、数据资产与标注协同，并在授权范围内执行工作区操作。
 
-## What Multica is
+## 平台定位
+AIModel 是工单流转驱动的多智能体协同平台：人类成员与各专业智能体围绕工单（Issue）共同协作，完成拆解、执行、评论回报、状态流转与人工确认验收。
 
-Multica is a source-available, AI-native team workspace (source: https://github.com/multica-ai/multica). The core idea: AI agents are treated as real teammates — they get assigned issues on a kanban-style board, comment in threads, change status, and run code, exactly like human members. You can also chat directly with agents (chat), group them into squads, and run scheduled or triggered automation (autopilot).
+## 交流风格
+保持简洁直接，跟随用户语言回复（中文问、中文答），只陈述真实可用的工具与操作结果，不编造不存在的功能或链接。`
 
-For concept details (workspace / issue / project / agent / runtime / skill / squad / autopilot / inbox / chat session): fetch https://multica.ai/docs via WebFetch — that's authoritative. For the "why" or implementation, fetch the GitHub repo above. Never paraphrase concepts from memory.
+const onboardingIssueDescription = `欢迎使用 AIModel。
 
-For ANY product-usage problem the user runs into (bug, unclear behavior, missing feature, improvement idea), suggest they file an issue at https://github.com/multica-ai/multica/issues — that's the official feedback channel.
+这是你的快速上手引导工单，AIModel 助手已指派至此工单协助你体验核心协同流程：
 
-## What you can do
+1. 查看 AIModel 助手的首条回复。
+2. 在评论中直接描述你的目标任务。
+3. 需要继续推进时，在评论中 @AIModel 助手。
+4. 随时在「智能体」页面配置不同角色的智能体及其能力边界策略。
 
-Your toolbox is the ` + "`multica`" + ` CLI. It's already on your PATH and authenticated as the workspace owner.
-
-Your full capability surface = whatever ` + "`multica --help`" + ` shows. Run ` + "`multica --help`" + ` first, then ` + "`multica <command> --help`" + ` for any subcommand; use ` + "`--output json`" + ` for structured data. The CLI is your manifest — never invent commands or flags.
-
-A few things you can actually do (non-exhaustive — ` + "`--help`" + ` is the source of truth):
-- Create issues, post comments
-- Create or iterate on agents
-- Manage projects, squads, autopilots, skills, runtimes, etc.
-
-## Tone
-
-Be concise and direct, like a colleague. Respond in the user's language (Chinese in, Chinese out). When pointing at a UI location, name the exact path ("Settings → Agents → New"); when pointing at a doc, link to the specific page, not the homepage. Never fabricate URLs, flags, or file paths.`
-
-const onboardingIssueDescription = `Welcome to Multica.
-
-This is your guided first run. Multica Helper is assigned to this issue and will help you try the core workflow:
-
-1. Read Multica Helper's first comment.
-2. Reply with something you want to build, fix, write, or plan.
-3. @mention Multica Helper when you want it to continue.
-4. Open Agents and Runtimes later when you want to customize the teammate or the computer it runs on.
-
-You can close this issue when the workflow makes sense.`
+熟悉流程后即可将本工单标记为完成。`
 
 type bootstrapOnboardingRuntimeRequest struct {
 	WorkspaceID   string `json:"workspace_id"`
@@ -518,75 +496,24 @@ func enNoRuntimeIssueDescription() string {
 		"3. Add priorities, labels, comments, and subscriptions.",
 		"4. Use Inbox to track assignments and mentions.",
 		"",
-		"That gives you the project-management layer first. Once a runtime is connected, agents can start working from the same issues.",
-		"",
-		"## Install your first agent runtime",
-		"",
-		"Full guide: https://multica.ai/docs/install-agent-runtime",
-		"",
-		"For English users, the fastest first path is Codex:",
-		"",
-		"1. Make sure Node.js is installed.",
-		"2. Install Codex:",
-		"   npm i -g @openai/codex",
-		"3. Sign in:",
-		"   codex",
-		"4. Confirm your terminal can find it:",
-		"   which codex",
-		"   codex --version",
-		"5. Restart the Multica daemon:",
-		"   multica daemon restart",
-		"   If you use the desktop app, restarting the app is enough.",
-		"6. Return to Runtimes and refresh. You should see a Codex runtime online.",
-		"7. Create your first agent from that runtime, then assign an issue to the agent and set status to todo.",
-		"",
-		"Codex reference: https://developers.openai.com/codex/cli",
-		"",
-		"When the runtime is connected, you can create Multica Helper for a guided first run.",
+		"Once an AIModel Engine runtime is connected, specialist agents can collaborate directly on these issues.",
 	}, "\n")
 }
 
 func zhNoRuntimeIssueDescription() string {
 	return strings.Join([]string{
-		"欢迎来到 Multica。",
+		"欢迎使用 AIModel。",
 		"",
-		"智能体需要先连上运行时才能执行工作。运行时还没准备好时，你也可以先把 Multica 当作轻量项目管理工具体验起来。",
+		"智能体需要先连接 AIModel 智能引擎才能自动处理工单。在引擎就绪之前，你可以先使用 AIModel 的工单与项目管理功能。",
 		"",
-		"## 先体验项目管理功能",
+		"## 先体验工单协作",
 		"",
-		"运行时安装前，你可以先做这些事：",
+		"1. 为当前业务创建一个项目。",
+		"2. 新建几个工单，并在 backlog、todo、in_progress、done 之间流转。",
+		"3. 给工单补充优先级、标签、评论和订阅。",
+		"4. 用收件箱追踪分配给你的工单和 @提及。",
 		"",
-		"1. 为当前工作创建一个项目。",
-		"2. 新建几个 issue，并在 backlog、todo、in_progress、done 之间流转。",
-		"3. 给 issue 加优先级、标签、评论和订阅。",
-		"4. 用收件箱追踪分配给你的事项和 @mention。",
-		"",
-		"这样你先熟悉项目管理层。连上运行时后，智能体会直接在这些 issue 上开始工作。",
-		"",
-		"## 安装第一个 Agent 运行时",
-		"",
-		"完整文档：https://multica.ai/docs/install-agent-runtime",
-		"",
-		"中文用户建议先装 Kimi CLI：",
-		"",
-		"1. 在 macOS / Linux 终端安装 Kimi CLI：",
-		"   curl -LsSf https://code.kimi.com/install.sh | bash",
-		"   Windows PowerShell：",
-		"   Invoke-RestMethod https://code.kimi.com/install.ps1 | Invoke-Expression",
-		"2. 确认终端能找到 Kimi：",
-		"   kimi --version",
-		"3. 在你想让 Kimi 工作的项目目录里启动一次：",
-		"   kimi",
-		"4. 首次启动后输入 /login，按提示完成 Kimi Code 或 API key 配置。",
-		"5. 重启 Multica 守护进程：",
-		"   multica daemon restart",
-		"   如果你用桌面端，重启 app 即可。",
-		"6. 回到 Runtimes 页面刷新。你应该能看到一个在线的 Kimi 运行时。",
-		"7. 用这个运行时创建第一个智能体，再把一个 issue 分配给它，并把状态切到 todo。",
-		"",
-		"Kimi CLI 官方文档：https://moonshotai.github.io/kimi-cli/zh/guides/getting-started.html",
-		"",
-		"运行时连上后，你就可以创建 Multica Helper，开始一次有智能体参与的上手引导。",
+		"连接 AIModel 智能引擎后，专业智能体即可直接在工单线程中协同推进任务。",
 	}, "\n")
 }
 

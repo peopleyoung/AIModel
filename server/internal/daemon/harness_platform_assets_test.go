@@ -130,7 +130,7 @@ func TestHarnessAssetDiscoveryAndPolicyIsolation(t *testing.T) {
 				t.Fatal("invalid config")
 			}
 			invoke := func(body string) string {
-				response, err := http.Post(endpoint.Servers["multica"].URL, "application/json", strings.NewReader(body))
+				response, err := http.Post(endpoint.Servers["platform"].URL, "application/json", strings.NewReader(body))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -140,21 +140,20 @@ func TestHarnessAssetDiscoveryAndPolicyIsolation(t *testing.T) {
 			}
 			discovery := invoke(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 			if restricted {
-				// Policy-restricted mode: asset tools in the policy allowlist should
-				// still appear; multica_request / multica_download_attachment must not.
-				for _, prohibited := range []string{"multica_request", "multica_download_attachment"} {
+				// Policy-restricted mode: workspace_api_request / download_attachment must not appear.
+				for _, prohibited := range []string{"workspace_api_request", "multica_request", "download_attachment", "multica_download_attachment"} {
 					if strings.Contains(discovery, prohibited) {
 						t.Fatalf("prohibited tool %s found in discovery: %s", prohibited, discovery)
 					}
 				}
-				for _, allowed := range []string{"multica_search_assets"} {
+				for _, allowed := range []string{"read_attachment", "list_workspace_members", "inspect_zip_attachment"} {
 					if !strings.Contains(discovery, allowed) {
-						t.Fatalf("policy-allowed tool %s missing from discovery: %s", allowed, discovery)
+						t.Fatalf("universal tool %s missing from discovery: %s", allowed, discovery)
 					}
 				}
-				out := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"multica_request","arguments":{"method":"GET","path":"/api/issues"}}}`)
+				out := invoke(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_api_request","arguments":{"method":"GET","path":"/api/issues"}}}`)
 				if !strings.Contains(out, `"isError":true`) {
-					t.Fatal("policy-restricted run allowed multica_request")
+					t.Fatal("policy-restricted run allowed workspace_api_request")
 				}
 			} else {
 				for _, tool := range harnessAssetTools() {

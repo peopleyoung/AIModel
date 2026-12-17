@@ -41,9 +41,9 @@ export function runtimeDisplayLabel(
  * first-letter capitalization of its slug on both sides. Keep in sync with the daemon map.
  */
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
-  native: "Multica Native",
+  native: "AIModel Engine",
   codearts: "CodeArts",
-  dsh: "DeepSeek Harness",
+  dsh: "AIModel Engine",
   qoderclicn: "Qoder CN",
   traecli: "Trae",
   qwen: "Qwen Code",

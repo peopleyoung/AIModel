@@ -1146,7 +1146,7 @@ func (d *Daemon) findRuntime(id string) *Runtime {
 
 // nativeRuntimes returns the sole runtime hosted by this daemon.
 func (d *Daemon) nativeRuntimes() []map[string]string {
-	return []map[string]string{{"name": "DeepSeek Harness", "type": "native", "version": harness.Version, "status": "online"}}
+	return []map[string]string{{"name": "AIModel 智能引擎", "type": "native", "version": harness.Version, "status": "online"}}
 }
 
 func cloneRuntimeEntries(in []map[string]string) []map[string]string {
@@ -2352,7 +2352,7 @@ func (d *Daemon) handlePendingWorkHint(runtimeID, kind string) {
 // handleModelList reports the single deployment model.
 func (d *Daemon) handleModelList(ctx context.Context, rt Runtime, requestID string) {
 	if rt.Provider != "native" {
-		d.reportModelListResult(ctx, rt, requestID, map[string]any{"status": "failed", "error": "External AI runtimes have been retired; migrate to Multica Native"})
+		d.reportModelListResult(ctx, rt, requestID, map[string]any{"status": "failed", "error": "外部 CLI 运行时已停用，请迁移至 AIModel 智能引擎"})
 		return
 	}
 	d.handleNativeModelList(ctx, rt, requestID)
