@@ -13,8 +13,10 @@ import {
   EyeOff,
   MousePointer2,
   PackageCheck,
+  Pencil,
   Pentagon,
   Redo2,
+  RotateCcw,
   Save,
   Sparkles,
   Square,
@@ -29,16 +31,30 @@ import {
   annotationKeys,
   annotationTaskItemsOptions,
   annotationTaskOptions,
+  bboxesEqual,
   bboxFromPolygons,
   binaryMaskToCocoRLE,
   binaryMaskToPolygon,
   cocoRLEToBinaryMask,
+  cursorForHandle,
+  getBBoxHandles,
+  hitTestBBoxHandle,
+  hitTestMarks,
   INLINE_RLE_MAX_BYTES,
+  markOriginAfterEdit,
+  moveBBox,
+  partitionAIDrafts,
   polygonArea,
   polygonsToBinaryMask,
+  promoteAIDraftToMark,
+  resizeBBox,
+  round1,
   safeRandomUUID,
+  updateMarkLabel,
   type AnnotationMark,
   type AnnotationTaskItem,
+  type BBox,
+  type BBoxHandle,
 } from "@multica/core/annotations";
 import { assetKeys } from "@multica/core/assets";
 import { useAuthStore } from "@multica/core/auth";
@@ -110,6 +126,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
   const [dirty, setDirty] = useState(false);
   const [undoStack, setUndoStack] = useState<AnnotationMark[][]>([]);
   const [redoStack, setRedoStack] = useState<AnnotationMark[][]>([]);
+  const [dismissedDraftIdsByItem, setDismissedDraftIdsByItem] = useState<Record<string, string[]>>({});
+  const [canvasCursor, setCanvasCursor] = useState<string>("crosshair");
 
   // Canvas interaction state
   const [zoom, setZoom] = useState(1);
@@ -125,12 +143,14 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftBoxRef = useRef<[number, number, number, number] | null>(null);
+  const marksRef = useRef<AnnotationMark[]>([]);
+  const spacePressedRef = useRef(false);
   const latestRevisionRef = useRef<number>(1);
   const editVersionRef = useRef<number>(0);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const dragStateRef = useRef<{
-    kind: "none" | "pan" | "bbox" | "brush" | "move_vertex";
+    kind: "none" | "pan" | "bbox" | "brush" | "move_vertex" | "move_bbox" | "resize_bbox";
     startX: number;
     startY: number;
     origPanX?: number;
@@ -138,14 +158,33 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     markId?: string;
     ringIdx?: number;
     ptIdx?: number;
+    handle?: BBoxHandle;
+    origBBox?: BBox;
+    beforeMarks?: AnnotationMark[];
+    hasMoved?: boolean;
+    promotedDraft?: boolean;
     maskBuf?: Uint8Array;
   }>({ kind: "none", startX: 0, startY: 0 });
+
+  useEffect(() => {
+    marksRef.current = marks;
+  }, [marks]);
 
   const visibleItems = useMemo(
     () => (statusFilter ? items.filter((it) => it.status === statusFilter) : items),
     [items, statusFilter],
   );
   const currentItem = visibleItems[selectedIndex] ?? visibleItems[0] ?? null;
+
+  const currentDismissedSet = useMemo(
+    () => new Set(currentItem ? (dismissedDraftIdsByItem[currentItem.id] ?? []) : []),
+    [currentItem, dismissedDraftIdsByItem],
+  );
+
+  const partitionedDrafts = useMemo(
+    () => partitionAIDrafts(currentItem?.ai_draft ?? [], marks, currentDismissedSet),
+    [currentItem?.ai_draft, marks, currentDismissedSet],
+  );
 
   useEffect(() => {
     if (task && !activeLabelId && task.spec.labels.length > 0) {
@@ -156,11 +195,21 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     }
   }, [task, activeLabelId, publishLabel]);
 
+  // Keep resting cursor synced with active tool / annotator permissions
+  useEffect(() => {
+    if (dragStateRef.current.kind !== "none") return;
+    if (spacePressedRef.current || !isAnnotator || tool === "select") {
+      setCanvasCursor("grab");
+    } else {
+      setCanvasCursor("crosshair");
+    }
+  }, [tool, isAnnotator]);
+
   // Sync local editor state ONLY when switching to a different image item so
   // background auto-save responses never clobber in-progress edits.
   const loadedItemIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!currentItem) return;
+    if (!currentItem || !task) return;
     if (loadedItemIdRef.current === currentItem.id) {
       if (currentItem.revision > latestRevisionRef.current) {
         latestRevisionRef.current = currentItem.revision;
@@ -170,6 +219,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     loadedItemIdRef.current = currentItem.id;
     latestRevisionRef.current = currentItem.revision;
     editVersionRef.current = 0;
+    marksRef.current = currentItem.marks;
     setMarks(currentItem.marks);
     setIsNegative(currentItem.is_negative);
     setSelectedMarkId(null);
@@ -180,7 +230,23 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     setRedoStack([]);
     setDirty(false);
     setReviewNote(currentItem.review_note || "");
-  }, [currentItem?.id, currentItem?.revision]);
+
+    // Default to select mode on images with pending AI drafts so boxes are immediately editable;
+    // otherwise default to the first supported drawing geometry.
+    const dismissed = new Set(dismissedDraftIdsByItem[currentItem.id] ?? []);
+    const { pending } = partitionAIDrafts(currentItem.ai_draft, currentItem.marks, dismissed);
+    if (pending.length > 0) {
+      setTool("select");
+    } else if (task.spec.geometry_types.includes("bbox")) {
+      setTool("bbox");
+    } else if (task.spec.geometry_types.includes("polygon")) {
+      setTool("polygon");
+    } else if (task.spec.geometry_types.includes("mask")) {
+      setTool("brush");
+    } else {
+      setTool("select");
+    }
+  }, [currentItem?.id, currentItem?.revision, task, dismissedDraftIdsByItem]);
 
   // Mint signed-content URL for the active dataset image
   useEffect(() => {
@@ -234,6 +300,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     (next: AnnotationMark[]) => {
       setUndoStack((prev) => [...prev.slice(-29), marks]);
       setRedoStack([]);
+      marksRef.current = next;
       setMarks(next);
       setIsNegative(false);
       editVersionRef.current += 1;
@@ -242,11 +309,67 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     [marks],
   );
 
+  const dismissDraftId = useCallback((itemId: string, draftId: string) => {
+    setDismissedDraftIdsByItem((prev) => {
+      const existing = prev[itemId] ?? [];
+      if (existing.includes(draftId)) return prev;
+      return { ...prev, [itemId]: [...existing, draftId] };
+    });
+  }, []);
+
+  const restoreDraftId = useCallback((itemId: string, draftId: string) => {
+    setDismissedDraftIdsByItem((prev) => {
+      const existing = prev[itemId] ?? [];
+      if (!existing.includes(draftId)) return prev;
+      return { ...prev, [itemId]: existing.filter((id) => id !== draftId) };
+    });
+  }, []);
+
+  const restoreAllDismissedDrafts = useCallback((itemId: string) => {
+    setDismissedDraftIdsByItem((prev) => {
+      if (!(itemId in prev)) return prev;
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
+  }, []);
+
+  const deleteMarkById = useCallback(
+    (markId: string) => {
+      commitMarks(marks.filter((item) => item.id !== markId));
+      setSelectedMarkId((prev) => (prev === markId ? null : prev));
+      if (currentItem && currentItem.ai_draft.some((d) => d.id === markId)) {
+        dismissDraftId(currentItem.id, markId);
+      }
+    },
+    [commitMarks, marks, currentItem, dismissDraftId],
+  );
+
+  const handleChangeMarkLabel = useCallback(
+    (markId: string, nextLabelId: string) => {
+      const { marks: next, changed } = updateMarkLabel(marks, markId, nextLabelId);
+      if (changed) commitMarks(next);
+    },
+    [marks, commitMarks],
+  );
+
+  const selectOrApplyLabel = useCallback(
+    (labelId: string) => {
+      setActiveLabelId(labelId);
+      if (isAnnotator && tool === "select" && selectedMarkId) {
+        const { marks: next, changed } = updateMarkLabel(marks, selectedMarkId, labelId);
+        if (changed) commitMarks(next);
+      }
+    },
+    [isAnnotator, tool, selectedMarkId, marks, commitMarks],
+  );
+
   const undo = useCallback(() => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1]!;
     setRedoStack((r) => [...r, marks]);
     setUndoStack((u) => u.slice(0, -1));
+    marksRef.current = prev;
     setMarks(prev);
     editVersionRef.current += 1;
     setDirty(true);
@@ -257,6 +380,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     const next = redoStack[redoStack.length - 1]!;
     setUndoStack((u) => [...u, marks]);
     setRedoStack((r) => r.slice(0, -1));
+    marksRef.current = next;
     setMarks(next);
     editVersionRef.current += 1;
     setDirty(true);
@@ -459,10 +583,18 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     [pan, zoom],
   );
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (including Space-hold to pan)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!spacePressedRef.current) {
+          spacePressedRef.current = true;
+          if (dragStateRef.current.kind === "none") setCanvasCursor("grab");
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -494,6 +626,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
           break;
         case "n":
           if (isAnnotator && task?.spec.allow_empty) {
+            marksRef.current = [];
             setMarks([]);
             setIsNegative((v) => !v);
             editVersionRef.current += 1;
@@ -503,6 +636,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         case "escape":
           setDraftPoly([]);
           setDraftBox(null);
+          draftBoxRef.current = null;
+          setSelectedMarkId(null);
           break;
         case "enter":
           if (draftPoly.length >= 3 && activeLabelId) {
@@ -525,8 +660,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         case "delete":
         case "backspace":
           if (isAnnotator && selectedMarkId) {
-            commitMarks(marks.filter((m) => m.id !== selectedMarkId));
-            setSelectedMarkId(null);
+            deleteMarkById(selectedMarkId);
           }
           break;
         case "arrowleft":
@@ -539,13 +673,41 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
           break;
         default: {
           const hit = task?.spec.labels.find((l) => l.hotkey === e.key);
-          if (hit) setActiveLabelId(hit.id);
+          if (hit) selectOrApplyLabel(hit.id);
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        spacePressedRef.current = false;
+        if (dragStateRef.current.kind === "none") {
+          setCanvasCursor(!isAnnotator || tool === "select" ? "grab" : "crosshair");
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [task, isAnnotator, draftPoly, activeLabelId, marks, selectedMarkId, selectedIndex, navigateToIndex, undo, redo, commitMarks, flushCurrentSave]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [
+    task,
+    isAnnotator,
+    tool,
+    draftPoly,
+    activeLabelId,
+    marks,
+    selectedMarkId,
+    selectedIndex,
+    navigateToIndex,
+    undo,
+    redo,
+    commitMarks,
+    deleteMarkById,
+    selectOrApplyLabel,
+    flushCurrentSave,
+  ]);
 
   // Paint Canvas 2D multi-layer scene (Original Image + Mask Layer + Vector BBox/Polygon + AI Drafts)
   useEffect(() => {
@@ -613,7 +775,23 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         ctx.fillRect(x, y, w, h);
         ctx.fillStyle = color;
         ctx.font = `${Math.max(11, 13 / zoom)}px sans-serif`;
-        ctx.fillText(`${isAI ? "[AI] " : ""}${label?.name ?? m.label_id}`, x + 3 / zoom, Math.max(14 / zoom, y - 4 / zoom));
+        const scoreSuffix = isAI && typeof m.score === "number" ? ` ${Math.round(m.score * 100)}%` : "";
+        ctx.fillText(
+          `${isAI ? "[AI] " : ""}${label?.name ?? m.label_id}${scoreSuffix}`,
+          x + 3 / zoom,
+          Math.max(14 / zoom, y - 4 / zoom),
+        );
+        if (isSelected && isAnnotator && tool === "select") {
+          ctx.setLineDash([]);
+          const hs = 7 / zoom;
+          ctx.fillStyle = "#ffffff";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5 / zoom;
+          for (const handle of getBBoxHandles(m.bbox)) {
+            ctx.fillRect(handle.x - hs / 2, handle.y - hs / 2, hs, hs);
+            ctx.strokeRect(handle.x - hs / 2, handle.y - hs / 2, hs, hs);
+          }
+        }
         ctx.restore();
       }
 
@@ -645,8 +823,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
       }
     };
 
-    if (showAIDraft && currentItem?.ai_draft?.length) {
-      for (const m of currentItem.ai_draft) drawMark(m, true);
+    if (showAIDraft && partitionedDrafts.pending.length > 0) {
+      for (const m of partitionedDrafts.pending) drawMark(m, true);
     }
     for (const m of marks) drawMark(m, false);
 
@@ -674,7 +852,23 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     }
 
     ctx.restore();
-  }, [loadedImage, currentItem, marks, selectedMarkId, showAIDraft, draftBox, draftPoly, pan, zoom, activeLabelId, labelById, maskOpacity]);
+  }, [
+    loadedImage,
+    currentItem,
+    marks,
+    partitionedDrafts.pending,
+    selectedMarkId,
+    showAIDraft,
+    draftBox,
+    draftPoly,
+    pan,
+    zoom,
+    activeLabelId,
+    labelById,
+    maskOpacity,
+    isAnnotator,
+    tool,
+  ]);
 
   const paintBrushCircle = (buf: Uint8Array, w: number, h: number, cx: number, cy: number, r: number, value: 0 | 1) => {
     const r2 = r * r;
@@ -693,49 +887,130 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     }
   };
 
+  const capturePointerSafely = (target: HTMLCanvasElement, pointerId: number) => {
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {
+      // Ignore in synthetic test environments
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!currentItem) return;
-    if (e.button === 1 || e.altKey) {
+    if (e.button === 1 || e.altKey || spacePressedRef.current) {
+      capturePointerSafely(e.currentTarget, e.pointerId);
       dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPanX: pan.x, origPanY: pan.y };
+      setCanvasCursor("grabbing");
       return;
     }
     const [ix, iy] = screenToImage(e.clientX, e.clientY);
 
     if (!isAnnotator || tool === "select") {
-      // Hit-test vertices of selected polygon first
+      // 1. Hit-test resize handles / vertices of currently selected mark first
       if (isAnnotator && selectedMarkId) {
         const sel = marks.find((m) => m.id === selectedMarkId);
+        if (sel?.type === "bbox" && sel.bbox) {
+          const handle = hitTestBBoxHandle(sel.bbox, ix, iy, zoom);
+          if (handle) {
+            capturePointerSafely(e.currentTarget, e.pointerId);
+            dragStateRef.current = {
+              kind: "resize_bbox",
+              startX: ix,
+              startY: iy,
+              markId: sel.id,
+              handle,
+              origBBox: sel.bbox,
+              beforeMarks: marks,
+              hasMoved: false,
+            };
+            setCanvasCursor(cursorForHandle(handle));
+            return;
+          }
+        }
         if (sel?.type === "polygon" && sel.polygons) {
           for (let ri = 0; ri < sel.polygons.length; ri++) {
             const ring = sel.polygons[ri]!;
             for (let pi = 0; pi < ring.length; pi++) {
               if (Math.hypot(ring[pi]![0] - ix, ring[pi]![1] - iy) <= 8 / zoom) {
-                dragStateRef.current = { kind: "move_vertex", startX: ix, startY: iy, markId: sel.id, ringIdx: ri, ptIdx: pi };
+                capturePointerSafely(e.currentTarget, e.pointerId);
+                dragStateRef.current = {
+                  kind: "move_vertex",
+                  startX: ix,
+                  startY: iy,
+                  markId: sel.id,
+                  ringIdx: ri,
+                  ptIdx: pi,
+                  beforeMarks: marks,
+                  hasMoved: false,
+                };
+                setCanvasCursor("move");
                 return;
               }
             }
           }
         }
       }
-      // Hit-test mark bounding boxes
-      const hit = [...marks].reverse().find((m) => {
-        if (!m.bbox) return false;
-        const [bx, by, bw, bh] = m.bbox;
-        return ix >= bx && ix <= bx + bw && iy >= by && iy <= by + bh;
-      });
-      setSelectedMarkId(hit?.id ?? null);
-      if (!hit) {
-        dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPanX: pan.x, origPanY: pan.y };
+
+      // 2. Hit-test formal marks (prefers smaller enclosed boxes on overlap)
+      const hit = hitTestMarks(marks, ix, iy, selectedMarkId);
+      if (hit) {
+        setSelectedMarkId(hit.id);
+        if (isAnnotator && hit.type === "bbox" && hit.bbox) {
+          capturePointerSafely(e.currentTarget, e.pointerId);
+          dragStateRef.current = {
+            kind: "move_bbox",
+            startX: ix,
+            startY: iy,
+            markId: hit.id,
+            origBBox: hit.bbox,
+            beforeMarks: marks,
+            hasMoved: false,
+          };
+          setCanvasCursor("grabbing");
+        }
+        return;
       }
+
+      // 3. Hit-test pending AI preannotation drafts: click/drag promotes directly into editable mark
+      if (isAnnotator && showAIDraft && partitionedDrafts.pending.length > 0) {
+        const hitDraft = hitTestMarks(partitionedDrafts.pending, ix, iy);
+        if (hitDraft) {
+          const promoted = promoteAIDraftToMark(hitDraft, marks, () => `m_${safeRandomUUID().slice(0, 8)}`);
+          const nextMarks = [...marks, promoted];
+          if (promoted.type === "bbox" && promoted.bbox) {
+            capturePointerSafely(e.currentTarget, e.pointerId);
+            marksRef.current = nextMarks;
+            setMarks(nextMarks);
+            setSelectedMarkId(promoted.id);
+            dragStateRef.current = {
+              kind: "move_bbox",
+              startX: ix,
+              startY: iy,
+              markId: promoted.id,
+              origBBox: promoted.bbox,
+              beforeMarks: marks,
+              hasMoved: false,
+              promotedDraft: true,
+            };
+            setCanvasCursor("grabbing");
+          } else {
+            commitMarks(nextMarks);
+            setSelectedMarkId(promoted.id);
+          }
+          return;
+        }
+      }
+
+      // 4. Blank canvas: clear selection and pan
+      setSelectedMarkId(null);
+      capturePointerSafely(e.currentTarget, e.pointerId);
+      dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPanX: pan.x, origPanY: pan.y };
+      setCanvasCursor("grabbing");
       return;
     }
 
     if (tool === "bbox") {
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore in synthetic test environments
-      }
+      capturePointerSafely(e.currentTarget, e.pointerId);
       const sx = Math.max(0, Math.min(currentItem.width, ix));
       const sy = Math.max(0, Math.min(currentItem.height, iy));
       dragStateRef.current = { kind: "bbox", startX: sx, startY: sy };
@@ -747,8 +1022,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
 
     if (tool === "polygon") {
       const clamped: [number, number] = [
-        Math.max(0, Math.min(currentItem.width, Math.round(ix * 10) / 10)),
-        Math.max(0, Math.min(currentItem.height, Math.round(iy * 10) / 10)),
+        Math.max(0, Math.min(currentItem.width, round1(ix))),
+        Math.max(0, Math.min(currentItem.height, round1(iy))),
       ];
       if (draftPoly.length >= 3 && Math.hypot(draftPoly[0]![0] - clamped[0], draftPoly[0]![1] - clamped[1]) <= 10 / zoom) {
         const poly: [number, number][][] = [draftPoly];
@@ -795,7 +1070,51 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const state = dragStateRef.current;
-    if (state.kind === "none" || !currentItem) return;
+    if (!currentItem) return;
+
+    // Hover cursor feedback when idle
+    if (state.kind === "none") {
+      if (spacePressedRef.current || !isAnnotator) {
+        setCanvasCursor("grab");
+        return;
+      }
+      if (tool !== "select") {
+        setCanvasCursor("crosshair");
+        return;
+      }
+      const [ix, iy] = screenToImage(e.clientX, e.clientY);
+      if (selectedMarkId) {
+        const sel = marks.find((m) => m.id === selectedMarkId);
+        if (sel?.type === "bbox" && sel.bbox) {
+          const handle = hitTestBBoxHandle(sel.bbox, ix, iy, zoom);
+          if (handle) {
+            setCanvasCursor(cursorForHandle(handle));
+            return;
+          }
+        }
+        if (sel?.type === "polygon" && sel.polygons) {
+          for (const ring of sel.polygons) {
+            for (const [vx, vy] of ring) {
+              if (Math.hypot(vx - ix, vy - iy) <= 8 / zoom) {
+                setCanvasCursor("move");
+                return;
+              }
+            }
+          }
+        }
+      }
+      if (hitTestMarks(marks, ix, iy, selectedMarkId)) {
+        setCanvasCursor("move");
+        return;
+      }
+      if (showAIDraft && hitTestMarks(partitionedDrafts.pending, ix, iy)) {
+        setCanvasCursor("pointer");
+        return;
+      }
+      setCanvasCursor("grab");
+      return;
+    }
+
     if (state.kind === "pan") {
       setPan({
         x: (state.origPanX ?? 0) + (e.clientX - state.startX),
@@ -803,7 +1122,9 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
       });
       return;
     }
+
     const [ix, iy] = screenToImage(e.clientX, e.clientY);
+
     if (state.kind === "bbox") {
       const cx = Math.max(0, Math.min(currentItem.width, ix));
       const cy = Math.max(0, Math.min(currentItem.height, iy));
@@ -816,29 +1137,82 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
       setDraftBox(nextBox);
       return;
     }
-    if (state.kind === "move_vertex" && state.markId != null && state.ringIdx != null && state.ptIdx != null) {
-      const nx = Math.max(0, Math.min(currentItem.width, Math.round(ix * 10) / 10));
-      const ny = Math.max(0, Math.min(currentItem.height, Math.round(iy * 10) / 10));
-      setMarks((prev) =>
-        prev.map((m) => {
-          if (m.id !== state.markId || !m.polygons) return m;
-          const nextPolys = m.polygons.map((r, ri) =>
-            ri === state.ringIdx ? r.map((pt, pi) => (pi === state.ptIdx ? ([nx, ny] as [number, number]) : pt)) : r,
-          );
-          return {
-            ...m,
-            polygons: nextPolys,
-            bbox: bboxFromPolygons(nextPolys),
-            area: nextPolys.reduce((acc, r) => acc + polygonArea(r), 0),
-            origin: m.origin === "ai_accepted" ? "ai_modified" : m.origin,
-          };
-        }),
+
+    if (state.kind === "move_bbox" && state.markId && state.origBBox) {
+      const nextBox = moveBBox(
+        state.origBBox,
+        ix - state.startX,
+        iy - state.startY,
+        currentItem.width,
+        currentItem.height,
       );
-      editVersionRef.current += 1;
-      editVersionRef.current += 1;
-      setDirty(true);
+      if (!bboxesEqual(nextBox, state.origBBox)) {
+        state.hasMoved = true;
+      }
+      const nextMarks = marksRef.current.map((m) =>
+        m.id === state.markId
+          ? {
+              ...m,
+              bbox: nextBox,
+              area: round1(nextBox[2] * nextBox[3]),
+              origin: state.hasMoved ? markOriginAfterEdit(m.origin) : m.origin,
+            }
+          : m,
+      );
+      marksRef.current = nextMarks;
+      setMarks(nextMarks);
       return;
     }
+
+    if (state.kind === "resize_bbox" && state.markId && state.origBBox && state.handle) {
+      const nextBox = resizeBBox(
+        state.origBBox,
+        state.handle,
+        ix,
+        iy,
+        currentItem.width,
+        currentItem.height,
+      );
+      if (!bboxesEqual(nextBox, state.origBBox)) {
+        state.hasMoved = true;
+      }
+      const nextMarks = marksRef.current.map((m) =>
+        m.id === state.markId
+          ? {
+              ...m,
+              bbox: nextBox,
+              area: round1(nextBox[2] * nextBox[3]),
+              origin: state.hasMoved ? markOriginAfterEdit(m.origin) : m.origin,
+            }
+          : m,
+      );
+      marksRef.current = nextMarks;
+      setMarks(nextMarks);
+      return;
+    }
+
+    if (state.kind === "move_vertex" && state.markId != null && state.ringIdx != null && state.ptIdx != null) {
+      const nx = Math.max(0, Math.min(currentItem.width, round1(ix)));
+      const ny = Math.max(0, Math.min(currentItem.height, round1(iy)));
+      state.hasMoved = true;
+      const nextMarks = marksRef.current.map((m) => {
+        if (m.id !== state.markId || !m.polygons) return m;
+        const nextPolys = m.polygons.map((r, ri) =>
+          ri === state.ringIdx ? r.map((pt, pi) => (pi === state.ptIdx ? ([nx, ny] as [number, number]) : pt)) : r,
+        );
+        return {
+          ...m,
+          polygons: nextPolys,
+          bbox: bboxFromPolygons(nextPolys),
+          area: nextPolys.reduce((acc, r) => acc + polygonArea(r), 0),
+          origin: markOriginAfterEdit(m.origin),
+        };
+      });
+      marksRef.current = nextMarks;
+      setMarks(nextMarks);
+      return;
+    }
+
     if (state.kind === "brush" && state.maskBuf) {
       paintBrushCircle(state.maskBuf, currentItem.width, currentItem.height, ix, iy, brushRadius, tool === "brush" ? 1 : 0);
     }
@@ -854,10 +1228,24 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
     }
     const state = dragStateRef.current;
     dragStateRef.current = { kind: "none", startX: 0, startY: 0 };
+    setCanvasCursor(spacePressedRef.current || !isAnnotator || tool === "select" ? "grab" : "crosshair");
     const finalBox = draftBoxRef.current;
     draftBoxRef.current = null;
     setDraftBox(null);
     if (!currentItem) return;
+
+    if (
+      (state.kind === "move_bbox" || state.kind === "resize_bbox" || state.kind === "move_vertex") &&
+      (state.hasMoved || state.promotedDraft) &&
+      state.beforeMarks
+    ) {
+      setUndoStack((prev) => [...prev.slice(-29), state.beforeMarks!]);
+      setRedoStack([]);
+      setIsNegative(false);
+      editVersionRef.current += 1;
+      setDirty(true);
+      return;
+    }
 
     const labelId = activeLabelId || task?.spec.labels[0]?.id || "";
     if (state.kind === "bbox" && finalBox && finalBox[2] >= 2 && finalBox[3] >= 2 && labelId) {
@@ -865,13 +1253,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         id: `m_${safeRandomUUID().slice(0, 8)}`,
         label_id: labelId,
         type: "bbox",
-        bbox: [
-          Math.round(finalBox[0] * 10) / 10,
-          Math.round(finalBox[1] * 10) / 10,
-          Math.round(finalBox[2] * 10) / 10,
-          Math.round(finalBox[3] * 10) / 10,
-        ],
-        area: Math.round(finalBox[2] * finalBox[3] * 10) / 10,
+        bbox: [round1(finalBox[0]), round1(finalBox[1]), round1(finalBox[2]), round1(finalBox[3])],
+        area: round1(finalBox[2] * finalBox[3]),
         origin: "human",
       };
       commitMarks([...marks, next]);
@@ -880,6 +1263,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
 
     if (state.kind === "brush" && state.maskBuf && state.markId) {
       const { counts, area, bbox } = binaryMaskToCocoRLE(state.maskBuf, currentItem.width, currentItem.height);
+      const existing = marks.find((m) => m.id === state.markId);
       const others = marks.filter((m) => m.id !== state.markId);
       if (area === 0) {
         commitMarks(others);
@@ -887,12 +1271,12 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
       } else {
         const nextMark: AnnotationMark = {
           id: state.markId,
-          label_id: activeLabelId,
+          label_id: existing?.label_id ?? activeLabelId,
           type: "mask",
           mask: { encoding: "coco_rle", size: [currentItem.height, currentItem.width], counts },
           bbox,
           area,
-          origin: "human",
+          origin: existing ? markOriginAfterEdit(existing.origin) : "human",
         };
         commitMarks([...others, nextMark]);
         setSelectedMarkId(nextMark.id);
@@ -917,7 +1301,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               mask: { encoding: "coco_rle", size: [currentItem.height, currentItem.width], counts },
               bbox,
               area,
-              origin: "human",
+              origin: markOriginAfterEdit(m.origin),
             }
           : m,
       ),
@@ -941,21 +1325,36 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               polygons: [contour],
               bbox: bboxFromPolygons([contour]),
               area: polygonArea(contour),
-              origin: "human",
+              origin: markOriginAfterEdit(m.origin),
             }
           : m,
       ),
     );
   };
 
-  const acceptAllAIDrafts = () => {
-    if (!currentItem?.ai_draft?.length) return;
-    const accepted: AnnotationMark[] = currentItem.ai_draft.map((m) => ({
-      ...m,
-      id: `m_${safeRandomUUID().slice(0, 8)}`,
-      origin: "ai_accepted",
-    }));
-    commitMarks([...marks, ...accepted]);
+  const acceptSingleAIDraft = (draft: AnnotationMark, switchToSelect = false) => {
+    if (!currentItem) return;
+    const existing = marks.find((m) => m.id === draft.id);
+    if (existing) {
+      setSelectedMarkId(existing.id);
+      if (switchToSelect) setTool("select");
+      return;
+    }
+    const promoted = promoteAIDraftToMark(draft, marks, () => `m_${safeRandomUUID().slice(0, 8)}`);
+    commitMarks([...marks, promoted]);
+    setSelectedMarkId(promoted.id);
+    restoreDraftId(currentItem.id, draft.id);
+    if (switchToSelect) setTool("select");
+  };
+
+  const acceptAllPendingAIDrafts = () => {
+    if (!currentItem || partitionedDrafts.pending.length === 0) return;
+    const nextMarks = [...marks];
+    for (const draft of partitionedDrafts.pending) {
+      nextMarks.push(promoteAIDraftToMark(draft, nextMarks, () => `m_${safeRandomUUID().slice(0, 8)}`));
+    }
+    commitMarks(nextMarks);
+    setTool("select");
   };
 
   if (taskQuery.isPending || itemsQuery.isPending) {
@@ -1137,7 +1536,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         >
           <canvas
             ref={canvasRef}
-            className="h-full w-full cursor-crosshair"
+            className="h-full w-full"
+            style={{ cursor: canvasCursor }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -1195,7 +1595,12 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
 
           {/* Label Palette */}
           <section className="space-y-1.5">
-            <h2 className="font-medium text-foreground">标签列表</h2>
+            <div className="flex items-center justify-between">
+              <h2 className="font-medium text-foreground">标签列表</h2>
+              {isAnnotator && tool === "select" && selectedMark && (
+                <span className="text-[11px] text-muted-foreground">点击/快捷键改选中框标签</span>
+              )}
+            </div>
             <div className="grid gap-1">
               {task.spec.labels.map((l) => (
                 <button
@@ -1204,7 +1609,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   className={`flex items-center justify-between rounded-md border px-2 py-1.5 text-left ${
                     activeLabelId === l.id ? "border-primary bg-primary/10 font-medium" : "hover:bg-accent/50"
                   }`}
-                  onClick={() => setActiveLabelId(l.id)}
+                  onClick={() => selectOrApplyLabel(l.id)}
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="size-3 rounded-full" style={{ backgroundColor: l.color }} />
@@ -1222,6 +1627,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                 variant={isNegative ? "default" : "outline"}
                 className="mt-1 w-full"
                 onClick={() => {
+                  marksRef.current = [];
                   setMarks([]);
                   setIsNegative((v) => !v);
                   editVersionRef.current += 1;
@@ -1235,23 +1641,148 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
 
           {/* AI Preannotation Drafts */}
           {currentItem && currentItem.ai_draft.length > 0 && (
-            <section className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
+            <section className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
                   <Sparkles className="size-3.5" />
-                  AI 预标注建议 ({currentItem.ai_draft.length})
+                  AI 预标注建议 ({partitionedDrafts.pending.length}/{currentItem.ai_draft.length})
                 </span>
-                <Button size="icon" variant="ghost" className="size-6" onClick={() => setShowAIDraft((v) => !v)}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-6"
+                  title={showAIDraft ? "隐藏待处理预标注" : "显示待处理预标注"}
+                  onClick={() => setShowAIDraft((v) => !v)}
+                >
                   {showAIDraft ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
                 </Button>
               </div>
               {currentItem.ai_draft_meta?.note && (
                 <p className="text-muted-foreground">{currentItem.ai_draft_meta.note}</p>
               )}
+              {isAnnotator && partitionedDrafts.pending.length > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  在选择模式 (V) 下可直接点击或拖拽画布虚线框进入编辑。
+                </p>
+              )}
+              <ul className="max-h-44 space-y-1 overflow-y-auto">
+                {currentItem.ai_draft.map((draft, idx) => {
+                  const l = labelById.get(draft.label_id);
+                  const isAccepted = partitionedDrafts.acceptedIds.has(draft.id);
+                  const isDismissed = !isAccepted && currentDismissedSet.has(draft.id);
+                  const statusLabel = isAccepted ? "已采纳" : isDismissed ? "已忽略" : "待处理";
+                  return (
+                    <li
+                      key={draft.id || `ai-${idx}`}
+                      className={`flex items-center justify-between gap-1 rounded border bg-background/80 px-2 py-1 ${
+                        isAccepted && selectedMarkId === draft.id ? "border-primary bg-primary/5" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        onClick={() => {
+                          if (isAccepted) {
+                            setSelectedMarkId(draft.id);
+                            if (isAnnotator) setTool("select");
+                          } else if (isAnnotator && !isDismissed) {
+                            acceptSingleAIDraft(draft, true);
+                          }
+                        }}
+                      >
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: l?.color ?? "#ef4444" }} />
+                        <span className="truncate">{l?.name ?? draft.label_id}</span>
+                        {typeof draft.score === "number" && (
+                          <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                            {Math.round(draft.score * 100)}%
+                          </span>
+                        )}
+                        <span
+                          className={`shrink-0 rounded px-1 text-[10px] ${
+                            isAccepted
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                              : isDismissed
+                                ? "bg-muted text-muted-foreground"
+                                : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </button>
+                      {isAnnotator && !isAccepted && !isDismissed && (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-5"
+                            title="转为正式框并编辑"
+                            aria-label={`编辑预标注 ${l?.name ?? draft.label_id}`}
+                            onClick={() => acceptSingleAIDraft(draft, true)}
+                          >
+                            <Pencil className="size-3" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-5"
+                            title="采纳此预标注"
+                            aria-label={`采纳预标注 ${l?.name ?? draft.label_id}`}
+                            onClick={() => acceptSingleAIDraft(draft, false)}
+                          >
+                            <Check className="size-3" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-5"
+                            title="忽略此预标注"
+                            aria-label={`忽略预标注 ${l?.name ?? draft.label_id}`}
+                            onClick={() => dismissDraftId(currentItem.id, draft.id)}
+                          >
+                            <X className="size-3" />
+                          </Button>
+                        </div>
+                      )}
+                      {isAnnotator && isDismissed && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-5 shrink-0"
+                          title="恢复此预标注"
+                          aria-label={`恢复预标注 ${l?.name ?? draft.label_id}`}
+                          onClick={() => restoreDraftId(currentItem.id, draft.id)}
+                        >
+                          <RotateCcw className="size-3" />
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
               {isAnnotator && (
-                <Button size="sm" variant="outline" className="w-full" onClick={acceptAllAIDrafts}>
-                  一键采纳全部 AI 草稿
-                </Button>
+                <div className="flex flex-col gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    disabled={partitionedDrafts.pending.length === 0}
+                    onClick={acceptAllPendingAIDrafts}
+                  >
+                    {partitionedDrafts.pending.length > 0
+                      ? `采纳全部待处理 (${partitionedDrafts.pending.length})`
+                      : "已全部处理"}
+                  </Button>
+                  {partitionedDrafts.dismissed.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 w-full text-[11px]"
+                      onClick={() => restoreAllDismissedDrafts(currentItem.id)}
+                    >
+                      恢复已忽略 ({partitionedDrafts.dismissed.length})
+                    </Button>
+                  )}
+                </div>
               )}
             </section>
           )}
@@ -1271,33 +1802,61 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                 </Button>
               )}
             </div>
-            <ul className="max-h-48 space-y-1 overflow-y-auto">
+            <ul className="max-h-56 space-y-1 overflow-y-auto">
               {marks.map((m) => {
                 const l = labelById.get(m.label_id);
+                const originBadge =
+                  m.origin === "ai_modified" ? "AI已改" : m.origin === "ai_accepted" ? "AI" : null;
                 return (
                   <li
                     key={m.id}
-                    className={`flex items-center justify-between rounded border px-2 py-1 ${
+                    className={`flex items-center justify-between gap-1 rounded border px-2 py-1 ${
                       selectedMarkId === m.id ? "border-primary bg-primary/10" : ""
                     }`}
                   >
-                    <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={() => setSelectedMarkId(m.id)}>
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      onClick={() => {
+                        setSelectedMarkId(m.id);
+                        if (isAnnotator) setTool("select");
+                      }}
+                    >
                       <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: l?.color ?? "#ef4444" }} />
                       <span className="truncate">{l?.name ?? m.label_id}</span>
-                      <span className="rounded bg-muted px-1 text-[10px] uppercase">{m.type}</span>
+                      <span className="shrink-0 rounded bg-muted px-1 text-[10px] uppercase">{m.type}</span>
+                      {originBadge && (
+                        <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">
+                          {originBadge}
+                        </span>
+                      )}
                     </button>
                     {isAnnotator && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-5"
-                        onClick={() => {
-                          commitMarks(marks.filter((item) => item.id !== m.id));
-                          if (selectedMarkId === m.id) setSelectedMarkId(null);
-                        }}
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {task.spec.labels.length > 1 && (
+                          <select
+                            aria-label={`修改标注 ${l?.name ?? m.label_id} 的标签`}
+                            className="h-6 max-w-20 rounded border bg-background px-1 text-[11px]"
+                            value={m.label_id}
+                            onChange={(e) => handleChangeMarkLabel(m.id, e.target.value)}
+                          >
+                            {task.spec.labels.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-5"
+                          aria-label={`删除标注 ${l?.name ?? m.label_id}`}
+                          onClick={() => deleteMarkById(m.id)}
+                        >
+                          <Trash2 className="size-3" />
+                        </Button>
+                      </div>
                     )}
                   </li>
                 );
