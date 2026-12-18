@@ -21,6 +21,11 @@ services:
       ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-}
       ASSET_STORAGE_LOCAL_DIR: ${ASSET_STORAGE_LOCAL_DIR:-/app/data/assets}
       MULTICA_CUSTOM_MCP_ALLOWED_HOSTS: ${MULTICA_CUSTOM_MCP_ALLOWED_HOSTS:-127.0.0.1,localhost,172.16.66.249,mcp-tools,proxy}
+      DATA_PROCESS_WORKERS: ${DATA_PROCESS_WORKERS:-2}
+      DATA_IMPORT_LOCAL_ROOTS: ${DATA_IMPORT_LOCAL_ROOTS:-}
+      MODEL_INFERENCE_RUNNER_URL: ${MODEL_INFERENCE_RUNNER_URL:-http://infer-runner:8099}
+      MODEL_INFERENCE_EXTERNAL_URL: ${MODEL_INFERENCE_EXTERNAL_URL:-}
+      MODEL_INFERENCE_API_TOKEN: ${MODEL_INFERENCE_API_TOKEN:-}
     mem_limit: 2g
     cpus: 2
     healthcheck:
@@ -72,6 +77,28 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    logging: *logging
+
+  infer-runner:
+    image: ${MULTICA_INFER_RUNNER_IMAGE:-multica-harness-infer-runner}:${MULTICA_IMAGE_TAG:-latest}
+    build:
+      context: ./deploy/harness/infer-runner
+      dockerfile: Dockerfile
+      args:
+        MULTICA_DEBIAN_MIRROR: ${MULTICA_DEBIAN_MIRROR:-mirrors.aliyun.com}
+    volumes:
+      - backend_assets:/app/data/assets:ro
+    environment:
+      ASSET_STORAGE_LOCAL_DIR: /app/data/assets
+    mem_limit: 2g
+    cpus: 2
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8099/healthz]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     logging: *logging
 
   proxy:

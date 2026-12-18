@@ -22,6 +22,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/dbstartup"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/handler"
+	"github.com/multica-ai/multica/server/internal/inference"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/maintenance"
@@ -731,6 +732,11 @@ func main() {
 	trainingService.OnChanged = func(workspaceID, assetID string) {
 		h.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: workspaceID, ActorType: "system", Payload: map[string]any{"asset_id": assetID}})
 	}
+	var inferExec inference.Executor
+	if httpExec := inference.NewHTTPExecutorFromEnv(); httpExec != nil {
+		inferExec = httpExec
+	}
+	h.DataProcessing = service.NewDataProcessingService(h.Queries, pool, h.AssetTransfers, h.Storage, inferExec, h.Bus)
 	var replicaQueries *db.Queries
 	if replicaPool != nil {
 		replicaQueries = db.New(replicaPool)
@@ -818,6 +824,9 @@ func main() {
 	// GitHub PR-card API snapshot pipeline (MUL-5265): worker pool + TTL sweeper.
 	// No-op when unconfigured (no App private key).
 	h.PRRefresh.Start(sweepCtx)
+	if h.DataProcessing != nil {
+		h.DataProcessing.Start(sweepCtx)
+	}
 
 	// Channel inbound supervisor (MUL-3620): holds the §4.4 WS lease per
 	// installation and drives each channel.Channel. It is channel-agnostic,

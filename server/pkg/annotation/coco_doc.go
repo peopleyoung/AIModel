@@ -172,6 +172,37 @@ func (s *CocoSegmentation) UnmarshalJSON(data []byte) error {
 	return errors.New("unsupported segmentation json value")
 }
 
+// MarshalJSON encodes CocoSegmentation back into standard COCO 1.0 JSON format.
+func (s CocoSegmentation) MarshalJSON() ([]byte, error) {
+	switch s.Kind {
+	case "":
+		return []byte("[]"), nil
+	case "polygon":
+		if len(s.Polygons) == 0 {
+			return []byte("[]"), nil
+		}
+		return json.Marshal(s.Polygons)
+	case "rle_compressed":
+		return json.Marshal(map[string]any{
+			"size":   []int{s.Size[0], s.Size[1]},
+			"counts": s.CountsStr,
+		})
+	case "rle_counts":
+		return json.Marshal(map[string]any{
+			"size":   []int{s.Size[0], s.Size[1]},
+			"counts": s.CountsRuns,
+		})
+	case "png_ref":
+		return json.Marshal(map[string]any{
+			"size":       []int{s.Size[0], s.Size[1]},
+			"object_key": s.ObjectKey,
+			"sha256":     s.SHA256,
+		})
+	default:
+		return []byte("[]"), nil
+	}
+}
+
 // ParseCocoDoc parses and validates a COCO 1.0 JSON document.
 func ParseCocoDoc(raw []byte) (CocoDoc, error) {
 	var doc CocoDoc

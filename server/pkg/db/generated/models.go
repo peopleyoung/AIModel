@@ -1027,6 +1027,40 @@ type DaemonToken struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type DatasetProcessingJob struct {
+	ID                     pgtype.UUID        `json:"id"`
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	ProjectID              pgtype.UUID        `json:"project_id"`
+	ChatSessionID          pgtype.UUID        `json:"chat_session_id"`
+	IssueID                pgtype.UUID        `json:"issue_id"`
+	JobType                string             `json:"job_type"`
+	Status                 string             `json:"status"`
+	Title                  string             `json:"title"`
+	SourceRefs             []byte             `json:"source_refs"`
+	Params                 []byte             `json:"params"`
+	PreviewSummary         []byte             `json:"preview_summary"`
+	TargetAssetID          pgtype.UUID        `json:"target_asset_id"`
+	TargetAnnotationTaskID pgtype.UUID        `json:"target_annotation_task_id"`
+	SuggestedName          string             `json:"suggested_name"`
+	SuggestedVersionLabel  string             `json:"suggested_version_label"`
+	ResultAssetID          pgtype.UUID        `json:"result_asset_id"`
+	ResultVersionID        pgtype.UUID        `json:"result_version_id"`
+	ProgressCurrent        int32              `json:"progress_current"`
+	ProgressTotal          int32              `json:"progress_total"`
+	ProgressStage          string             `json:"progress_stage"`
+	Report                 []byte             `json:"report"`
+	ErrorMessage           string             `json:"error_message"`
+	OperationID            pgtype.Text        `json:"operation_id"`
+	CreatedBy              pgtype.UUID        `json:"created_by"`
+	CreatedByType          string             `json:"created_by_type"`
+	ConfirmedBy            pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt            pgtype.Timestamptz `json:"confirmed_at"`
+	StartedAt              pgtype.Timestamptz `json:"started_at"`
+	FinishedAt             pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
 type DingtalkBotIdentity struct {
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
 	InstallationID   pgtype.UUID        `json:"installation_id"`

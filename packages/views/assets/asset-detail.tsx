@@ -21,6 +21,7 @@ import { AssetAnnotationDialog } from "./asset-annotation";
 import { AssetDatasetExport } from "./asset-dataset-export";
 import { AssetVersionSummary } from "./asset-version-summary";
 import { AssetFileBrowser } from "./asset-file-browser";
+import { DatasetAugmentDialog, DatasetCleanDialog } from "./data-processing-dialogs";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -60,6 +61,12 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       {!asset.archivedAt && <div className="flex flex-wrap gap-2">
       {version.publicationStatus === "draft" && <AssetFormDialog detail={detail} />}
       <AssetFormDialog detail={detail} newVersion />
+      {asset.kind === "dataset" && version.publicationStatus === "published" && version.verificationStatus === "verified" && (
+        <>
+          <DatasetAugmentDialog detail={detail} />
+          <DatasetCleanDialog detail={detail} />
+        </>
+      )}
       {admin && version.publicationStatus === "draft" && <AssetLifecycleAction detail={detail} action="publish" />}
       {admin && <AssetLifecycleAction detail={detail} action="archive" />}
     </div>}

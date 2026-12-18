@@ -299,6 +299,23 @@ import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
 import {
+  dataProcessingJobSchema,
+  datasetQualityReportSchema,
+  localEntriesResponseSchema,
+  mergePreviewResultSchema,
+  modelSelectionReportSchema,
+  videoProbeResponseSchema,
+} from "../data-processing/schemas";
+import type {
+  CreateDataProcessingJobInput,
+  DataProcessingJob,
+  DatasetQualityReport,
+  LocalEntriesResponse,
+  MergePreviewResult,
+  ModelSelectionReport,
+  VideoProbeResponse,
+} from "../data-processing/types";
+import {
   RuntimeProfileSchema,
   RuntimeProfileListSchema,
   AgentTaskListSchema,
@@ -3835,6 +3852,122 @@ export class ApiClient {
       method: "POST", body: JSON.stringify(input), signal,
     });
     return parseWithFallback<ModelConnectionResult | null>(raw, ModelConnectionResultSchema, null, { endpoint: "POST /api/workspaces/:id/models/test" });
+  }
+
+  // Data processing & model pre-annotation jobs
+  async listDataLocalEntries(wsId: string, rootIndex = 0, path = ""): Promise<LocalEntriesResponse> {
+    const params = new URLSearchParams({ root_index: String(rootIndex) });
+    if (path) params.set("path", path);
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/local-entries?${params.toString()}`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<LocalEntriesResponse>(
+      raw,
+      localEntriesResponseSchema,
+      { enabled: false, root_index: rootIndex, path, roots: [], entries: [] },
+      { endpoint },
+    );
+  }
+
+  async probeDataVideo(
+    wsId: string,
+    input: { source: Record<string, unknown>; params?: Record<string, unknown> },
+  ): Promise<VideoProbeResponse> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/probe-video`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const out = parseWithFallback<VideoProbeResponse | null>(raw, videoProbeResponseSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid video probe response");
+    return out;
+  }
+
+  async analyzeDatasetQuality(
+    wsId: string,
+    input: { asset_id: string; version_id: string; params?: Record<string, unknown> },
+  ): Promise<DatasetQualityReport> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/analyze`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const out = parseWithFallback<DatasetQualityReport | null>(raw, datasetQualityReportSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid dataset quality report response");
+    return out;
+  }
+
+  async previewDatasetMerge(
+    wsId: string,
+    input: { sources: Array<{ asset_id: string; version_id: string; alias?: string }>; options?: Record<string, unknown> },
+  ): Promise<MergePreviewResult> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/preview-merge`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const out = parseWithFallback<MergePreviewResult | null>(raw, mergePreviewResultSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid merge preview response");
+    return out;
+  }
+
+  async listDataProcessingJobs(wsId: string, filters?: Record<string, string>): Promise<DataProcessingJob[]> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters ?? {})) {
+      if (v) params.set(k, v);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs${qs}`;
+    const raw = await this.fetch<{ items?: unknown }>(endpoint);
+    return parseWithFallback<DataProcessingJob[]>(raw?.items ?? [], dataProcessingJobSchema.array(), [], { endpoint });
+  }
+
+  async getDataProcessingJob(wsId: string, jobId: string): Promise<DataProcessingJob> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/${encodeURIComponent(jobId)}`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const out = parseWithFallback<DataProcessingJob | null>(raw, dataProcessingJobSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid data processing job response");
+    return out;
+  }
+
+  async createDataProcessingJob(wsId: string, input: CreateDataProcessingJobInput): Promise<DataProcessingJob> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const out = parseWithFallback<DataProcessingJob | null>(raw, dataProcessingJobSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid create data processing job response");
+    return out;
+  }
+
+  async confirmDataProcessingJob(wsId: string, jobId: string): Promise<DataProcessingJob> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/${encodeURIComponent(jobId)}/confirm`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const out = parseWithFallback<DataProcessingJob | null>(raw, dataProcessingJobSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid confirm data processing job response");
+    return out;
+  }
+
+  async dismissDataProcessingJob(wsId: string, jobId: string): Promise<DataProcessingJob> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/${encodeURIComponent(jobId)}/dismiss`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const out = parseWithFallback<DataProcessingJob | null>(raw, dataProcessingJobSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid dismiss data processing job response");
+    return out;
+  }
+
+  async cancelDataProcessingJob(wsId: string, jobId: string): Promise<DataProcessingJob> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/data-jobs/${encodeURIComponent(jobId)}/cancel`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const out = parseWithFallback<DataProcessingJob | null>(raw, dataProcessingJobSchema.nullable(), null, { endpoint });
+    if (!out) throw new Error("Invalid cancel data processing job response");
+    return out;
+  }
+
+  async listMatchingModelsForAnnotationTask(
+    taskId: string,
+    opts?: { metricKey?: string; allowSuperset?: boolean },
+  ): Promise<ModelSelectionReport> {
+    const params = new URLSearchParams();
+    if (opts?.metricKey) params.set("metric_key", opts.metricKey);
+    if (opts?.allowSuperset !== undefined) params.set("allow_superset", String(opts.allowSuperset));
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const endpoint = `/api/annotation-tasks/${encodeURIComponent(taskId)}/matching-models${qs}`;
+    const raw = await this.fetch<unknown>(endpoint);
+    return parseWithFallback<ModelSelectionReport>(
+      raw,
+      modelSelectionReportSchema,
+      { selection_mode: "best_matching", selected: null, candidates: [], rejected_count: 0 },
+      { endpoint },
+    );
   }
 
   async listWorkspaceMcpServers(workspaceId: string): Promise<WorkspaceMcpServer[]> {

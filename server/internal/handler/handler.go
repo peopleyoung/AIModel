@@ -209,6 +209,7 @@ type RuntimeRecoveryNotifier interface {
 type Handler struct {
 	AssetTransfers         *service.AssetTransferService
 	AssetTraining          *service.AssetTrainingService
+	DataProcessing         *service.DataProcessingService
 	Queries                *db.Queries
 	ReadSelector           *dbreader.Selector
 	DB                     dbExecutor

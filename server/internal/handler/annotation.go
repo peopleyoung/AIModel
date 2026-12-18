@@ -30,6 +30,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/annotation"
+	"github.com/multica-ai/multica/server/pkg/dataprocess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -2170,6 +2171,76 @@ func (h *Handler) HarnessAnnotation(w http.ResponseWriter, r *http.Request) {
 			"mark_count": len(validated),
 			"source":     annotation.OriginAIDraft,
 		})
+
+	case "annotation_find_matching_models":
+		svc, ok := h.requireDataProcessingService(w)
+		if !ok {
+			return
+		}
+		var args struct {
+			TaskID        string `json:"task_id"`
+			MetricKey     string `json:"metric_key"`
+			AllowSuperset *bool  `json:"allow_superset"`
+		}
+		if err := json.Unmarshal(req.Arguments, &args); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid arguments")
+			return
+		}
+		tid, ok := parseUUIDOrBadRequest(w, args.TaskID, "task_id")
+		if !ok {
+			return
+		}
+		allowSuperset := true
+		if args.AllowSuperset != nil {
+			allowSuperset = *args.AllowSuperset
+		}
+		report, tRow, err := svc.FindMatchingModelsForTask(ctx, ws, tid, dataprocess.ModelMatchOptions{
+			SelectionMode: dataprocess.ModelSelectionBestMatching,
+			MetricKey:     strings.TrimSpace(args.MetricKey),
+			AllowSuperset: allowSuperset,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if snap != nil && snap.ProjectID != "" && uuidToString(tRow.ProjectID) != snap.ProjectID {
+			writeError(w, http.StatusForbidden, "task is outside the agent's bound project")
+			return
+		}
+		writeJSON(w, http.StatusOK, report)
+
+	case "annotation_propose_model_preannotate":
+		var args struct {
+			TaskID      string                         `json:"task_id"`
+			Params      service.ModelPreannotateParams `json:"params"`
+			Title       string                         `json:"title,omitempty"`
+			OperationID string                         `json:"operation_id,omitempty"`
+		}
+		if err := json.Unmarshal(req.Arguments, &args); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid arguments")
+			return
+		}
+		var boundProj pgtype.UUID
+		if snap != nil && snap.ProjectID != "" {
+			if pid, err := uuid.Parse(snap.ProjectID); err == nil {
+				boundProj = pgtype.UUID{Bytes: pid, Valid: true}
+			}
+		}
+		prmRaw, _ := json.Marshal(args.Params)
+		srcRaw, _ := json.Marshal(map[string]any{"task_id": args.TaskID})
+		row, code, msg := h.createDataJobRecord(r, ws, agent.ID, "agent", createDataJobInput{
+			JobType:                service.DataJobTypeModelPreannotate,
+			Title:                  args.Title,
+			SourceRefs:             srcRaw,
+			Params:                 prmRaw,
+			TargetAnnotationTaskID: args.TaskID,
+			OperationID:            args.OperationID,
+		}, boundProj, task.ChatSessionID, task.IssueID)
+		if msg != "" {
+			writeError(w, code, msg)
+			return
+		}
+		writeJSON(w, code, service.FormatDatasetProcessingJob(row))
 
 	default:
 		writeError(w, http.StatusForbidden, "unsupported annotation tool")

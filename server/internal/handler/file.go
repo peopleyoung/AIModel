@@ -33,9 +33,15 @@ var extContentTypes = map[string]string{
 	".mjs":  "application/javascript",
 	".json": "application/json",
 	".wasm": "application/wasm",
+	".mp4":  "video/mp4",
+	".mov":  "video/quicktime",
+	".avi":  "video/x-msvideo",
+	".mkv":  "video/x-matroska",
+	".webm": "video/webm",
 }
 
-const maxUploadSize = 100 << 20 // 100 MB
+const maxUploadSize = 1 << 30 // 1 GiB
+const maxUploadMemory = 32 << 20 // 32 MiB multipart RAM threshold; spills rest to temp disk
 
 const defaultAttachmentDownloadURLTTL = 30 * time.Minute
 
@@ -392,7 +398,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 
-	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+	if err := r.ParseMultipartForm(maxUploadMemory); err != nil {
 		writeError(w, http.StatusBadRequest, "file too large or invalid multipart form")
 		return
 	}
@@ -423,10 +429,28 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := io.ReadAll(file)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read file")
-		return
+	uploadSize := header.Size
+	var bufferedData []byte
+	streamUploader, canStream := h.Storage.(storage.StreamUploader)
+	if !canStream {
+		data, err := io.ReadAll(file)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "failed to read file")
+			return
+		}
+		bufferedData = data
+		uploadSize = int64(len(data))
+	} else if uploadSize <= 0 {
+		if end, err := file.Seek(0, io.SeekEnd); err == nil {
+			uploadSize = end
+			_, _ = file.Seek(0, io.SeekStart)
+		}
+	}
+	uploadFileBytes := func(key string) (string, error) {
+		if canStream {
+			return streamUploader.UploadStream(r.Context(), key, file, uploadSize, contentType, header.Filename)
+		}
+		return h.Storage.Upload(r.Context(), key, bufferedData, contentType, header.Filename)
 	}
 
 	// Generate a UUIDv7 to use as both the attachment ID and S3 key.
@@ -460,7 +484,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			UploaderID:   parseUUID(uploaderID),
 			Filename:     header.Filename,
 			ContentType:  contentType,
-			SizeBytes:    int64(len(data)),
+			SizeBytes:    uploadSize,
 		}
 
 		if issueID := r.FormValue("issue_id"); issueID != "" {
@@ -557,7 +581,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			params.ChatSessionID = task.ChatSessionID
 		}
 
-		link, err := h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+		link, err := uploadFileBytes(key)
 		if err != nil {
 			slog.Error("file upload failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "upload failed")
@@ -622,7 +646,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// No workspace context (e.g. avatar upload) — upload directly.
-	link, err := h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+	link, err := uploadFileBytes(key)
 	if err != nil {
 		slog.Error("file upload failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "upload failed")

@@ -74,6 +74,7 @@ import {
   DialogTrigger,
 } from "@multica/ui/components/ui/dialog";
 import { AppLink, useNavigation } from "../navigation";
+import { ModelPreannotateDialog } from "./model-preannotate-dialog";
 
 type ToolMode = "select" | "bbox" | "polygon" | "brush" | "eraser";
 
@@ -1419,6 +1420,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                 <Save className="mr-1 size-3.5" />
                 {saveItemMutation.isPending ? "自动保存中…" : dirty ? "立即保存" : "已自动保存"}
               </Button>
+              <ModelPreannotateDialog workspaceId={wsId} taskId={task.id} taskTitle={task.title} />
               <Button size="sm" variant="outline" disabled={submitTaskMutation.isPending} onClick={() => submitTaskMutation.mutate()}>
                 提交审核
               </Button>

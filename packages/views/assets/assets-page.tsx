@@ -14,6 +14,11 @@ import { AppLink, useNavigation } from "../navigation";
 import { useLocale, useT } from "../i18n";
 import { AssetField, AssetSelect, AssetStatuses, useAssetLabels } from "./asset-controls";
 import { AssetQuickImportDialog } from "./asset-quick-import";
+import {
+  DataProcessingJobsBanner,
+  DatasetMergeDialog,
+  VideoExtractDialog,
+} from "./data-processing-dialogs";
 
 const filterKeys = ["search", "kind", "publication", "format", "framework", "taskType", "verification", "review", "projectId", "tag", "sort"] as const;
 export function AssetsPage() {
@@ -37,8 +42,19 @@ export function AssetsPage() {
     nav.push(`${paths.assets()}${params.size ? `?${params}` : ""}`);
   };
   return <div className="flex min-h-0 flex-1 flex-col">
-    <CollectionPageHeader icon={Database} title={t($ => $.title)} actions={<AssetQuickImportDialog />} />
+    <CollectionPageHeader
+      icon={Database}
+      title={t($ => $.title)}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <VideoExtractDialog />
+          <DatasetMergeDialog />
+          <AssetQuickImportDialog />
+        </div>
+      }
+    />
     <div className="flex-1 overflow-auto p-4 md:p-6">
+      <DataProcessingJobsBanner />
       <AssetFiltersForm key={nav.searchParams.toString()} filters={filters} onApply={navigate} />
       {result.isPending ? <p role="status" className="py-8 text-body text-muted-foreground">{t($ => $.loading)}</p> : result.isError ?
         <CollectionPageState icon={Database} title={t($ => $.error)} role="alert" tone="destructive" actions={<Button variant="outline" onClick={() => result.refetch()}>{t($ => $.retry)}</Button>} /> :

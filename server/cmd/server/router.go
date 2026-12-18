@@ -1588,6 +1588,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/harness/attachment", h.HarnessReadAttachment)
 		r.Post("/tasks/{taskId}/harness/annotation", h.HarnessAnnotation)
 		r.Post("/tasks/{taskId}/harness/annotation/image", h.HarnessAnnotationImage)
+		r.Post("/tasks/{taskId}/harness/data-processing", h.HarnessDataProcessing)
 		r.Post("/tasks/{taskId}/harness/zip-inspect", h.HarnessInspectZipAttachment)
 		r.Post("/tasks/{taskId}/harness/capability-tools", h.HarnessCapabilityTools)
 		r.Post("/tasks/{taskId}/custom-mcp/{serverId}/credentials", h.ResolveCustomMCPCredentials)
@@ -1766,6 +1767,20 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/asset-training/runs", h.SubmitAssetTraining)
 					r.Get("/asset-training/runs/{runId}", h.GetAssetTraining)
 					r.Post("/asset-training/runs/{runId}/cancel", h.CancelAssetTraining)
+					r.Route("/data-jobs", func(r chi.Router) {
+						r.Get("/local-entries", h.ListDataLocalEntries)
+						r.Post("/probe-video", h.ProbeDataVideo)
+						r.Post("/analyze", h.AnalyzeDatasetQuality)
+						r.Post("/preview-merge", h.PreviewDatasetMerge)
+						r.Get("/", h.ListDataProcessingJobs)
+						r.Post("/", h.CreateDataProcessingJob)
+						r.Route("/{jobId}", func(r chi.Router) {
+							r.Get("/", h.GetDataProcessingJob)
+							r.Post("/confirm", h.ConfirmDataProcessingJob)
+							r.Post("/dismiss", h.DismissDataProcessingJob)
+							r.Post("/cancel", h.CancelDataProcessingJob)
+						})
+					})
 					r.Get("/asset-uploads", h.ListAssetUploads)
 					r.Route("/asset-uploads/{uploadId}", func(r chi.Router) {
 						r.Get("/", h.GetAssetUpload)
@@ -2101,6 +2116,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/", h.CreateAnnotationTask)
 				r.Route("/{taskId}", func(r chi.Router) {
 					r.Get("/", h.GetAnnotationTask)
+					r.Get("/matching-models", h.ListMatchingModelsForAnnotationTask)
 					r.Post("/confirm", h.ConfirmAnnotationTask)
 					r.Post("/cancel", h.CancelAnnotationTask)
 					r.Post("/submit", h.SubmitAnnotationTask)

@@ -12,6 +12,8 @@ import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
 import { issueKeys } from "../issues/queries";
 import { assetKeys } from "../assets/queries";
+import { annotationKeys } from "../annotations/queries";
+import { dataProcessingKeys } from "../data-processing/queries";
 import { projectKeys } from "../projects/queries";
 import { pinKeys } from "../pins/queries";
 import { autopilotKeys } from "../autopilots/queries";
@@ -828,6 +830,14 @@ export function useRealtimeSync(
       asset: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: assetKeys.all(wsId) });
+      },
+      data_job: () => {
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: dataProcessingKeys.all(wsId) });
+          qc.invalidateQueries({ queryKey: assetKeys.all(wsId) });
+          qc.invalidateQueries({ queryKey: annotationKeys.all(wsId) });
+        }
       },
       project: () => {
         const wsId = getCurrentWsId();

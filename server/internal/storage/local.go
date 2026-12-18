@@ -152,27 +152,7 @@ func (s *LocalStorage) DeleteKeys(ctx context.Context, keys []string) {
 }
 
 func (s *LocalStorage) Upload(ctx context.Context, key string, data []byte, contentType string, filename string) (string, error) {
-	dest := filepath.Join(s.uploadDir, key)
-	if err := writeAtomic(dest, bytes.NewReader(data)); err != nil {
-		return "", err
-	}
-	// Best-effort sidecar so ServeFile can restore the original filename in
-	// Content-Disposition. A failure here is logged but does not fail the
-	// upload — the file is still usable, just without the human-readable
-	// download name. Skip when there's no filename to preserve: a sidecar
-	// without a filename is dead weight, since ServeFile only reads it for
-	// that field.
-	if filename != "" {
-		body, _ := json.Marshal(localMeta{Filename: filename, ContentType: contentType})
-		if err := os.WriteFile(dest+metaSuffix, body, 0644); err != nil {
-			slog.Error("local storage meta write failed", "key", key, "error", err)
-		}
-	}
-
-	if s.baseURL != "" {
-		return fmt.Sprintf("%s/uploads/%s", s.baseURL, key), nil
-	}
-	return fmt.Sprintf("/uploads/%s", key), nil
+	return s.UploadStream(ctx, key, bytes.NewReader(data), int64(len(data)), contentType, filename)
 }
 
 func (s *LocalStorage) UploadStream(ctx context.Context, key string, data io.Reader, _ int64, contentType string, filename string) (string, error) {

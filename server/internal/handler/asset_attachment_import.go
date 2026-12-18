@@ -22,7 +22,7 @@ import (
 )
 
 const assetAttachmentPreviewTTL = 15 * time.Minute
-const assetAttachmentImportMaxBytes = int64(100 << 20)
+const assetAttachmentImportMaxBytes = int64(1 << 30)
 
 type assetAttachmentPreview struct {
 	Workspace   string                 `json:"workspace"`

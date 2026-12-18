@@ -37,7 +37,7 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 	}{
 		{
 			path:      "/mcp/annotation",
-			wantCount: 7,
+			wantCount: 9,
 			wantTools: []string{
 				"annotation_get_spec",
 				"annotation_list_tasks",
@@ -46,6 +46,8 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 				"annotation_propose_asset_import",
 				"annotation_propose_task",
 				"annotation_save_ai_draft",
+				"annotation_find_matching_models",
+				"annotation_propose_model_preannotate",
 			},
 		},
 		{
@@ -56,6 +58,22 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 				"asset_get",
 				"asset_list_versions",
 				"asset_get_lineage",
+			},
+		},
+		{
+			path:      "/mcp/data-processing",
+			wantCount: 10,
+			wantTools: []string{
+				"data_list_local_entries",
+				"data_probe_video",
+				"data_analyze_dataset",
+				"data_preview_merge",
+				"data_propose_merge",
+				"data_propose_augment",
+				"data_propose_extract_frames",
+				"data_propose_clean",
+				"data_list_jobs",
+				"data_get_job",
 			},
 		},
 	}

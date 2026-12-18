@@ -33,3 +33,9 @@ type Presigner interface {
 type DownloadPresigner interface {
 	PresignGetWithContentDisposition(ctx context.Context, key string, ttl time.Duration, contentDisposition string) (string, error)
 }
+
+// StreamUploader streams large files (e.g. up to 1 GiB videos) directly to
+// storage without buffering the full payload in memory.
+type StreamUploader interface {
+	UploadStream(ctx context.Context, key string, r io.Reader, size int64, contentType string, filename string) (string, error)
+}

@@ -21,6 +21,7 @@
     "./api/schema": "./api/schema.ts",
     "./api/schemas": "./api/schemas.ts",
     "./annotations": "./annotations/index.ts",
+    "./data-processing": "./data-processing/index.ts",
     "./api/ws-client": "./api/ws-client.ts",
     "./config": "./config/index.ts",
     "./auth": "./auth/index.ts",

@@ -3,7 +3,7 @@ ARG MULTICA_DEBIAN_MIRROR=mirrors.aliyun.com
 RUN if [ -n "$MULTICA_DEBIAN_MIRROR" ]; then \
       sed -i "s|deb.debian.org|${MULTICA_DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
     fi && \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata git bash libstdc++6 wget && rm -rf /var/lib/apt/lists/*
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata git bash libstdc++6 wget ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY bin/ ./
 COPY migrations/ ./migrations/

@@ -73,6 +73,7 @@ func NewServer(cfg Config) *Server {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("POST /mcp/annotation", s.handleSuite("data-annotation", AnnotationTools(), s.callAnnotationTool))
 	s.mux.HandleFunc("POST /mcp/assets", s.handleSuite("asset-catalog", AssetTools(), s.callAssetTool))
+	s.mux.HandleFunc("POST /mcp/data-processing", s.handleSuite("data-processing", DataProcessingTools(), s.callDataProcessingTool))
 	return s
 }
 
@@ -203,6 +204,42 @@ func AnnotationTools() []ToolDefinition {
 				},
 				"note": strProp("可选：预标注说明或置信度备注"),
 			}, []string{"task_id", "item_id", "marks"}),
+		},
+		{
+			Name:        "annotation_find_matching_models",
+			Description: "检索当前工作空间内与指定标注任务标签及几何类型兼容的已发布校验模型版本，按评估指标（如 mAP50_95、mAP50、F1）从高到低排序并推荐最优模型。",
+			Annotations: map[string]any{"readOnlyHint": true},
+			InputSchema: objSchema(map[string]any{
+				"task_id":        strProp("标注任务 UUID"),
+				"metric_key":     strProp("可选：优先排序的评估指标键名（默认按 mAP50_95 -> mAP50 -> F1 顺序）"),
+				"allow_superset": boolProp("可选：是否允许包含任务全部标签的超集模型参与候选（默认 true，且完全一致优先于超集）"),
+			}, []string{"task_id"}),
+		},
+		{
+			Name:        "annotation_propose_model_preannotate",
+			Description: "发起需人工确认的模型批量推理预标注提案：自动加载标签一致且评估结果最优的平台模型（或用户指定的特定模型版本）对任务图像执行批量推理，结果仅写入 AI 草稿层（ai_draft），绝不覆盖人工标注。",
+			InputSchema: objSchema(map[string]any{
+				"task_id": strProp("目标标注任务 UUID"),
+				"params": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"selection_mode":              strProp("选模模式：best_matching（自动选择标签一致且评估最优模型）或 explicit（指定具体模型）"),
+						"model_asset_id":              strProp("selection_mode=explicit 时指定的模型资产 UUID"),
+						"model_version_id":            strProp("可选：指定的具体模型版本 UUID"),
+						"metric_key":                  strProp("可选：优先评估指标键名"),
+						"allow_superset":              boolProp("可选：是否允许超集标签模型（默认 true）"),
+						"allow_partial_labels":        boolProp("可选：显式指定模型时是否允许仅覆盖部分任务标签"),
+						"label_mapping":               map[string]any{"type": "object", "description": "可选：模型类别名到标注任务标签 ID 的显式映射"},
+						"confidence_threshold":        map[string]any{"type": "number", "description": "置信度阈值（默认 0.25）"},
+						"iou_threshold":               map[string]any{"type": "number", "description": "NMS IoU 阈值（默认 0.45）"},
+						"max_detections":              map[string]any{"type": "integer", "description": "单图最大检测数（默认 100）"},
+						"scope":                       strProp("推理范围：unannotated_only | all_without_human_marks | specific_items"),
+						"overwrite_existing_ai_draft": boolProp("是否覆盖已有 AI 草稿（默认 false）"),
+					},
+				},
+				"title":        strProp("可选：提案标题"),
+				"operation_id": strProp("可选：幂等操作 ID"),
+			}, []string{"task_id"}),
 		},
 	}
 }

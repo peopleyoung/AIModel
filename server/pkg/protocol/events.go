@@ -2,7 +2,8 @@ package protocol
 
 // Event types for WebSocket communication between server, web clients, and daemon.
 const (
-	EventAssetChanged = "asset:changed"
+	EventAssetChanged   = "asset:changed"
+	EventDataJobUpdated = "data_job:updated"
 	// Issue events
 	EventIssueCreated            = "issue:created"
 	EventIssueUpdated            = "issue:updated"
