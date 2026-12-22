@@ -73,6 +73,11 @@ var corsAllowedHeaders = []string{
 	"If-Range",
 	"Range",
 	"X-Asset-Part-SHA256",
+	"X-Training-Worker-ID",
+	"X-Training-Worker-Generation",
+	"X-Training-Claim-Token",
+	"X-Training-Execution-Token",
+	"X-Training-Part-SHA256",
 	"X-Workspace-ID",
 	"X-Workspace-Slug",
 	"X-Request-ID",
@@ -1579,6 +1584,29 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	r.Get("/api/integrations/composio/callback", h.ComposioCallback)
 
 	// Daemon API routes (require daemon token or valid user token)
+	r.Route("/api/training-workers/v1", func(r chi.Router) {
+		r.Group(func(r chi.Router) {
+			r.Use(h.TrainingWorkerAuth)
+			r.Post("/register", h.TrainingWorkerHeartbeat)
+			r.Post("/heartbeat", h.TrainingWorkerHeartbeat)
+			r.Post("/claim", h.TrainingWorkerClaim)
+			r.Post("/jobs/{jobId}/lease", h.TrainingWorkerLease)
+			r.Post("/jobs/{jobId}/progress", h.TrainingWorkerStatus)
+			r.Post("/jobs/{jobId}/metrics", h.TrainingWorkerMetrics)
+			r.Post("/jobs/{jobId}/logs", h.TrainingWorkerLogs)
+			r.Post("/jobs/{jobId}/complete", h.TrainingWorkerComplete)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(h.TrainingExecutionAuth)
+			r.Get("/jobs/{jobId}/inputs/manifest", h.TrainingWorkerDatasetManifest)
+			r.Get("/jobs/{jobId}/inputs/files/{fileId}", h.TrainingWorkerDatasetFile)
+			r.Post("/jobs/{jobId}/outputs/sessions", h.TrainingWorkerOutputSession)
+			r.Post("/jobs/{jobId}/outputs/parts", h.TrainingWorkerOutputPart)
+			r.Post("/jobs/{jobId}/outputs/complete", h.TrainingWorkerOutputComplete)
+		})
+	})
+
+	// Daemon API routes (require daemon token or valid user token)
 	r.Route("/api/daemon", func(r chi.Router) {
 		r.Use(middleware.DaemonAuth(queries, patCache, daemonTokenCache, cloudPATVerifier))
 
@@ -1589,6 +1617,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/harness/annotation", h.HarnessAnnotation)
 		r.Post("/tasks/{taskId}/harness/annotation/image", h.HarnessAnnotationImage)
 		r.Post("/tasks/{taskId}/harness/data-processing", h.HarnessDataProcessing)
+		r.Post("/tasks/{taskId}/harness/training", h.HarnessTraining)
 		r.Post("/tasks/{taskId}/harness/zip-inspect", h.HarnessInspectZipAttachment)
 		r.Post("/tasks/{taskId}/harness/capability-tools", h.HarnessCapabilityTools)
 		r.Post("/tasks/{taskId}/custom-mcp/{serverId}/credentials", h.ResolveCustomMCPCredentials)
@@ -1762,6 +1791,21 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/capability-policies", h.ListWorkspaceCapabilityPolicies)
 					r.Get("/capability-audit", h.ListWorkspaceCapabilityAudit)
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
+					r.Get("/training/capabilities", h.TrainingCapabilities)
+					r.Get("/training/datasets", h.TrainingListDatasets)
+					r.Get("/training/workers", h.TrainingListWorkers)
+					r.Post("/training/workers", h.TrainingRegisterWorker)
+					r.Get("/training/workers/{workerId}", h.TrainingGetWorker)
+					r.Post("/training/workers/{workerId}/{action}", h.TrainingWorkerAction)
+					r.Post("/training/preflight", h.TrainingPreflight)
+					r.Get("/training/jobs", h.TrainingListJobs)
+					r.Post("/training/jobs", h.TrainingCreateProposal)
+					r.Get("/training/jobs/{jobId}", h.TrainingGetJob)
+					r.Post("/training/jobs/{jobId}/{action}", h.TrainingJobAction)
+					r.Get("/training/jobs/{jobId}/metrics", h.TrainingJobMetrics)
+					r.Get("/training/jobs/{jobId}/logs", h.TrainingJobLogs)
+					r.Post("/training/jobs/{jobId}/cancel-proposals/{proposalId}/{action}", h.TrainingCancelProposalAction)
+					r.Post("/datasets/{assetId}/versions/{versionId}/training", h.TrainingCreateDatasetJob)
 					r.Get("/asset-training/capabilities", h.AssetTrainingCapabilities)
 					r.Get("/asset-training/runs", h.ListAssetTraining)
 					r.Post("/asset-training/runs", h.SubmitAssetTraining)

@@ -40,6 +40,7 @@ type AssetMetadata struct {
 	Format            string             `json:"format,omitempty"`
 	Framework         string             `json:"framework,omitempty"`
 	TaskType          string             `json:"task_type,omitempty"`
+	InputSize         int32              `json:"input_size,omitempty"`
 	SampleCount       *int64             `json:"sample_count,omitempty"`
 	Classes           []string           `json:"classes,omitempty"`
 	Split             string             `json:"split,omitempty"`

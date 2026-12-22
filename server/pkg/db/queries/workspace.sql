@@ -96,7 +96,29 @@ SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE;
 -- tables the DELETE below sweeps — they are not cleaned up implicitly. Remove
 -- their workspace-owned rows here so they commit or roll back atomically with
 -- the workspace row.
-WITH queued_asset_cleanup AS (
+WITH queued_training_cleanup AS (
+ INSERT INTO asset_cleanup_intent (id,workspace_id,store_id,object_key,backend_upload_id,not_before)
+ SELECT u.id,u.workspace_id,u.store_id,u.object_key,u.backend_upload_id,now()+interval '30 days'
+ FROM training_artifact_upload u WHERE u.workspace_id=$1
+ AND NOT EXISTS (SELECT 1 FROM asset_object_receipt r WHERE r.store_id=u.store_id AND r.object_key=u.object_key AND r.deleted_at IS NULL)
+ ON CONFLICT (id) DO NOTHING
+), cleared_dataset_processing_jobs AS (
+ DELETE FROM dataset_processing_job WHERE workspace_id=$1
+), cleared_training_parts AS (
+ DELETE FROM training_artifact_upload_part WHERE workspace_id=$1
+), cleared_training_uploads AS (
+ DELETE FROM training_artifact_upload WHERE workspace_id=$1
+), cleared_training_metrics AS (
+ DELETE FROM training_job_metric WHERE workspace_id=$1
+), cleared_training_logs AS (
+ DELETE FROM training_job_log WHERE workspace_id=$1
+), cleared_training_cancel_proposals AS (
+ DELETE FROM training_cancel_proposal WHERE workspace_id=$1
+), cleared_training_jobs AS (
+ DELETE FROM training_job WHERE workspace_id=$1
+), cleared_training_workers AS (
+ DELETE FROM training_worker WHERE workspace_id=$1
+), queued_asset_cleanup AS (
  INSERT INTO asset_cleanup_intent (id,workspace_id,store_id,object_key,backend_upload_id,not_before)
  SELECT u.id,u.workspace_id,u.store_id,u.object_key,u.backend_upload_id,now()+interval '30 days'
  FROM asset_upload_session u WHERE u.workspace_id=$1

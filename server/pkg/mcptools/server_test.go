@@ -76,6 +76,11 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 				"data_get_job",
 			},
 		},
+		{
+			path:      "/mcp/training",
+			wantCount: 11,
+			wantTools: trainingToolNames,
+		},
 	}
 
 	for _, tc := range cases {

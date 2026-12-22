@@ -24,6 +24,7 @@ const (
 	ModeStrictAllowlist = "strict_allowlist"
 
 	PolicyDataAnnotationV1 = "data-annotation-v1"
+	PolicyModelTrainingV1  = "model-training-v1"
 )
 
 //go:embed builtins/*.yaml
@@ -601,6 +602,8 @@ func (s Snapshot) AllowsRouteForTask(method, path, taskIssueID string) bool {
 			return true
 		case "annotation-tasks":
 			return legacyWorkspaceAll || hasRule("/api/workspaces/*/annotation-tasks", false)
+		case "training":
+			return hasRule("/api/workspaces/*/training", false)
 		}
 		return false
 	}

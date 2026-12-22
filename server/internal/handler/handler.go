@@ -210,6 +210,7 @@ type Handler struct {
 	AssetTransfers         *service.AssetTransferService
 	AssetTraining          *service.AssetTrainingService
 	DataProcessing         *service.DataProcessingService
+	Training               *service.TrainingService
 	Queries                *db.Queries
 	ReadSelector           *dbreader.Selector
 	DB                     dbExecutor

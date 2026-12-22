@@ -1,0 +1,74 @@
+schema_version: 2
+policy_id: model-training-v1
+domain: model_training
+mode: strict_allowlist
+title: 模型训练专员能力边界
+description: >-
+  仅允许读取已发布审核数据集、读取模型与算力节点、预检固定 YOLO 配方、
+  提交需要人工确认的训练提案以及读取训练进度。禁止 Shell、任意文件写入、
+  任意外部 MCP、直接确认入队、直接发布资产和人工审核操作。
+
+sandbox:
+  shell: false
+  write_files: false
+  read_files: false
+  skills: false
+  external_mcp: false
+  generic_multica_request: false
+
+scope:
+  workspace_bound: true
+  project_scope: all
+  asset_kinds:
+    - dataset
+    - model
+
+allowed_builtin_tools: []
+
+allowed_custom_tools:
+  - server: training
+    tools:
+      - name: training_list_datasets
+        max_calls: 30
+      - name: training_get_dataset
+        max_calls: 60
+      - name: training_list_workers
+        max_calls: 20
+      - name: training_get_capabilities
+        max_calls: 20
+      - name: training_preview_recipe
+        max_calls: 30
+      - name: training_list_jobs
+        max_calls: 40
+      - name: training_get_job
+        max_calls: 80
+      - name: training_get_logs
+        max_calls: 40
+      - name: training_get_metrics
+        max_calls: 80
+      - name: training_propose_job
+        max_calls: 10
+      - name: training_propose_cancel
+        max_calls: 10
+  - server: asset-catalog
+    tools:
+      - name: asset_search
+        max_calls: 30
+      - name: asset_get
+        max_calls: 60
+      - name: asset_list_versions
+        max_calls: 30
+      - name: asset_get_lineage
+        max_calls: 30
+
+state_guards:
+  forbid_asset_direct_write: true
+  forbid_human_mark_overwrite: true
+  forbid_review_actions: true
+  allowed_geometry_types:
+    - bbox
+    - polygon
+    - mask
+  require_human_confirmations:
+    - training_propose_job
+    - training_propose_cancel

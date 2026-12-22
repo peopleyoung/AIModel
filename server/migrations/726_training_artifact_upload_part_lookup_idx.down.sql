@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS training_artifact_upload_part_lookup_idx;

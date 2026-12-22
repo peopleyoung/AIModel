@@ -2028,6 +2028,159 @@ type TaskUsageHourlyRollupState struct {
 	LastError         pgtype.Text        `json:"last_error"`
 }
 
+type TrainingArtifactUpload struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	JobID           pgtype.UUID        `json:"job_id"`
+	FileID          pgtype.UUID        `json:"file_id"`
+	RelativePath    string             `json:"relative_path"`
+	Role            string             `json:"role"`
+	StoreID         string             `json:"store_id"`
+	ObjectKey       string             `json:"object_key"`
+	ExpectedSize    int64              `json:"expected_size"`
+	ExpectedSha256  string             `json:"expected_sha256"`
+	PartSize        int64              `json:"part_size"`
+	PartCount       int32              `json:"part_count"`
+	State           string             `json:"state"`
+	BackendUploadID string             `json:"backend_upload_id"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+	CleanedAt       pgtype.Timestamptz `json:"cleaned_at"`
+}
+
+type TrainingArtifactUploadPart struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	UploadID    pgtype.UUID        `json:"upload_id"`
+	PartNumber  int32              `json:"part_number"`
+	SizeBytes   int64              `json:"size_bytes"`
+	Sha256      string             `json:"sha256"`
+	Etag        string             `json:"etag"`
+	State       string             `json:"state"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TrainingCancelProposal struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	JobID       pgtype.UUID        `json:"job_id"`
+	Version     int64              `json:"version"`
+	Status      string             `json:"status"`
+	Reason      string             `json:"reason"`
+	ProposedBy  pgtype.UUID        `json:"proposed_by"`
+	ProposedAt  pgtype.Timestamptz `json:"proposed_at"`
+	ConfirmedBy pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
+	RejectedBy  pgtype.UUID        `json:"rejected_by"`
+	RejectedAt  pgtype.Timestamptz `json:"rejected_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TrainingJob struct {
+	ID                      pgtype.UUID        `json:"id"`
+	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
+	ProjectID               pgtype.UUID        `json:"project_id"`
+	AssetTrainingRunID      pgtype.UUID        `json:"asset_training_run_id"`
+	Version                 int64              `json:"version"`
+	AttemptCount            int32              `json:"attempt_count"`
+	MaxAttempts             int32              `json:"max_attempts"`
+	OperationID             string             `json:"operation_id"`
+	Status                  string             `json:"status"`
+	Priority                int32              `json:"priority"`
+	AutoQueue               bool               `json:"auto_queue"`
+	Title                   string             `json:"title"`
+	Recipe                  []byte             `json:"recipe"`
+	RecipeDigest            string             `json:"recipe_digest"`
+	DatasetAssetID          pgtype.UUID        `json:"dataset_asset_id"`
+	DatasetVersionID        pgtype.UUID        `json:"dataset_version_id"`
+	DatasetManifestDigest   string             `json:"dataset_manifest_digest"`
+	BaseModelAssetID        pgtype.UUID        `json:"base_model_asset_id"`
+	BaseModelVersionID      pgtype.UUID        `json:"base_model_version_id"`
+	OutputAssetID           pgtype.UUID        `json:"output_asset_id"`
+	OutputVersionID         pgtype.UUID        `json:"output_version_id"`
+	CreatedBy               pgtype.UUID        `json:"created_by"`
+	CreatedByType           string             `json:"created_by_type"`
+	ChatSessionID           pgtype.UUID        `json:"chat_session_id"`
+	IssueID                 pgtype.UUID        `json:"issue_id"`
+	ConfirmedBy             pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt             pgtype.Timestamptz `json:"confirmed_at"`
+	WorkerID                pgtype.UUID        `json:"worker_id"`
+	ClaimToken              pgtype.UUID        `json:"claim_token"`
+	LeaseUntil              pgtype.Timestamptz `json:"lease_until"`
+	ExecutionTokenHash      string             `json:"execution_token_hash"`
+	ExecutionTokenExpiresAt pgtype.Timestamptz `json:"execution_token_expires_at"`
+	AllocatedGpuIndices     []int32            `json:"allocated_gpu_indices"`
+	AllocatedGpuUuids       []string           `json:"allocated_gpu_uuids"`
+	ProgressCurrent         int32              `json:"progress_current"`
+	ProgressTotal           int32              `json:"progress_total"`
+	ProgressStage           string             `json:"progress_stage"`
+	CurrentEpoch            int32              `json:"current_epoch"`
+	TotalEpochs             int32              `json:"total_epochs"`
+	LastMetricSeq           int64              `json:"last_metric_seq"`
+	LastLogSeq              int64              `json:"last_log_seq"`
+	Result                  []byte             `json:"result"`
+	ErrorCode               string             `json:"error_code"`
+	ErrorMessage            string             `json:"error_message"`
+	CancelReason            string             `json:"cancel_reason"`
+	CancelRequestedAt       pgtype.Timestamptz `json:"cancel_requested_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	StartedAt               pgtype.Timestamptz `json:"started_at"`
+	FinishedAt              pgtype.Timestamptz `json:"finished_at"`
+}
+
+type TrainingJobLog struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	JobID       pgtype.UUID        `json:"job_id"`
+	Sequence    int64              `json:"sequence"`
+	Level       string             `json:"level"`
+	Stage       string             `json:"stage"`
+	Message     string             `json:"message"`
+	Metadata    []byte             `json:"metadata"`
+	RecordedAt  pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type TrainingJobMetric struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	JobID       pgtype.UUID        `json:"job_id"`
+	Sequence    int64              `json:"sequence"`
+	Epoch       int32              `json:"epoch"`
+	Step        int32              `json:"step"`
+	Split       string             `json:"split"`
+	MetricName  string             `json:"metric_name"`
+	MetricValue float64            `json:"metric_value"`
+	Unit        string             `json:"unit"`
+	Payload     []byte             `json:"payload"`
+	RecordedAt  pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type TrainingWorker struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	NodeName        string             `json:"node_name"`
+	Hostname        string             `json:"hostname"`
+	State           string             `json:"state"`
+	TokenHash       string             `json:"token_hash"`
+	TokenPrefix     string             `json:"token_prefix"`
+	TokenGeneration int32              `json:"token_generation"`
+	ProtocolVersion int32              `json:"protocol_version"`
+	WorkerVersion   string             `json:"worker_version"`
+	Labels          []byte             `json:"labels"`
+	Hardware        []byte             `json:"hardware"`
+	GpuCount        int32              `json:"gpu_count"`
+	MaxParallelJobs int32              `json:"max_parallel_jobs"`
+	LastHeartbeatAt pgtype.Timestamptz `json:"last_heartbeat_at"`
+	LastClaimAt     pgtype.Timestamptz `json:"last_claim_at"`
+	RegisteredAt    pgtype.Timestamptz `json:"registered_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `json:"id"`
 	Name                    string             `json:"name"`

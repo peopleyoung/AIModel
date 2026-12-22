@@ -1,0 +1,318 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/trainingrecipe"
+)
+
+type CanonicalTrainingRecipe = trainingrecipe.Recipe
+
+type TrainingManifestFile struct {
+	FileID       pgtype.UUID `json:"file_id"`
+	RelativePath string      `json:"rel_path"`
+	Size         int64       `json:"size"`
+	SHA256       string      `json:"sha256"`
+	Role         string      `json:"role"`
+	Split        string      `json:"split,omitempty"`
+	StoreID      string      `json:"-"`
+	ObjectKey    string      `json:"-"`
+}
+
+type TrainingDatasetManifest struct {
+	AssetID             pgtype.UUID            `json:"asset_id"`
+	VersionID           pgtype.UUID            `json:"version_id"`
+	ManifestDigest      string                 `json:"manifest_digest"`
+	SplitManifestDigest string                 `json:"split_manifest_digest"`
+	Classes             []string               `json:"classes"`
+	Files               []TrainingManifestFile `json:"files"`
+}
+
+type TrainingEstimate struct {
+	GPUMemoryBytes  int64 `json:"gpu_memory_bytes"`
+	CPUCount        int32 `json:"cpu_count"`
+	DiskBytes       int64 `json:"disk_bytes"`
+	TimeoutSeconds  int64 `json:"timeout_seconds"`
+	MatchingWorkers int   `json:"matching_workers"`
+}
+
+type TrainingPreflight struct {
+	NormalizedRecipe      CanonicalTrainingRecipe `json:"normalized_recipe"`
+	RecipeDigest          string                  `json:"recipe_digest"`
+	DatasetManifestDigest string                  `json:"dataset_manifest_digest"`
+	SplitManifestDigest   string                  `json:"split_manifest_digest"`
+	Warnings              []string                `json:"warnings"`
+	Errors                []string                `json:"errors"`
+	Estimate              TrainingEstimate        `json:"estimate"`
+	Manifest              TrainingDatasetManifest `json:"-"`
+}
+
+type TrainingDatasetView struct {
+	AssetID            pgtype.UUID `json:"asset_id"`
+	VersionID          pgtype.UUID `json:"version_id"`
+	Name               string      `json:"name"`
+	VersionLabel       string      `json:"version_label"`
+	PublicationStatus  string      `json:"publication_status"`
+	VerificationStatus string      `json:"verification_status"`
+	ReviewStatus       string      `json:"review_status"`
+	TaskType           string      `json:"task_type"`
+	Split              string      `json:"split,omitempty"`
+	ManifestDigest     string      `json:"manifest_digest"`
+	Classes            []string    `json:"classes"`
+	SampleCount        int         `json:"sample_count"`
+	Eligible           bool        `json:"eligible"`
+	BlockingReasons    []string    `json:"blocking_reasons"`
+}
+
+func (s *TrainingService) ListDatasets(ctx context.Context, ws, project, cursor pgtype.UUID, limit int32) ([]TrainingDatasetView, error) {
+	if limit < 1 || limit > 100 {
+		return nil, ErrTrainingInvalid
+	}
+	versions, err := s.Queries.ListTrainingDatasetVersions(ctx, db.ListTrainingDatasetVersionsParams{WorkspaceID: ws, ProjectID: project, Cursor: cursor, PageLimit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TrainingDatasetView, 0, len(versions))
+	for _, v := range versions {
+		a, err := s.Queries.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: v.AssetID})
+		if err != nil {
+			return nil, err
+		}
+		var metadata AssetMetadata
+		_ = json.Unmarshal(v.Metadata, &metadata)
+		item := TrainingDatasetView{AssetID: v.AssetID, VersionID: v.ID, Name: a.Name, VersionLabel: v.Label, PublicationStatus: v.PublicationStatus, VerificationStatus: v.VerificationStatus, ReviewStatus: v.ReviewStatus, TaskType: metadata.TaskType, Split: metadata.Split, ManifestDigest: v.ManifestDigest.String, Classes: metadata.Classes, BlockingReasons: []string{}}
+		files, err := s.Queries.ListTrainingDatasetFiles(ctx, db.ListTrainingDatasetFilesParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
+		if err != nil {
+			return nil, err
+		}
+		item.SampleCount = len(files)
+		if v.PublicationStatus != "published" {
+			item.BlockingReasons = append(item.BlockingReasons, "not_published")
+		}
+		if v.VerificationStatus != "verified" {
+			item.BlockingReasons = append(item.BlockingReasons, "not_verified")
+		}
+		if v.ReviewStatus != "approved" {
+			item.BlockingReasons = append(item.BlockingReasons, "not_approved")
+		}
+		if !v.ManifestDigest.Valid || !trainingDigestValid(v.ManifestDigest.String) {
+			item.BlockingReasons = append(item.BlockingReasons, "manifest_missing")
+		}
+		if len(metadata.Classes) == 0 {
+			item.BlockingReasons = append(item.BlockingReasons, "classes_missing")
+		}
+		item.Eligible = len(item.BlockingReasons) == 0
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (s *TrainingService) GetDataset(ctx context.Context, ws, project, assetID, versionID pgtype.UUID) (TrainingDatasetView, TrainingDatasetManifest, error) {
+	v, err := s.Queries.GetTrainingDatasetVersion(ctx, db.GetTrainingDatasetVersionParams{WorkspaceID: ws, ID: versionID})
+	if err != nil {
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, err
+	}
+	if v.AssetID != assetID {
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, ErrTrainingDatasetIneligible
+	}
+	a, err := s.Queries.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: assetID})
+	if err != nil {
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, err
+	}
+	if project.Valid && a.ProjectID != project {
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, ErrTrainingForbidden
+	}
+	var metadata AssetMetadata
+	_ = json.Unmarshal(v.Metadata, &metadata)
+	files, err := s.Queries.ListTrainingDatasetFiles(ctx, db.ListTrainingDatasetFilesParams{WorkspaceID: ws, AssetID: assetID, VersionID: versionID})
+	if err != nil {
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, err
+	}
+	item := TrainingDatasetView{AssetID: assetID, VersionID: versionID, Name: a.Name, VersionLabel: v.Label, PublicationStatus: v.PublicationStatus, VerificationStatus: v.VerificationStatus, ReviewStatus: v.ReviewStatus, TaskType: metadata.TaskType, Split: metadata.Split, ManifestDigest: v.ManifestDigest.String, Classes: metadata.Classes, SampleCount: len(files), BlockingReasons: []string{}}
+	if v.PublicationStatus != "published" {
+		item.BlockingReasons = append(item.BlockingReasons, "not_published")
+	}
+	if v.VerificationStatus != "verified" {
+		item.BlockingReasons = append(item.BlockingReasons, "not_verified")
+	}
+	if v.ReviewStatus != "approved" {
+		item.BlockingReasons = append(item.BlockingReasons, "not_approved")
+	}
+	if !v.ManifestDigest.Valid {
+		item.BlockingReasons = append(item.BlockingReasons, "manifest_missing")
+	}
+	item.Eligible = len(item.BlockingReasons) == 0
+	receipts, err := s.Queries.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: assetID, VersionID: versionID})
+	if err != nil {
+		return item, TrainingDatasetManifest{}, err
+	}
+	manifest := TrainingDatasetManifest{AssetID: assetID, VersionID: versionID, ManifestDigest: v.ManifestDigest.String, Classes: metadata.Classes, Files: []TrainingManifestFile{}}
+	for _, f := range files {
+		for _, receipt := range receipts {
+			if receipt.FileID == f.ID {
+				manifest.Files = append(manifest.Files, TrainingManifestFile{FileID: f.ID, RelativePath: f.RelativePath, Size: f.SizeBytes.Int64, SHA256: f.Sha256.String, Role: f.Role, StoreID: receipt.StoreID, ObjectKey: receipt.ObjectKey})
+			}
+		}
+	}
+	return item, manifest, nil
+}
+
+func (s *TrainingService) Preflight(ctx context.Context, ws, project pgtype.UUID, raw json.RawMessage) (TrainingPreflight, error) {
+	return s.preflight(ctx, s.Queries, ws, project, raw)
+}
+
+func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, project pgtype.UUID, raw json.RawMessage) (TrainingPreflight, error) {
+	out := TrainingPreflight{Warnings: []string{}, Errors: []string{}}
+	r, digest, err := trainingrecipe.Normalize(raw)
+	if err != nil {
+		return out, ErrTrainingInvalid
+	}
+	version, _ := util.ParseUUID(r.DatasetVersionID)
+	v, err := q.GetTrainingDatasetVersion(ctx, db.GetTrainingDatasetVersionParams{WorkspaceID: ws, ID: version})
+	if err != nil {
+		return out, err
+	}
+	a, err := q.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: v.AssetID})
+	if err != nil {
+		return out, err
+	}
+	if project.Valid && a.ProjectID != project {
+		return out, ErrTrainingForbidden
+	}
+	if v.PublicationStatus != "published" || v.VerificationStatus != "verified" || v.ReviewStatus != "approved" || !v.ManifestDigest.Valid || !trainingDigestValid(v.ManifestDigest.String) {
+		return out, ErrTrainingDatasetIneligible
+	}
+	files, err := q.ListTrainingDatasetFiles(ctx, db.ListTrainingDatasetFilesParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
+	if err != nil {
+		return out, err
+	}
+	receipts, err := q.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
+	if err != nil {
+		return out, err
+	}
+	actual, verified, err := assetManifest("dataset", v.Metadata, files, receipts)
+	if err != nil || !verified || actual != v.ManifestDigest.String || len(files) == 0 {
+		return out, ErrTrainingDatasetIneligible
+	}
+	var metadata AssetMetadata
+	if json.Unmarshal(v.Metadata, &metadata) != nil || len(metadata.Classes) == 0 {
+		return out, ErrTrainingDatasetIneligible
+	}
+	if metadata.TaskType != "" && metadata.TaskType != r.TaskType {
+		return out, ErrTrainingDatasetIneligible
+	}
+	manifest := TrainingDatasetManifest{AssetID: v.AssetID, VersionID: v.ID, ManifestDigest: actual, Classes: metadata.Classes, Files: []TrainingManifestFile{}}
+	byFile := map[pgtype.UUID]db.AssetObjectReceipt{}
+	for _, receipt := range receipts {
+		byFile[receipt.FileID] = receipt
+	}
+	var size int64
+	for _, file := range files {
+		receipt, ok := byFile[file.ID]
+		if !ok || s.Store == nil || receipt.StoreID != s.Store.ID() || !safeTrainingPath(file.RelativePath) {
+			return out, ErrTrainingDatasetIneligible
+		}
+		manifest.Files = append(manifest.Files, TrainingManifestFile{FileID: file.ID, RelativePath: file.RelativePath, Size: file.SizeBytes.Int64, SHA256: file.Sha256.String, Role: file.Role, StoreID: receipt.StoreID, ObjectKey: receipt.ObjectKey})
+		size += file.SizeBytes.Int64
+	}
+	manifest.Files, manifest.SplitManifestDigest = splitTrainingManifest(actual, r.Split, manifest.Files)
+	if r.BaseModelVersionID != nil {
+		id, _ := util.ParseUUID(*r.BaseModelVersionID)
+		assetID, e := q.GetTrainingVersionAsset(ctx, db.GetTrainingVersionAssetParams{WorkspaceID: ws, ID: id})
+		if e != nil {
+			return out, e
+		}
+		base, e := q.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: assetID})
+		if e != nil {
+			return out, e
+		}
+		bv, e := q.GetAssetVersion(ctx, db.GetAssetVersionParams{WorkspaceID: ws, AssetID: assetID, ID: id})
+		if e != nil {
+			return out, e
+		}
+		if base.Kind != "model" || base.ArchivedAt.Valid || (project.Valid && base.ProjectID != project) || bv.PublicationStatus != "published" || bv.VerificationStatus != "verified" || bv.ReviewStatus == "rejected" {
+			return out, ErrTrainingDatasetIneligible
+		}
+	}
+	workers, err := q.ListTrainingWorkers(ctx, ws)
+	if err != nil {
+		return out, err
+	}
+	matching := 0
+	for _, worker := range workers {
+		if worker.State == "active" && worker.LastHeartbeatAt.Valid && worker.LastHeartbeatAt.Time.After(s.now().Add(-trainingOfflineAfter)) {
+			active, activeErr := q.ListWorkerActiveTrainingJobs(ctx, db.ListWorkerActiveTrainingJobsParams{WorkspaceID: ws, WorkerID: worker.ID})
+			if activeErr != nil {
+				return out, activeErr
+			}
+			if len(active) >= int(worker.MaxParallelJobs) {
+				continue
+			}
+			used := make([]int32, 0, len(active))
+			for _, job := range active {
+				used = append(used, job.AllocatedGpuIndices...)
+			}
+			var hw TrainingHardware
+			var labels map[string]string
+			_ = json.Unmarshal(worker.Hardware, &hw)
+			_ = json.Unmarshal(worker.Labels, &labels)
+			if _, _, ok := allocateTrainingGPUs(hw, used, r, labels); ok {
+				matching++
+			}
+		}
+	}
+	if matching == 0 {
+		out.Warnings = append(out.Warnings, "no_online_worker")
+	}
+	out.NormalizedRecipe = r
+	out.RecipeDigest = digest
+	out.Manifest = manifest
+	out.DatasetManifestDigest = actual
+	out.SplitManifestDigest = manifest.SplitManifestDigest
+	out.Estimate = TrainingEstimate{GPUMemoryBytes: trainingMinMemory(r), CPUCount: 4 * r.Resources.GPUCount, DiskBytes: size*2 + (1 << 30), TimeoutSeconds: r.Resources.TimeoutSeconds, MatchingWorkers: matching}
+	return out, nil
+}
+
+func splitTrainingManifest(manifestDigest string, split trainingrecipe.Split, files []TrainingManifestFile) ([]TrainingManifestFile, string) {
+	out := append([]TrainingManifestFile(nil), files...)
+	orderKey := make(map[pgtype.UUID]string, len(out))
+	for i := range out {
+		seeded := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", split.Seed, out[i].SHA256)))
+		orderKey[out[i].FileID] = string(seeded[:])
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if orderKey[out[i].FileID] != orderKey[out[j].FileID] {
+			return orderKey[out[i].FileID] < orderKey[out[j].FileID]
+		}
+		return out[i].RelativePath < out[j].RelativePath
+	})
+	for i := range out {
+		fraction := (float64(i) + 0.5) / float64(max(len(out), 1))
+		if fraction < split.Train {
+			out[i].Split = "train"
+		} else if fraction < split.Train+split.Val {
+			out[i].Split = "val"
+		} else {
+			out[i].Split = "test"
+		}
+	}
+	splitInput := struct {
+		Manifest string                 `json:"manifest"`
+		Split    trainingrecipe.Split   `json:"split"`
+		Files    []TrainingManifestFile `json:"files"`
+	}{manifestDigest, split, out}
+	return out, trainingrecipe.Digest(trainingJSON(splitInput))
+}
+
+func safeTrainingPath(p string) bool {
+	return p != "" && len(p) <= 512 && p == path.Clean(p) && p != "." && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "../") && !strings.ContainsAny(p, "\\:\x00\r\n")
+}

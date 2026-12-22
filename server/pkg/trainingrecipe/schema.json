@@ -1,0 +1,214 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "framework",
+    "task_type",
+    "model_spec",
+    "dataset_version_id",
+    "split",
+    "hyperparameters",
+    "resources"
+  ],
+  "properties": {
+    "framework": {
+      "const": "ultralytics"
+    },
+    "task_type": {
+      "enum": [
+        "yolo_detect",
+        "yolo_seg"
+      ]
+    },
+    "model_spec": {
+      "enum": [
+        "yolo11n",
+        "yolo11s",
+        "yolo11m",
+        "yolo11l",
+        "yolov8n",
+        "yolov8s",
+        "yolov8m",
+        "yolov8l"
+      ]
+    },
+    "pretrained": {
+      "type": "boolean",
+      "default": true
+    },
+    "pretrained_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dataset_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "base_model_version_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "split": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "train",
+        "val",
+        "test",
+        "seed"
+      ],
+      "properties": {
+        "train": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "val": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "test": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "hyperparameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epochs",
+        "batch",
+        "imgsz",
+        "optimizer",
+        "seed"
+      ],
+      "properties": {
+        "epochs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "batch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "imgsz": {
+          "type": "integer",
+          "enum": [
+            320,
+            416,
+            512,
+            640,
+            960,
+            1280
+          ]
+        },
+        "optimizer": {
+          "enum": [
+            "auto",
+            "SGD",
+            "Adam",
+            "AdamW"
+          ]
+        },
+        "lr0": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1
+        },
+        "lrf": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 1
+        },
+        "momentum": {
+          "type": "number",
+          "minimum": 0.6,
+          "maximum": 0.99
+        },
+        "weight_decay": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.1
+        },
+        "warmup_epochs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "patience": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "amp": {
+          "type": "boolean"
+        },
+        "cache": {
+          "enum": [
+            false,
+            "disk"
+          ]
+        },
+        "freeze": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "dropout": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gpu_count",
+        "timeout_seconds"
+      ],
+      "properties": {
+        "gpu_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "node_selector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 604800
+        }
+      }
+    }
+  }
+}

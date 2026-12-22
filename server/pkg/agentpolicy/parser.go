@@ -56,23 +56,23 @@ var (
 	toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
 
 	strictBuiltinToolCatalog = map[string]struct{}{
-		"read_attachment":                 {},
-		"inspect_zip_attachment":          {},
-		"list_workspace_members":          {},
-		"asset_search":                    {},
-		"asset_get":                       {},
-		"asset_list_versions":             {},
-		"asset_get_lineage":               {},
-		"multica_read_attachment":         {},
-		"multica_inspect_zip_attachment":  {},
-		"multica_list_members":            {},
-		"multica_search_assets":           {},
-		"multica_get_asset":               {},
-		"multica_list_asset_versions":     {},
-		"annotation_get_spec":             {},
-		"annotation_list_tasks":           {},
-		"annotation_get_task":             {},
-		"annotation_read_image":           {},
+		"read_attachment":                      {},
+		"inspect_zip_attachment":               {},
+		"list_workspace_members":               {},
+		"asset_search":                         {},
+		"asset_get":                            {},
+		"asset_list_versions":                  {},
+		"asset_get_lineage":                    {},
+		"multica_read_attachment":              {},
+		"multica_inspect_zip_attachment":       {},
+		"multica_list_members":                 {},
+		"multica_search_assets":                {},
+		"multica_get_asset":                    {},
+		"multica_list_asset_versions":          {},
+		"annotation_get_spec":                  {},
+		"annotation_list_tasks":                {},
+		"annotation_get_task":                  {},
+		"annotation_read_image":                {},
 		"annotation_propose_asset_import":      {},
 		"annotation_propose_task":              {},
 		"annotation_save_ai_draft":             {},
@@ -96,6 +96,7 @@ var (
 	// reservedBuiltinPolicyIDs prevents custom policies from shadowing built-in templates.
 	reservedBuiltinPolicyIDs = map[string]struct{}{
 		PolicyDataAnnotationV1: {},
+		PolicyModelTrainingV1:  {},
 	}
 )
 
@@ -788,7 +789,7 @@ func allGrantedToolNames(p Policy) []string {
 
 func hasAnyAssetOrAnnotationTool(tools []string) bool {
 	for _, t := range tools {
-		if strings.HasPrefix(t, "annotation_") || strings.HasPrefix(t, "asset_") || strings.Contains(t, "_asset") {
+		if strings.HasPrefix(t, "training_") || strings.HasPrefix(t, "annotation_") || strings.HasPrefix(t, "asset_") || strings.Contains(t, "_asset") {
 			return true
 		}
 	}
@@ -806,7 +807,7 @@ func hasAnyAnnotationTool(builtinTools []string) bool {
 
 func requiredConfirmationTools(builtinTools []string) []string {
 	var out []string
-	for _, candidate := range []string{"annotation_propose_asset_import", "annotation_propose_task"} {
+	for _, candidate := range []string{"annotation_propose_asset_import", "annotation_propose_task", "training_propose_job", "training_propose_cancel"} {
 		if slices.Contains(builtinTools, candidate) {
 			out = append(out, candidate)
 		}
@@ -932,6 +933,12 @@ func DeriveAllowedRoutes(tools []string) []RouteRule {
 		routes = append(routes,
 			RouteRule{Method: http.MethodGet, Prefix: "/api/workspaces/*/annotation-tasks"},
 		)
+	}
+	for _, tool := range tools {
+		if strings.HasPrefix(tool, "training_") {
+			routes = append(routes, RouteRule{Method: http.MethodGet, Prefix: "/api/workspaces/*/training"})
+			break
+		}
 	}
 	return routes
 }

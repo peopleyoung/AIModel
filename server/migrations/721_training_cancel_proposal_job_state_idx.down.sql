@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS training_cancel_proposal_job_state_idx;

@@ -737,6 +737,7 @@ func main() {
 		inferExec = httpExec
 	}
 	h.DataProcessing = service.NewDataProcessingService(h.Queries, pool, h.AssetTransfers, h.Storage, inferExec, h.Bus)
+	h.Training = &service.TrainingService{Queries: h.Queries, TxStarter: pool, Store: assetStore, Bus: h.Bus}
 	var replicaQueries *db.Queries
 	if replicaPool != nil {
 		replicaQueries = db.New(replicaPool)
@@ -826,6 +827,9 @@ func main() {
 	h.PRRefresh.Start(sweepCtx)
 	if h.DataProcessing != nil {
 		h.DataProcessing.Start(sweepCtx)
+	}
+	if h.Training != nil {
+		h.Training.Start(sweepCtx)
 	}
 
 	// Channel inbound supervisor (MUL-3620): holds the §4.4 WS lease per

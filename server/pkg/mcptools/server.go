@@ -1,5 +1,5 @@
 // Package mcptools implements a standalone, stateless Streamable HTTP MCP server
-// exposing domain capability suites (/mcp/annotation and /mcp/assets) backed
+// exposing domain capability suites (/mcp/annotation, /mcp/assets and /mcp/training) backed
 // strictly by main backend REST APIs with zero direct database dependencies.
 package mcptools
 
@@ -50,7 +50,7 @@ type ToolDefinition struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
-// Server serves /healthz, /mcp/annotation, and /mcp/assets.
+// Server serves /healthz and the domain MCP capability suites.
 type Server struct {
 	backendBaseURL string
 	sharedSecret   string
@@ -74,6 +74,7 @@ func NewServer(cfg Config) *Server {
 	s.mux.HandleFunc("POST /mcp/annotation", s.handleSuite("data-annotation", AnnotationTools(), s.callAnnotationTool))
 	s.mux.HandleFunc("POST /mcp/assets", s.handleSuite("asset-catalog", AssetTools(), s.callAssetTool))
 	s.mux.HandleFunc("POST /mcp/data-processing", s.handleSuite("data-processing", DataProcessingTools(), s.callDataProcessingTool))
+	s.mux.HandleFunc("POST /mcp/training", s.handleSuite("training", TrainingTools(), s.callTrainingTool))
 	return s
 }
 

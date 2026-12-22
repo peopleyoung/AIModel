@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS training_job_workspace_created_idx;
