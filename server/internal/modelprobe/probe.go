@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/agent"
+	"github.com/multica-ai/multica/server/pkg/agentpolicy"
 	"github.com/multica-ai/multica/server/pkg/harness"
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
@@ -109,15 +110,16 @@ func runPhase(parent context.Context, client *llm.Client, config llm.Config, d h
 	prompt := "Connection test: reply with exactly " + challenge + ". Do not use tools."
 	var blocks []map[string]any
 	if stage != "text" {
-		profile.AllowedTools = []string{"mcp__probe__" + toolName}
+		publicToolName := agentpolicy.HarnessMCPToolName("probe", toolName)
+		profile.AllowedTools = []string{publicToolName}
 		profile.MCP, _ = json.Marshal(map[string]any{"mcpServers": map[string]any{"probe": map[string]any{"url": base + "/mcp", "headers": map[string]string{"Authorization": "Bearer " + token}}}})
-		prompt = "Connection test: call mcp__probe__connection_probe exactly once with {}. After the result, reply with exactly the verification code returned by that tool. Do not use any other tools."
+		prompt = "Connection test: call " + publicToolName + " exactly once with {}. After the result, reply with exactly the verification code returned by that tool. Do not use any other tools."
 		if stage == "image_input" {
 			colors := []string{"red", "green", "blue"}
 			p.inputColor, p.resultColor = colors[int(secret[16])%3], colors[(int(secret[16])+1)%3]
 			p.resultImage = testImage(p.resultColor)
 			blocks = []map[string]any{{"type": "image", "mimeType": "image/png", "data": testImage(p.inputColor)}}
-			prompt = "Connection test: inspect the attached image, then call mcp__probe__connection_probe exactly once with {}. Inspect the image returned by the tool. Reply with exactly the tool's verification code, a space, the original image's color, a space, and the tool image's color. Use lowercase English color names. Do not use any other tools."
+			prompt = "Connection test: inspect the attached image, then call " + publicToolName + " exactly once with {}. Inspect the image returned by the tool. Reply with exactly the tool's verification code, a space, the original image's color, a space, and the tool image's color. Use lowercase English color names. Do not use any other tools."
 		}
 	}
 	session, err := agent.NewHarness(agent.HarnessOptions{Distribution: d, Profile: profile, Env: []string{"HOME=" + home, "DSH_MULTICA_MODEL_TOKEN=" + token}, InputBlocks: blocks}).Execute(ctx, prompt, agent.ExecOptions{Cwd: home})

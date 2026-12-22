@@ -2,7 +2,11 @@ package agentpolicy
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
 func TestDataAnnotationPolicyEnforcement(t *testing.T) {
@@ -184,3 +188,170 @@ func TestStrictIssueScopedToolsAndRoutes(t *testing.T) {
 	}
 }
 
+func TestHarnessMCPToolNameMatchesRuntimeContract(t *testing.T) {
+	tests := []struct {
+		name       string
+		serverName string
+		rawName    string
+		want       string
+	}{
+		{
+			name:       "production annotation regression",
+			serverName: "custom_annotation_25d36568",
+			rawName:    "annotation_propose_model_preannotate",
+			want:       "mcp__custom_annotation_25d36568__annotation_propose_da377a0a06bb",
+		},
+		{
+			name:       "length 63 stays unchanged",
+			serverName: "s",
+			rawName:    strings.Repeat("a", 55),
+			want:       "mcp__s__" + strings.Repeat("a", 55),
+		},
+		{
+			name:       "length 64 stays unchanged",
+			serverName: "s",
+			rawName:    strings.Repeat("a", 56),
+			want:       "mcp__s__" + strings.Repeat("a", 56),
+		},
+		{
+			name:       "length 65 is hashed",
+			serverName: "s",
+			rawName:    strings.Repeat("a", 57),
+			want:       "mcp__s__" + strings.Repeat("a", 43) + "_9fb5156b525a",
+		},
+		{
+			name:       "short dotted name",
+			serverName: "s",
+			rawName:    "tool.v1",
+			want:       "mcp__s__tool_v1_0e9adc1d122b",
+		},
+		{
+			name:       "short slashed name",
+			serverName: "s",
+			rawName:    "ns/op",
+			want:       "mcp__s__ns_op_7a1c976f0fcd",
+		},
+		{
+			name:       "short colon name",
+			serverName: "s",
+			rawName:    "a:b",
+			want:       "mcp__s__a_b_c68aff7abc4e",
+		},
+		{
+			name:       "short spaced name",
+			serverName: "s",
+			rawName:    "a b",
+			want:       "mcp__s__a_b_eae83beb362e",
+		},
+		{
+			name:       "long invalid name",
+			serverName: "s",
+			rawName:    strings.Repeat("a", 80) + ".invalid",
+			want:       "mcp__s__" + strings.Repeat("a", 43) + "_a388bcfb416c",
+		},
+		{
+			name:       "long BMP name",
+			serverName: "s",
+			rawName:    strings.Repeat("中文", 40),
+			want:       "mcp__s______________________________________________dd6cbcd7768e",
+		},
+		{
+			name:       "long non BMP name",
+			serverName: "s",
+			rawName:    strings.Repeat("😀", 30),
+			want:       "mcp__s______________________________________________af4975cf27b9",
+		},
+		{
+			name:       "non BMP in server and tool",
+			serverName: "server😀",
+			rawName:    "tool😀",
+			want:       "mcp__server____tool___bebb16cc64c0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := HarnessMCPToolName(tt.serverName, tt.rawName)
+			if got != tt.want {
+				t.Fatalf("HarnessMCPToolName(%q, %q) = %q, want %q", tt.serverName, tt.rawName, got, tt.want)
+			}
+			if len(got) > 64 {
+				t.Fatalf("public name length = %d, want at most 64", len(got))
+			}
+			for _, char := range got {
+				if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '_' || char == '-') {
+					t.Fatalf("public name contains invalid character %q: %q", char, got)
+				}
+			}
+		})
+	}
+}
+
+func TestHarnessAllowedToolsForTaskUsesRuntimePublicNames(t *testing.T) {
+	snap := Snapshot{
+		Policy: Policy{
+			PolicyID: PolicyAgentCustom,
+			Mode:     ModeStrictAllowlist,
+			AllowedBuiltinTools: []ToolGrant{
+				{Name: "annotation_propose_model_preannotate"},
+				{Name: "asset_search"},
+			},
+		},
+		CustomConnections: []remotemcp.Connection{
+			{
+				ContributionID: remotemcp.WorkspaceMCPContributionPrefix + "25d36568",
+				ServerName:     "annotation",
+				ApprovedTools: []remotemcp.Tool{
+					{Name: "annotation_propose_model_preannotate"},
+					{Name: "annotation_read_image"},
+					{Name: "annotation_read_image"},
+				},
+			},
+			{
+				ContributionID: remotemcp.WorkspaceMCPContributionPrefix + "a1b2c3d4",
+				ServerName:     "assets",
+				ApprovedTools: []remotemcp.Tool{
+					{Name: "asset_search"},
+					{Name: "asset_get"},
+				},
+			},
+			{
+				ContributionID: remotemcp.WorkspaceMCPContributionPrefix + "deadbeef",
+				ServerName:     "data-processing",
+				ApprovedTools: []remotemcp.Tool{
+					{Name: "data_list_local_entries"},
+				},
+			},
+		},
+	}
+
+	want := []string{
+		"mcp__custom_annotation_25d36568__annotation_propose_da377a0a06bb",
+		"mcp__custom_annotation_25d36568__annotation_read_image",
+		"mcp__custom_assets_a1b2c3d4__asset_get",
+		"mcp__custom_assets_a1b2c3d4__asset_search",
+		"mcp__custom_data_processing_deadbeef__data_list_local_entries",
+		"mcp__platform__annotation_propose_model_preannotate",
+		"mcp__platform__asset_search",
+		"mcp__platform__inspect_zip_attachment",
+		"mcp__platform__list_workspace_members",
+		"mcp__platform__read_attachment",
+	}
+	slices.Sort(want)
+	got := snap.HarnessAllowedToolsForTask(false)
+	if !slices.Equal(got, want) {
+		t.Fatalf("HarnessAllowedToolsForTask(false) = %v, want %v", got, want)
+	}
+	if !slices.IsSorted(got) {
+		t.Fatalf("HarnessAllowedToolsForTask(false) is not sorted: %v", got)
+	}
+	if snap.HarnessAllowedToolsForTask(true) == nil {
+		t.Fatal("strict task with an issue must return an explicit allowlist")
+	}
+
+	nonStrict := snap
+	nonStrict.Policy.Mode = ModeStandard
+	if got := nonStrict.HarnessAllowedToolsForTask(false); got != nil {
+		t.Fatalf("non-strict HarnessAllowedToolsForTask(false) = %v, want nil", got)
+	}
+}

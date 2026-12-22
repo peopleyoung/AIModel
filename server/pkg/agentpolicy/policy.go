@@ -295,6 +295,46 @@ func (s Snapshot) IsStrict() bool {
 // platform tools (`mcp__platform__<tool>`).
 const BuiltinMCPServerName = "platform"
 
+const (
+	harnessMCPToolNameMaxLength   = 64
+	harnessMCPToolNameHashLength  = 12
+	harnessMCPToolNamePrefixLimit = harnessMCPToolNameMaxLength - harnessMCPToolNameHashLength - 1
+)
+
+// HarnessMCPToolName derives the model-facing MCP tool name used by Harness.
+// It mirrors the runtime's UTF-16 normalization, length limit, and identity hash.
+func HarnessMCPToolName(serverName, rawToolName string) string {
+	joined := "mcp__" + serverName + "__" + rawToolName
+	normalized := normalizeHarnessMCPToolName(joined)
+	if normalized == joined && len(normalized) <= harnessMCPToolNameMaxLength {
+		return normalized
+	}
+	hashInput := serverName + "\x00" + rawToolName
+	digest := sha256.Sum256([]byte(hashInput))
+	hash := hex.EncodeToString(digest[:])[:harnessMCPToolNameHashLength]
+	prefixLength := len(normalized)
+	if prefixLength > harnessMCPToolNamePrefixLimit {
+		prefixLength = harnessMCPToolNamePrefixLimit
+	}
+	return normalized[:prefixLength] + "_" + hash
+}
+
+func normalizeHarnessMCPToolName(name string) string {
+	var normalized strings.Builder
+	normalized.Grow(len(name))
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			normalized.WriteRune(r)
+		} else if r > 0xffff {
+			// JavaScript replaces both UTF-16 surrogate code units for a non-BMP rune.
+			normalized.WriteString("__")
+		} else {
+			normalized.WriteByte('_')
+		}
+	}
+	return normalized.String()
+}
+
 // CanonicalBuiltinToolName normalizes legacy `multica_*` built-in tool aliases to
 // their brand-free canonical platform tool names.
 func CanonicalBuiltinToolName(name string) string {
@@ -454,14 +494,23 @@ func (s Snapshot) HarnessAllowedToolsForTask(hasIssue bool) []string {
 	}
 	names := s.EffectiveBuiltinToolNamesForTask(hasIssue)
 	out := make([]string, 0, len(names)+len(s.CustomConnections)*2)
+	seen := make(map[string]struct{}, cap(out))
+	appendName := func(serverName, rawToolName string) {
+		name := HarnessMCPToolName(serverName, rawToolName)
+		if _, exists := seen[name]; exists {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
 	for _, name := range names {
-		out = append(out, "mcp__"+BuiltinMCPServerName+"__"+name)
+		appendName(BuiltinMCPServerName, name)
 	}
 	for _, conn := range s.CustomConnections {
 		serverID := strings.TrimPrefix(conn.ContributionID, remotemcp.WorkspaceMCPContributionPrefix)
 		serverKey := CustomMCPServerKey(conn.ServerName, serverID)
 		for _, tool := range conn.ApprovedTools {
-			out = append(out, "mcp__"+serverKey+"__"+tool.Name)
+			appendName(serverKey, tool.Name)
 		}
 	}
 	slices.Sort(out)
