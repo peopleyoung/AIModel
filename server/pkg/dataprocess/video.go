@@ -55,13 +55,13 @@ func IsAllowedImagePath(name string) bool {
 
 // LocalEntry describes a directory or media file under a configured server local root.
 type LocalEntry struct {
-	RootIndex   int    `json:"root_index"`
+	RootIndex    int    `json:"root_index"`
 	RelativePath string `json:"relative_path"`
-	Name        string `json:"name"`
-	IsDir       bool   `json:"is_dir"`
-	Kind        string `json:"kind"` // "dir" | "video" | "image"
-	SizeBytes   int64  `json:"size_bytes"`
-	ModTime     string `json:"mod_time"`
+	Name         string `json:"name"`
+	IsDir        bool   `json:"is_dir"`
+	Kind         string `json:"kind"` // "dir" | "video" | "image"
+	SizeBytes    int64  `json:"size_bytes"`
+	ModTime      string `json:"mod_time"`
 }
 
 // ParseLocalRoots parses a comma-separated DATA_IMPORT_LOCAL_ROOTS env string
@@ -219,7 +219,7 @@ func ListLocalEntries(allowedRoots []string, rootIndex int, relPath string) ([]L
 
 // ExtractFramesParams configures video frame extraction.
 type ExtractFramesParams struct {
-	Mode           string  `json:"mode"`                      // fps | interval_sec | interval_frames | uniform_count | scene_change
+	Mode           string  `json:"mode"` // fps | interval_sec | interval_frames | uniform_count | scene_change
 	FPS            float64 `json:"fps,omitempty"`
 	IntervalSec    float64 `json:"interval_sec,omitempty"`
 	IntervalFrames int     `json:"interval_frames,omitempty"`
@@ -309,15 +309,15 @@ func NormalizeExtractFramesParams(in ExtractFramesParams) (ExtractFramesParams, 
 
 // VideoProbeResult reports video metadata and estimated extraction volume.
 type VideoProbeResult struct {
-	DurationSec          float64 `json:"duration_sec"`
-	FPS                  float64 `json:"fps"`
-	Width                int     `json:"width"`
-	Height               int     `json:"height"`
-	Codec                string  `json:"codec"`
-	SizeBytes            int64   `json:"size_bytes"`
-	EstimatedTotalFrames int     `json:"estimated_total_frames"`
-	EstimatedOutputFrames int    `json:"estimated_output_frames"`
-	EstimatedOutputBytes int64   `json:"estimated_output_bytes"`
+	DurationSec           float64 `json:"duration_sec"`
+	FPS                   float64 `json:"fps"`
+	Width                 int     `json:"width"`
+	Height                int     `json:"height"`
+	Codec                 string  `json:"codec"`
+	SizeBytes             int64   `json:"size_bytes"`
+	EstimatedTotalFrames  int     `json:"estimated_total_frames"`
+	EstimatedOutputFrames int     `json:"estimated_output_frames"`
+	EstimatedOutputBytes  int64   `json:"estimated_output_bytes"`
 }
 
 func parseFFProbeRate(raw string) float64 {
@@ -365,7 +365,8 @@ func EstimateExtractedFrames(probe VideoProbeResult, p ExtractFramesParams) int 
 	case ExtractModeUniformCount:
 		est = p.UniformCount
 	case ExtractModeSceneChange:
-		// Conservative heuristic for scene cuts: roughly 1 frame every 3 seconds, bounded by max_frames.
+		// This is a volume estimate, not a promise that decoding will succeed.
+		// Keep short and low-change clips from appearing to have no output.
 		est = max(1, int(math.Ceil(dur/3.0)))
 	}
 	if est > p.MaxFrames {
@@ -477,16 +478,17 @@ func ExtractVideoFrames(ctx context.Context, videoPath, outDir string, probe Vid
 		return nil, err
 	}
 
-	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2"}
+	inputArgs := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2"}
 	if p.StartSec > 0 {
-		args = append(args, "-ss", fmt.Sprintf("%.3f", p.StartSec))
+		inputArgs = append(inputArgs, "-ss", fmt.Sprintf("%.3f", p.StartSec))
 	}
-	args = append(args, "-i", videoPath)
+	inputArgs = append(inputArgs, "-i", videoPath)
 	if p.EndSec > 0 && p.EndSec > p.StartSec {
-		args = append(args, "-t", fmt.Sprintf("%.3f", p.EndSec-p.StartSec))
+		inputArgs = append(inputArgs, "-t", fmt.Sprintf("%.3f", p.EndSec-p.StartSec))
 	}
 
 	var filters []string
+	var scaleFilter string
 	effectiveFPS := p.FPS
 	switch p.Mode {
 	case ExtractModeFPS:
@@ -496,7 +498,6 @@ func ExtractVideoFrames(ctx context.Context, videoPath, outDir string, probe Vid
 		filters = append(filters, fmt.Sprintf("fps=%.6f", effectiveFPS))
 	case ExtractModeIntervalFrames:
 		filters = append(filters, fmt.Sprintf("select=not(mod(n\\,%d))", p.IntervalFrames))
-		args = append(args, "-vsync", "vfr")
 	case ExtractModeUniformCount:
 		dur := probe.DurationSec
 		if p.EndSec > 0 && p.EndSec < dur {
@@ -506,16 +507,20 @@ func ExtractVideoFrames(ctx context.Context, videoPath, outDir string, probe Vid
 		effectiveFPS = float64(p.UniformCount) / dur
 		filters = append(filters, fmt.Sprintf("fps=%.6f", effectiveFPS))
 	case ExtractModeSceneChange:
-		filters = append(filters, fmt.Sprintf("select=gt(scene\\,%.3f)", p.SceneThreshold))
-		args = append(args, "-vsync", "vfr")
+		filters = append(filters, sceneChangeSelectFilter(p.SceneThreshold))
 	}
 	if p.MaxSide > 0 {
-		filters = append(filters, fmt.Sprintf("scale=w='if(gt(iw,ih),min(iw,%d),-2)':h='if(gt(iw,ih),-2,min(ih,%d))'", p.MaxSide, p.MaxSide))
+		scaleFilter = fmt.Sprintf("scale=w='if(gt(iw,ih),min(iw,%d),-2)':h='if(gt(iw,ih),-2,min(ih,%d))'", p.MaxSide, p.MaxSide)
+		filters = append(filters, scaleFilter)
+	}
+	args := append([]string(nil), inputArgs...)
+	if p.Mode == ExtractModeIntervalFrames || p.Mode == ExtractModeSceneChange {
+		args = append(args, "-vsync", "vfr")
 	}
 	if len(filters) > 0 {
 		args = append(args, "-vf", strings.Join(filters, ","))
 	}
-	args = append(args, "-frames:v", strconv.Itoa(p.MaxFrames))
+	outputArgs := []string{}
 	ext := ".jpg"
 	if p.OutputFormat == "png" {
 		ext = ".png"
@@ -528,33 +533,38 @@ func ExtractVideoFrames(ctx context.Context, videoPath, outDir string, probe Vid
 		if q > 10 {
 			q = 10
 		}
-		args = append(args, "-q:v", strconv.Itoa(q))
+		outputArgs = append(outputArgs, "-q:v", strconv.Itoa(q))
 	}
 	pattern := filepath.Join(outDir, "frame_%06d"+ext)
-	args = append(args, pattern)
+	outputArgs = append(outputArgs, pattern)
+	args = append(args, "-frames:v", strconv.Itoa(p.MaxFrames))
+	args = append(args, outputArgs...)
 
-	cmd := exec.CommandContext(ctx, ffmpegBin, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return nil, fmt.Errorf("ffmpeg extraction failed: %v (%s)", err, msg)
+	if err := runFrameExtraction(ctx, ffmpegBin, args); err != nil {
+		return nil, err
 	}
 
-	entries, err := os.ReadDir(outDir)
+	names, err := extractedFrameNames(outDir)
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasPrefix(e.Name(), "frame_") {
-			names = append(names, e.Name())
+	if len(names) == 0 && p.Mode == ExtractModeSceneChange {
+		// The select filter includes n=0. Keep a one-frame fallback for unusual
+		// demuxer/decoder inputs that still yield no selected frame.
+		fallbackArgs := append([]string(nil), inputArgs...)
+		if scaleFilter != "" {
+			fallbackArgs = append(fallbackArgs, "-vf", scaleFilter)
+		}
+		fallbackArgs = append(fallbackArgs, "-frames:v", "1")
+		fallbackArgs = append(fallbackArgs, outputArgs...)
+		if err := runFrameExtraction(ctx, ffmpegBin, fallbackArgs); err != nil {
+			return nil, err
+		}
+		names, err = extractedFrameNames(outDir)
+		if err != nil {
+			return nil, err
 		}
 	}
-	slices.Sort(names)
 
 	frames := make([]ExtractedFrame, 0, len(names))
 	for i, name := range names {
@@ -572,4 +582,37 @@ func ExtractVideoFrames(ctx context.Context, videoPath, outDir string, probe Vid
 		})
 	}
 	return frames, nil
+}
+
+func sceneChangeSelectFilter(threshold float64) string {
+	return fmt.Sprintf("select=eq(n\\,0)+gt(scene\\,%.3f)", threshold)
+}
+
+func runFrameExtraction(ctx context.Context, ffmpegBin string, args []string) error {
+	cmd := exec.CommandContext(ctx, ffmpegBin, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		return fmt.Errorf("ffmpeg extraction failed: %v (%s)", err, msg)
+	}
+	return nil
+}
+
+func extractedFrameNames(outDir string) ([]string, error) {
+	entries, err := os.ReadDir(outDir)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "frame_") {
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
