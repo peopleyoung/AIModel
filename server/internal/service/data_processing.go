@@ -499,19 +499,26 @@ func (s *DataProcessingService) stageNewObject(
 }
 
 type publishDatasetVersionInput struct {
-	WorkspaceID     pgtype.UUID
-	ProjectID       pgtype.UUID
-	ActorID         pgtype.UUID
-	TargetAssetID   pgtype.UUID // if invalid, creates a new dataset asset
-	AssetName       string
-	AssetDesc       string
-	VersionLabel    string
-	SourceSummary   string
-	ReviewStatus    string // unreviewed | approved
-	Metadata        map[string]any
-	SourceVersions  []pgtype.UUID
-	LinkedFiles     []linkedReceiptFile
-	StagedFiles     []stagedObject
+	WorkspaceID    pgtype.UUID
+	ProjectID      pgtype.UUID
+	ActorID        pgtype.UUID
+	TargetAssetID  pgtype.UUID // if invalid, creates a new dataset asset
+	AssetName      string
+	AssetDesc      string
+	VersionLabel   string
+	SourceSummary  string
+	ReviewStatus   string // pending | approved
+	Metadata       map[string]any
+	SourceVersions []pgtype.UUID
+	LinkedFiles    []linkedReceiptFile
+	StagedFiles    []stagedObject
+}
+
+func normalizeDataProcessingReviewStatus(status string) string {
+	if status == "approved" {
+		return "approved"
+	}
+	return "pending"
 }
 
 func (s *DataProcessingService) publishDatasetVersion(ctx context.Context, in publishDatasetVersionInput) (pgtype.UUID, pgtype.UUID, error) {
@@ -694,10 +701,7 @@ func (s *DataProcessingService) publishDatasetVersion(ctx context.Context, in pu
 	if err != nil {
 		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("refresh manifest: %w", err)
 	}
-	reviewStatus := in.ReviewStatus
-	if reviewStatus != "approved" {
-		reviewStatus = "unreviewed"
-	}
+	reviewStatus := normalizeDataProcessingReviewStatus(in.ReviewStatus)
 	if _, err := q.MarkAssetVersionPublishedWithReview(ctx, db.MarkAssetVersionPublishedWithReviewParams{
 		WorkspaceID:    in.WorkspaceID,
 		AssetID:        assetID,
@@ -876,21 +880,21 @@ func (s *DataProcessingService) runMergeJob(ctx context.Context, job db.DatasetP
 		actor = job.CreatedBy
 	}
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
-		WorkspaceID:    job.WorkspaceID,
-		ProjectID:      job.ProjectID,
-		ActorID:        actor,
-		TargetAssetID:  job.TargetAssetID,
-		AssetName:      job.SuggestedName,
-		AssetDesc:      fmt.Sprintf("合并自 %d 个数据集版本，共 %d 张图片", len(srcPayload.Sources), plan.OutputImages),
-		VersionLabel:   job.SuggestedVersionLabel,
-		SourceSummary:  fmt.Sprintf("dataset_merge (%d sources -> %d images, %d deduped)", len(srcPayload.Sources), plan.OutputImages, plan.DedupedImages),
-		ReviewStatus:   "unreviewed",
+		WorkspaceID:   job.WorkspaceID,
+		ProjectID:     job.ProjectID,
+		ActorID:       actor,
+		TargetAssetID: job.TargetAssetID,
+		AssetName:     job.SuggestedName,
+		AssetDesc:     fmt.Sprintf("合并自 %d 个数据集版本，共 %d 张图片", len(srcPayload.Sources), plan.OutputImages),
+		VersionLabel:  job.SuggestedVersionLabel,
+		SourceSummary: fmt.Sprintf("dataset_merge (%d sources -> %d images, %d deduped)", len(srcPayload.Sources), plan.OutputImages, plan.DedupedImages),
+		ReviewStatus:  "pending",
 		Metadata: map[string]any{
-			"format":       "coco",
-			"source_job":   uuidToStr(job.ID),
-			"job_type":     DataJobTypeMerge,
-			"image_count":  plan.OutputImages,
-			"classes":      plan.MergedCategories,
+			"format":      "coco",
+			"source_job":  uuidToStr(job.ID),
+			"job_type":    DataJobTypeMerge,
+			"image_count": plan.OutputImages,
+			"classes":     plan.MergedCategories,
 		},
 		SourceVersions: srcVersionIDs,
 		LinkedFiles:    linked,
@@ -1167,23 +1171,28 @@ func (s *DataProcessingService) runAugmentJob(ctx context.Context, job db.Datase
 		totalOutImages = len(plan)
 	}
 	report := map[string]any{
-		"source_images":             len(images),
-		"generated_variants":        len(plan),
-		"output_images":             totalOutImages,
-		"effective_multiplier":      math.Round((float64(totalOutImages)/float64(len(images)))*100) / 100,
-		"include_originals":         params.IncludeOriginals,
-		"source_was_annotated":      outCoco != nil,
-		"source_review_status":      srcVersion.ReviewStatus,
-		"output_annotations":        func() int { if outCoco != nil { return len(outCoco.Annotations) }; return 0 }(),
-		"operator_histogram":        opHistogram,
-		"output_bytes_generated":    totalOutputBytes,
+		"source_images":        len(images),
+		"generated_variants":   len(plan),
+		"output_images":        totalOutImages,
+		"effective_multiplier": math.Round((float64(totalOutImages)/float64(len(images)))*100) / 100,
+		"include_originals":    params.IncludeOriginals,
+		"source_was_annotated": outCoco != nil,
+		"source_review_status": srcVersion.ReviewStatus,
+		"output_annotations": func() int {
+			if outCoco != nil {
+				return len(outCoco.Annotations)
+			}
+			return 0
+		}(),
+		"operator_histogram":     opHistogram,
+		"output_bytes_generated": totalOutputBytes,
 	}
 	repRaw, _ := json.MarshalIndent(report, "", "  ")
 	if repObj, err := s.stageNewObject(ctx, job.WorkspaceID, uuidToStr(job.ID), "reports/AUGMENT_REPORT.json", "docs", "application/json", repRaw, 0, 0); err == nil {
 		staged = append(staged, repObj)
 	}
 
-	reviewStatus := "unreviewed"
+	reviewStatus := "pending"
 	if srcVersion.ReviewStatus == "approved" && !params.RequireReReview {
 		reviewStatus = "approved"
 	}
@@ -1237,13 +1246,13 @@ func (s *DataProcessingService) runAugmentJob(ctx context.Context, job db.Datase
 // ---------------------------------------------------------------------------
 
 type VideoSourceRef struct {
-	Kind          string `json:"kind"` // attachment | asset_file | local_path
-	AttachmentID  string `json:"attachment_id,omitempty"`
-	AssetID       string `json:"asset_id,omitempty"`
-	VersionID     string `json:"version_id,omitempty"`
-	FileID        string `json:"file_id,omitempty"`
-	RootIndex     int    `json:"root_index,omitempty"`
-	RelativePath  string `json:"relative_path,omitempty"`
+	Kind         string `json:"kind"` // attachment | asset_file | local_path
+	AttachmentID string `json:"attachment_id,omitempty"`
+	AssetID      string `json:"asset_id,omitempty"`
+	VersionID    string `json:"version_id,omitempty"`
+	FileID       string `json:"file_id,omitempty"`
+	RootIndex    int    `json:"root_index,omitempty"`
+	RelativePath string `json:"relative_path,omitempty"`
 }
 
 // MaterializeVideoSource resolves a video source to a local readable file path
@@ -1448,13 +1457,13 @@ func (s *DataProcessingService) runExtractFramesJob(ctx context.Context, job db.
 
 	frameCount := len(staged)
 	report := map[string]any{
-		"source_video":          displayName,
-		"source_kind":           ref.Kind,
-		"probe":                 probe,
-		"extracted_raw_frames":  len(frames),
+		"source_video":           displayName,
+		"source_kind":            ref.Kind,
+		"probe":                  probe,
+		"extracted_raw_frames":   len(frames),
 		"adjacent_dedup_skipped": dedupSkipped,
-		"output_frames":         frameCount,
-		"mode":                  params.Mode,
+		"output_frames":          frameCount,
+		"mode":                   params.Mode,
 	}
 	repRaw, _ := json.MarshalIndent(report, "", "  ")
 	if repObj, err := s.stageNewObject(ctx, job.WorkspaceID, uuidToStr(job.ID), "reports/EXTRACT_REPORT.json", "docs", "application/json", repRaw, 0, 0); err == nil {
@@ -1476,15 +1485,15 @@ func (s *DataProcessingService) runExtractFramesJob(ctx context.Context, job db.
 		assetName = strings.TrimSuffix(displayName, filepath.Ext(displayName)) + " 抽帧数据集"
 	}
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
-		WorkspaceID:    job.WorkspaceID,
-		ProjectID:      job.ProjectID,
-		ActorID:        actor,
-		TargetAssetID:  job.TargetAssetID,
-		AssetName:      assetName,
-		AssetDesc:      fmt.Sprintf("从视频 %s 抽取 %d 帧图像", displayName, frameCount),
-		VersionLabel:   job.SuggestedVersionLabel,
-		SourceSummary:  fmt.Sprintf("video_extract (%s, %d frames)", params.Mode, frameCount),
-		ReviewStatus:   "unreviewed",
+		WorkspaceID:   job.WorkspaceID,
+		ProjectID:     job.ProjectID,
+		ActorID:       actor,
+		TargetAssetID: job.TargetAssetID,
+		AssetName:     assetName,
+		AssetDesc:     fmt.Sprintf("从视频 %s 抽取 %d 帧图像", displayName, frameCount),
+		VersionLabel:  job.SuggestedVersionLabel,
+		SourceSummary: fmt.Sprintf("video_extract (%s, %d frames)", params.Mode, frameCount),
+		ReviewStatus:  "pending",
 		Metadata: map[string]any{
 			"source_job":   uuidToStr(job.ID),
 			"job_type":     DataJobTypeExtractFrames,
@@ -1505,19 +1514,19 @@ func (s *DataProcessingService) runExtractFramesJob(ctx context.Context, job db.
 // ---------------------------------------------------------------------------
 
 type CleanParams struct {
-	RemoveCorrupt        bool    `json:"remove_corrupt"`
-	MinWidth             int     `json:"min_width"`
-	MinHeight            int     `json:"min_height"`
-	DedupExact           bool    `json:"dedup_exact"`
-	DedupNear            bool    `json:"dedup_near"`
-	NearMaxHamming       int     `json:"near_max_hamming"`
-	RemoveBlur           bool    `json:"remove_blur"`
-	BlurVarianceMin      float64 `json:"blur_variance_min"`
-	RemoveExposureOutlier bool   `json:"remove_exposure_outlier"`
-	MinBrightness        float64 `json:"min_brightness"`
-	MaxBrightness        float64 `json:"max_brightness"`
-	RemoveUnannotated    bool    `json:"remove_unannotated"`
-	ClampOutOfBoundsBBox bool    `json:"clamp_out_of_bounds_bbox"`
+	RemoveCorrupt         bool    `json:"remove_corrupt"`
+	MinWidth              int     `json:"min_width"`
+	MinHeight             int     `json:"min_height"`
+	DedupExact            bool    `json:"dedup_exact"`
+	DedupNear             bool    `json:"dedup_near"`
+	NearMaxHamming        int     `json:"near_max_hamming"`
+	RemoveBlur            bool    `json:"remove_blur"`
+	BlurVarianceMin       float64 `json:"blur_variance_min"`
+	RemoveExposureOutlier bool    `json:"remove_exposure_outlier"`
+	MinBrightness         float64 `json:"min_brightness"`
+	MaxBrightness         float64 `json:"max_brightness"`
+	RemoveUnannotated     bool    `json:"remove_unannotated"`
+	ClampOutOfBoundsBBox  bool    `json:"clamp_out_of_bounds_bbox"`
 }
 
 func normalizeCleanParams(in CleanParams) CleanParams {
@@ -1876,15 +1885,15 @@ func (s *DataProcessingService) runCleanJob(ctx context.Context, job db.DatasetP
 	}
 	keptCount := len(analysis.keptFileIDs)
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
-		WorkspaceID:    job.WorkspaceID,
-		ProjectID:      job.ProjectID,
-		ActorID:        actor,
-		TargetAssetID:  targetAssetID,
-		AssetName:      job.SuggestedName,
-		AssetDesc:      fmt.Sprintf("清洗去重后保留 %d/%d 张图片", keptCount, analysis.TotalImages),
-		VersionLabel:   job.SuggestedVersionLabel,
-		SourceSummary:  fmt.Sprintf("dataset_clean (%d -> %d images, removed %d)", analysis.TotalImages, keptCount, analysis.RecommendedRemovals),
-		ReviewStatus:   "unreviewed",
+		WorkspaceID:   job.WorkspaceID,
+		ProjectID:     job.ProjectID,
+		ActorID:       actor,
+		TargetAssetID: targetAssetID,
+		AssetName:     job.SuggestedName,
+		AssetDesc:     fmt.Sprintf("清洗去重后保留 %d/%d 张图片", keptCount, analysis.TotalImages),
+		VersionLabel:  job.SuggestedVersionLabel,
+		SourceSummary: fmt.Sprintf("dataset_clean (%d -> %d images, removed %d)", analysis.TotalImages, keptCount, analysis.RecommendedRemovals),
+		ReviewStatus:  "pending",
 		Metadata: map[string]any{
 			"source_job":  uuidToStr(job.ID),
 			"job_type":    DataJobTypeClean,

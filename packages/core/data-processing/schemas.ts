@@ -170,7 +170,7 @@ const evaluatedModelMatchSchema: z.ZodType<EvaluatedModelMatch> = z
       task_type: z.string().optional(),
       format: z.string().optional(),
       classes: z.array(z.string()).default([]),
-      review_status: z.string().default("unreviewed"),
+      review_status: z.string().default("unknown"),
       published_at: z.string().default(""),
       has_weights: z.boolean().default(false),
       weights_relative_path: z.string().optional(),
