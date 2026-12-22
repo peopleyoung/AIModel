@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestRedactAWSAccessKey(t *testing.T) {
@@ -448,5 +449,268 @@ func TestRedactMultipleSecrets(t *testing.T) {
 	}
 	if strings.Contains(got, "ghp_") {
 		t.Fatal("GitHub token not redacted in multi-secret text")
+	}
+}
+
+func TestDiagnosticTextRedactsHeadersAssignmentsAndURLCredentials(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+		omit []string
+	}{
+		{name: "authorization preserves following error", text: "HTTP 401 Authorization: Basic my-cred failed: upstream model deepseek-chat returned invalid_api_key", want: []string{"upstream model deepseek-chat returned invalid_api_key"}, omit: []string{"my-cred"}},
+		{name: "proxy authorization", text: "Proxy-Authorization: Basic proxy-secret", omit: []string{"proxy-secret"}},
+		{name: "api key header", text: "x-api-key: header-secret", omit: []string{"header-secret"}},
+		{name: "cookie header", text: "Cookie: session=cookie-secret", omit: []string{"cookie-secret"}},
+		{name: "cookie pairs preserve following error", text: "Cookie: session=first-secret; auth=second-secret failed: upstream timeout", want: []string{"failed: upstream timeout"}, omit: []string{"first-secret", "second-secret"}},
+		{name: "assignments", text: "token=kv-token secret: kv-secret password=kv-password credential=kv-credential api_key=sk-proj-abcdefghijklmnopqrstuvwxyz123456", omit: []string{"kv-token", "kv-secret", "kv-password", "kv-credential", "sk-proj-abcdefghijklmnopqrstuvwxyz"}},
+		{name: "quoted values with spaces", text: `token="Basic my-secret-token" api_key="part1 part2-secret" secret: 'word1 word2-secret'`, omit: []string{"my-secret-token", "part2-secret", "word2-secret"}},
+		{name: "escaped JSON", text: `upstream error: {\"x-api-key\":\"private key\",\"token\":\"tok-xyz\",\"messages\":[{\"content\":\"private prompt\"}]}`, omit: []string{"private key", "tok-xyz", "private prompt"}},
+		{name: "request fields", text: `HTTP 400 {"prompt":"private prompt","request_body":{"messages":[{"content":"private content"}]},"status":400}`, want: []string{"HTTP 400", `"status":400`}, omit: []string{"private prompt", "private content"}},
+		{name: "Set-Cookie date comma", text: "Set-Cookie: sid=secret-session-value; Expires=Wed, 21 Oct 2026 07:28:00 GMT", want: []string{"Expires=Wed, 21 Oct 2026 07:28:00 GMT"}, omit: []string{"secret-session-value"}},
+		{name: "header array", text: `{"Authorization":["Bearer tok1","Basic tok2"]}`, omit: []string{"tok1", "tok2"}},
+		{name: "single username URL", text: "https://my-secret-token@provider.example/v1", omit: []string{"my-secret-token"}},
+		{name: "bearer with colon", text: "auth failed: Bearer keyid:supersecret", omit: []string{"keyid:supersecret"}},
+		{name: "Kelvin sign preserves byte offsets", text: "KKKKKKKKKK aaaaa=bbbbbbbbbbbb  token=kelvin-secret", omit: []string{"kelvin-secret"}},
+		{name: "dotted capital I preserves byte offsets", text: "İstanbul x-api-key=dotted-secret token=second-secret {\"messages\":[{\"content\":\"private prompt\"}]}", omit: []string{"dotted-secret", "second-secret", "private prompt"}},
+		{name: "empty token before authorization", text: "token=, Authorization: Basic empty-auth-secret", omit: []string{"empty-auth-secret"}},
+		{name: "empty token before proxy authorization", text: "token=; Proxy-Authorization: Basic empty-proxy-secret", omit: []string{"empty-proxy-secret"}},
+		{name: "multiline empty prompt before messages", text: "{\"prompt\":\n\"private multiline prompt\", \"messages\":[{\"content\":\"private message\"}]}", omit: []string{"private multiline prompt", "private message"}},
+		{name: "empty prompt before messages", text: "{\"prompt\": ,\"messages\":[{\"content\":\"private message\"}]}", omit: []string{"private message"}},
+		{name: "Set-Cookie expiry before cookie", text: "Set-Cookie: Expires=Wed, 21 Oct 2026 07:28:00 GMT; sid=secret-session-value", want: []string{"Expires=Wed, 21 Oct 2026 07:28:00 GMT"}, omit: []string{"secret-session-value"}},
+		{name: "multiple Set-Cookie values", text: "Set-Cookie: sid1=secret-one; Path=/, sid2=secret-two; Path=/", want: []string{"Path=/"}, omit: []string{"secret-one", "secret-two"}},
+		{name: "authorization ApiKey preserves context", text: "Authorization: ApiKey api-key-secret failed: upstream timeout", want: []string{"failed: upstream timeout"}, omit: []string{"api-key-secret"}},
+		{name: "authorization Digest parameters", text: `Authorization: Digest username="alice", response="digest-secret" failed`, want: []string{"failed"}, omit: []string{"alice", "digest-secret"}},
+		{name: "quoted Cookie value with spaces", text: `Cookie: session=first; auth="second secret value" failed`, want: []string{"failed"}, omit: []string{"first", "second secret value"}},
+		{name: "platform JSON credential keys", text: `{"X-Task-Daemon-Token":"daemon-secret","X-Task-Agent-Token":"agent-secret","auth_token":"auth-secret","api-secret":"api-secret-value","secret_key":"key-secret","private-key":"private-secret"}`, omit: []string{"daemon-secret", "agent-secret", "auth-secret", "api-secret-value", "key-secret", "private-secret"}},
+		{name: "error content and token counters stay visible", text: `{"type":"error","content":"upstream gateway timeout","max_tokens":4096,"input_tokens":32,"output_tokens":16,"prompt_tokens":48}`, want: []string{"upstream gateway timeout", `"max_tokens":4096`, `"input_tokens":32`, `"output_tokens":16`, `"prompt_tokens":48`}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DiagnosticText(tc.text)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("diagnostic text dropped %q: %s", want, got)
+				}
+			}
+			for _, secret := range tc.omit {
+				if strings.Contains(got, secret) {
+					t.Errorf("diagnostic text leaked %q: %s", secret, got)
+				}
+			}
+		})
+	}
+}
+
+func TestDiagnosticTextRedactsAuthorizationBoundaries(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+		omit []string
+	}{
+		{
+			name: "empty JSON authorization preserves following credential",
+			text: `{"Authorization": "", "x-api-key": "my-secret"}`,
+			want: []string{`"Authorization": "[REDACTED]"`, `"x-api-key": "[REDACTED]"`},
+			omit: []string{"my-secret"},
+		},
+		{
+			name: "JSON authorization value is redacted without damaging status",
+			text: `{"Authorization": "my-raw-secret", "status": 401}`,
+			want: []string{`"Authorization": "[REDACTED]"`, `"status": 401`},
+			omit: []string{"my-raw-secret"},
+		},
+		{
+			name: "JSON proxy authorization value is redacted",
+			text: `{"Proxy-Authorization": "raw-token", "next": 1}`,
+			want: []string{`"Proxy-Authorization": "[REDACTED]"`, `"next": 1`},
+			omit: []string{"raw-token"},
+		},
+		{
+			name: "JSON authorization keeps the following error",
+			text: `{"Authorization":"my-raw-secret"} failed: upstream error`,
+			want: []string{"failed: upstream error"},
+			omit: []string{"my-raw-secret"},
+		},
+		{
+			name: "single authorization token preserves trailing error",
+			text: "Authorization: raw-secret-token failed: 401 unauthorized",
+			want: []string{"Authorization:", "[REDACTED] failed: 401 unauthorized"},
+			omit: []string{"raw-secret-token"},
+		},
+		{
+			name: "empty authorization before another credential",
+			text: "Authorization: , x-api-key: my-secret",
+			want: []string{"Authorization:", "x-api-key:"},
+			omit: []string{"my-secret"},
+		},
+		{
+			name: "JSON bearer authorization preserves status boundary",
+			text: `{"Authorization": "Bearer my-bearer-secret", "status": 401}`,
+			want: []string{`"Authorization": "[REDACTED]"`, `"status": 401`},
+			omit: []string{"my-bearer-secret"},
+		},
+		{
+			name: "AWS authorization parameters",
+			text: "Authorization: AWS4-HMAC-SHA256 Credential=access-secret, SignedHeaders=host, Signature=deadbeef failed",
+			want: []string{"Authorization: AWS4-HMAC-SHA256", "SignedHeaders=", "failed"},
+			omit: []string{"access-secret", "deadbeef"},
+		},
+		{
+			name: "HMAC authorization scheme",
+			text: "Authorization: HMAC keyid:hmac-secret failed",
+			want: []string{"Authorization: HMAC", "failed"},
+			omit: []string{"hmac-secret"},
+		},
+		{
+			name: "Digest authorization parameters",
+			text: `Authorization: Digest username="alice", response="digest-secret" failed`,
+			want: []string{"Authorization: Digest", "failed"},
+			omit: []string{"alice", "digest-secret"},
+		},
+		{
+			name: "ApiKey authorization scheme",
+			text: "Authorization: ApiKey api-key-secret failed",
+			want: []string{"Authorization: ApiKey", "failed"},
+			omit: []string{"api-key-secret"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DiagnosticText(tc.text)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("diagnostic text dropped %q: %s", want, got)
+				}
+			}
+			for _, secret := range tc.omit {
+				if strings.Contains(got, secret) {
+					t.Errorf("diagnostic text leaked %q: %s", secret, got)
+				}
+			}
+		})
+	}
+}
+
+func TestDiagnosticTextRedactsCookieBoundaries(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+		omit []string
+	}{
+		{
+			name: "Set-Cookie flags before another cookie",
+			text: "Set-Cookie: sid1=secret-one; Path=/; HttpOnly; Secure, sid2=secret-two; HttpOnly",
+			want: []string{"HttpOnly", "Secure", "sid2="},
+			omit: []string{"secret-one", "secret-two"},
+		},
+		{
+			name: "Secure flag before another cookie",
+			text: "Set-Cookie: sid1=secret-one; Secure, sid2=secret-two",
+			want: []string{"Secure", "sid2="},
+			omit: []string{"secret-one", "secret-two"},
+		},
+		{
+			name: "Expires weekday comma before another cookie",
+			text: "Set-Cookie: sid1=secret-one; Expires=Wed, 21 Oct 2026 07:28:00 GMT, sid2=secret-two",
+			want: []string{"Expires=Wed, 21 Oct 2026 07:28:00 GMT", "sid2="},
+			omit: []string{"secret-one", "secret-two"},
+		},
+		{
+			name: "empty cookie before another cookie",
+			text: "Cookie: empty=; sid=secret-two",
+			want: []string{"empty=", "sid="},
+			omit: []string{"secret-two"},
+		},
+		{
+			name: "escaped quoted cookie ends before following error",
+			text: `Cookie: a=\"secret val\" failed`,
+			want: []string{"Cookie:", "failed"},
+			omit: []string{"secret val"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DiagnosticText(tc.text)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("diagnostic text dropped %q: %s", want, got)
+				}
+			}
+			for _, secret := range tc.omit {
+				if strings.Contains(got, secret) {
+					t.Errorf("diagnostic text leaked %q: %s", secret, got)
+				}
+			}
+		})
+	}
+}
+
+func TestDiagnosticTextRedactsMessageContentByRole(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+		omit []string
+	}{
+		{
+			name: "escaped JSON user message",
+			text: `{\"role\":\"user\",\"content\":\"private escaped role content\"}`,
+			want: []string{`\"role\":\"user\"`, `\"content\":\"[OMITTED]\"`},
+			omit: []string{"private escaped role content"},
+		},
+		{
+			name: "ordinary JSON user message",
+			text: `{"role":"user","content":"private ordinary role content"}`,
+			want: []string{`"role":"user"`, `"content":"[OMITTED]"`},
+			omit: []string{"private ordinary role content"},
+		},
+		{
+			name: "single-quoted user message",
+			text: `{'role': 'user', 'content': 'private single-quoted content'}`,
+			want: []string{"'role': 'user'", `'content': '[OMITTED]'`},
+			omit: []string{"private single-quoted content"},
+		},
+		{
+			name: "role mentioned in ordinary error does not hide error content",
+			text: `invalid field "role": {"type":"error","content":"upstream gateway timeout"}`,
+			want: []string{"invalid field", "upstream gateway timeout"},
+		},
+		{
+			name: "escaped payload with apostrophe preserves trailing status",
+			text: `escaped payload: {\"messages\":[{\"content\":\"can't stop\"}],\"status\":400}`,
+			want: []string{`\"status\":400`, "400"},
+			omit: []string{"can't stop"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DiagnosticText(tc.text)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("diagnostic text dropped %q: %s", want, got)
+				}
+			}
+			for _, secret := range tc.omit {
+				if strings.Contains(got, secret) {
+					t.Errorf("diagnostic text leaked %q: %s", secret, got)
+				}
+			}
+		})
+	}
+}
+
+func TestTruncateUTF8KeepsSmallLimitsValid(t *testing.T) {
+	for _, limit := range []int{0, 1, 2, 3, 4} {
+		got := TruncateUTF8("xé猫", limit)
+		if !utf8.ValidString(got) {
+			t.Errorf("limit %d produced invalid UTF-8 %q", limit, got)
+		}
+		if len(got) > limit {
+			t.Errorf("limit %d produced %d bytes", limit, len(got))
+		}
 	}
 }

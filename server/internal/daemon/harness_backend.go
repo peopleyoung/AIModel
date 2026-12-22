@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -35,7 +36,14 @@ func (c *Client) harnessDeployment(ctx context.Context, taskID string) (llm.Depl
 	return result, result.Capabilities.Validate()
 }
 
-func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, env map[string]string, mcp json.RawMessage, instructions string) (agent.Backend, func(), error) {
+func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, env map[string]string, mcp json.RawMessage, instructions string, taskLog *slog.Logger) (agent.Backend, func(), error) {
+	if taskLog == nil {
+		baseLogger := d.logger
+		if baseLogger == nil {
+			baseLogger = slog.Default()
+		}
+		taskLog = baseLogger.With("task", task.ID)
+	}
 	var raw json.RawMessage
 	if task.Agent != nil {
 		raw = task.Agent.RuntimeConfig
@@ -70,13 +78,13 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	if strictPolicy {
 		config = harness.Config{}
 		mcp = nil
-		auditRecorder = newCapabilityAuditRecorder(client, task.RemoteMCPDaemonToken, task.ID, d.logger)
+		auditRecorder = newCapabilityAuditRecorder(client, task.RemoteMCPDaemonToken, task.ID, taskLog)
 		if len(task.CapabilityPolicy.CustomConnections) > 0 {
 			resolveCustomCred := func(resolveCtx context.Context, contributionID string) (http.Header, error) {
 				return client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
 			}
 			customMCPConfig, _, brokerSet, brokerErr := startTaskRemoteMCPBrokersWithOptions(
-				ctx, ctx, task.ID, "native", task.CapabilityPolicy.CustomConnections, resolveCustomCred, d.logger,
+				ctx, ctx, task.ID, "native", task.CapabilityPolicy.CustomConnections, resolveCustomCred, taskLog,
 				remoteMCPBrokerOptions{
 					audit:          auditRecorder,
 					trustedBaseURL: d.client.baseURL,
@@ -228,7 +236,18 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	for key, value := range values {
 		launchEnv = append(launchEnv, key+"="+value)
 	}
-	return agent.NewHarness(agent.HarnessOptions{Distribution: distribution, Profile: profile, Env: launchEnv, InputBlocks: blocks}), cleanup, nil
+	diagnostics := newHarnessDiagnosticWriter(taskLog, task.ID)
+	return agent.NewHarness(agent.HarnessOptions{
+		Diagnostics: diagnostics,
+		OnFailure: func(err error) {
+			diagnostics.finalize()
+			diagnostics.recordFailure(err)
+		},
+		Distribution: distribution,
+		Profile:      profile,
+		Env:          launchEnv,
+		InputBlocks:  blocks,
+	}), cleanup, nil
 }
 
 type harnessAttachmentData struct {

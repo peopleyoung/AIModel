@@ -8,7 +8,26 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/multica-ai/multica/server/pkg/redact"
 )
+
+const harnessRPCMessageLimit = 512
+
+// HarnessRPCError retains safe metadata from a JSON-RPC error response.
+type HarnessRPCError struct {
+	Method  string
+	Code    int
+	Message string
+}
+
+func (e *HarnessRPCError) Error() string {
+	return fmt.Sprintf("Harness RPC %s failed with code %d: %s", e.Method, e.Code, e.Message)
+}
+
+func limitedDiagnosticText(value string, limit int) string {
+	return redact.TruncateUTF8(redact.DiagnosticText(value), limit)
+}
 
 type harnessFrame struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -39,6 +58,13 @@ func newHarnessPeer(in io.WriteCloser, out io.Reader) *harnessPeer {
 	go p.read(out)
 	return p
 }
+
+func (p *harnessPeer) closeErr() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
+}
+
 func (p *harnessPeer) read(out io.Reader) {
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 65536), 16<<20)
@@ -125,7 +151,7 @@ func (p *harnessPeer) call(ctx context.Context, method string, params any, out a
 	}
 	decode := func(f harnessFrame) error {
 		if f.Error != nil {
-			return fmt.Errorf("Harness %s: %s", method, f.Error.Message)
+			return &HarnessRPCError{Method: method, Code: f.Error.Code, Message: limitedDiagnosticText(f.Error.Message, harnessRPCMessageLimit)}
 		}
 		if len(f.Result) == 0 {
 			return errors.New("Harness response has no result")

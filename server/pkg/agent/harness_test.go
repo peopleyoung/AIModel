@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"strings"
@@ -30,9 +31,13 @@ func TestHarnessHelperProcess(t *testing.T) {
 	event := func(seq int, reason string) {
 		endReason := map[string]any{"kind": reason}
 		if mode == "model-error" {
-			endReason["error"] = map[string]any{"code": os.Getenv("MULTICA_FAKE_HARNESS_ERROR_CODE"), "message": "400: private prompt, Bearer provider-secret, http://private-provider.example"}
+			endReason["error"] = map[string]any{"code": os.Getenv("MULTICA_FAKE_HARNESS_ERROR_CODE"), "message": `HTTP 400 invalid_api_key token="private prompt token" Authorization: Bearer provider-secret`}
 		}
-		send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": session, "event": map[string]any{"type": "turn/end", "seq": seq, "data": map[string]any{"reason": endReason}}}})
+		eventData := map[string]any{"reason": endReason}
+		if mode == "invalid-event" {
+			eventData["reason"] = "malformed event detail"
+		}
+		send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": session, "event": map[string]any{"type": "turn/end", "seq": seq, "data": eventData}}})
 		if mode != "missing-flush" {
 			send(map[string]any{"jsonrpc": "2.0", "method": "multica.session-flushed", "params": map[string]any{"sessionId": session, "seq": seq, "committed": mode != "failed-flush"}})
 		}
@@ -53,7 +58,26 @@ func TestHarnessHelperProcess(t *testing.T) {
 			json.Unmarshal(f.Params, &p)
 			session = p.SessionID
 			prompts++
+			if mode == "supplement-fail-exit" && prompts > 1 {
+				send(map[string]any{"jsonrpc": "2.0", "id": f.ID, "error": map[string]any{"code": -32055, "message": "supplement request failed"}})
+				os.Exit(1)
+			}
 			reply(f.ID, map[string]any{"messageId": "receipt"})
+			if mode == "notify-extensions" {
+				send(map[string]any{"jsonrpc": "2.0", "method": "server/heartbeat"})
+				send(map[string]any{"jsonrpc": "2.0", "method": "server/extensions", "params": map[string]any{"unrelated": []any{"shape", "is", "different"}}})
+			}
+			if mode == "invalid-frame" {
+				os.Stdout.Write([]byte("not-json\n"))
+				os.Exit(0)
+			}
+			if mode == "oversized-frame" {
+				os.Stdout.Write([]byte(strings.Repeat("x", (16<<20)+1) + "\n"))
+				os.Exit(0)
+			}
+			if mode == "nonzero-exit" {
+				os.Exit(1)
+			}
 			if mode == "exit-zero" {
 				os.Exit(0)
 			}
@@ -67,7 +91,7 @@ func TestHarnessHelperProcess(t *testing.T) {
 			if mode == "supplement-error" && prompts > 1 {
 				reason = "error"
 			}
-			if mode != "missing-end" {
+			if mode != "missing-end" && mode != "cancelled-nonzero-exit" {
 				event(prompts*10, reason)
 			}
 			if prompts > 1 && waiting != nil {
@@ -75,17 +99,75 @@ func TestHarnessHelperProcess(t *testing.T) {
 				waiting = nil
 			}
 		case "session/wait":
-			if mode == "supplement-error" && prompts == 1 {
+			if (mode == "supplement-error" || mode == "supplement-fail-exit") && prompts == 1 {
 				waiting = f.ID
 			} else {
 				reply(f.ID, map[string]any{})
 			}
 		case "shutdown":
 			reply(f.ID, map[string]any{})
+			if mode == "cancelled-nonzero-exit" {
+				os.Exit(1)
+			}
+			if mode == "completed-slow-shutdown" {
+				time.Sleep(5 * time.Second)
+				return
+			}
 			os.Exit(0)
 		}
 	}
 	os.Exit(0)
+}
+
+func TestHarnessCompletedResultIgnoresSlowProcessCleanup(t *testing.T) {
+	b := fakeHarnessBackend(t, "completed-slow-shutdown").(*harnessBackend)
+	var failure error
+	b.options.OnFailure = func(err error) { failure = err }
+	session, err := b.Execute(context.Background(), "prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "completed" {
+		t.Fatalf("result = %+v", result)
+	}
+	if failure != nil {
+		t.Fatalf("slow cleanup triggered failure: %v", failure)
+	}
+}
+
+func TestHarnessCancellationDoesNotReportProcessExitFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failureCh := make(chan error, 1)
+	b := fakeHarnessBackend(t, "cancelled-nonzero-exit").(*harnessBackend)
+	b.options.OnFailure = func(err error) { failureCh <- err }
+	session, err := b.Execute(ctx, "prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for message := range session.Messages {
+		if message.Type == MessageStatus && message.Status == "running" {
+			cancel()
+		}
+	}
+	result := <-session.Result
+	if result.Status != "cancelled" {
+		t.Fatalf("result = %+v", result)
+	}
+	select {
+	case failure := <-failureCh:
+		if !errors.Is(failure, context.Canceled) {
+			t.Fatalf("failure does not preserve cancellation: %v", failure)
+		}
+		if text := harnessErrorTreeText(failure); strings.Contains(text, "exit status 1") {
+			t.Fatalf("process shutdown exit upgraded cancellation: %s", text)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation failure callback was not called")
+	}
 }
 
 func fakeHarnessBackend(t *testing.T, mode string) Backend {
@@ -100,7 +182,7 @@ func TestHarnessDurabilityAndFailure(t *testing.T) {
 	for _, tc := range []struct {
 		mode, want string
 		resume     bool
-	}{{"completed", "completed", false}, {"failed-flush", "failed", false}, {"max-tokens", "failed", false}, {"exit-zero", "failed", false}, {"missing-flush", "timeout", false}, {"missing-end", "timeout", false}, {"completed", "failed", true}} {
+	}{{"completed", "completed", false}, {"notify-extensions", "completed", false}, {"failed-flush", "failed", false}, {"max-tokens", "failed", false}, {"exit-zero", "failed", false}, {"missing-flush", "timeout", false}, {"missing-end", "timeout", false}, {"completed", "failed", true}} {
 		t.Run(tc.mode+map[bool]string{true: "-resume"}[tc.resume], func(t *testing.T) {
 			opts := ExecOptions{Cwd: t.TempDir(), Timeout: 3 * time.Second}
 			if tc.resume {
@@ -187,4 +269,175 @@ func TestHarnessModelFailureIsActionableAndRedacted(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHarnessFailureRetainsStageAndRPCDetails(t *testing.T) {
+	b := fakeHarnessBackend(t, "completed").(*harnessBackend)
+	var failure error
+	b.options.OnFailure = func(err error) { failure = err }
+	session, err := b.Execute(context.Background(), "private prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 3 * time.Second, ResumeSessionID: "missing-session"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "failed" || result.Error != "AIModel 智能引擎执行失败" {
+		t.Fatalf("product result = %+v", result)
+	}
+	var stageErr *HarnessStageError
+	if !errors.As(failure, &stageErr) || stageErr.Stage != "resume" || stageErr.Method != "session/resume" {
+		t.Fatalf("failure stage = %#v, error = %v", stageErr, failure)
+	}
+	if failure.Error() != "AIModel 智能引擎执行失败" {
+		t.Fatalf("stage error text = %q", failure.Error())
+	}
+	var rpcErr *HarnessRPCError
+	if !errors.As(failure, &rpcErr) || rpcErr.Method != "session/resume" || rpcErr.Code != -1 || rpcErr.Message != "missing session" {
+		t.Fatalf("RPC detail = %#v, error = %v", rpcErr, failure)
+	}
+}
+
+func TestHarnessEventDecodeFailureKeepsGenericProductError(t *testing.T) {
+	b := fakeHarnessBackend(t, "invalid-event").(*harnessBackend)
+	var failure error
+	b.options.OnFailure = func(err error) { failure = err }
+	session, err := b.Execute(context.Background(), "prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "failed" || result.Error != "AIModel 智能引擎执行失败" {
+		t.Fatalf("product result = %+v", result)
+	}
+	var stageErr *HarnessStageError
+	if !errors.As(failure, &stageErr) || stageErr.Stage != "event_decode" || stageErr.Method != "turn/end" {
+		t.Fatalf("failure stage = %#v, error = %v", stageErr, failure)
+	}
+}
+
+func TestHarnessModelErrorDiagnosticsPreserveSafeRootCause(t *testing.T) {
+	b := fakeHarnessBackend(t, "model-error").(*harnessBackend)
+	b.options.Env = append(b.options.Env, "MULTICA_FAKE_HARNESS_ERROR_CODE=INVALID_REQUEST")
+	var failure error
+	b.options.OnFailure = func(err error) { failure = err }
+	session, err := b.Execute(context.Background(), "private prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "failed" || result.Error != "模型请求被拒绝（INVALID_REQUEST），请检查模型 API 协议与请求参数限制" {
+		t.Fatalf("product result = %+v", result)
+	}
+	var stageErr *HarnessStageError
+	if !errors.As(failure, &stageErr) || stageErr.Stage != "wait" || stageErr.Method != "session/wait" {
+		t.Fatalf("diagnostic stage = %#v, error = %v", stageErr, failure)
+	}
+	diagnostic := stageErr.Err.Error()
+	for _, want := range []string{`outcome "error"`, `code "INVALID_REQUEST"`, "HTTP 400 invalid_api_key"} {
+		if !strings.Contains(diagnostic, want) {
+			t.Errorf("diagnostic omitted %q: %s", want, diagnostic)
+		}
+	}
+	for _, secret := range []string{"private prompt token", "provider-secret"} {
+		if strings.Contains(diagnostic, secret) || strings.Contains(result.Error, secret) {
+			t.Errorf("sensitive model detail %q escaped redaction", secret)
+		}
+	}
+}
+
+func TestHarnessPeerAndProcessFailuresRetainUnderlyingErrors(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{mode: "nonzero-exit", want: "exit status 1"},
+		{mode: "invalid-frame", want: "invalid Harness stdio frame"},
+		{mode: "oversized-frame", want: "token too long"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			b := fakeHarnessBackend(t, tc.mode).(*harnessBackend)
+			failureCh := make(chan error, 1)
+			b.options.OnFailure = func(err error) { failureCh <- err }
+			session, err := b.Execute(context.Background(), "prompt", ExecOptions{Cwd: t.TempDir(), Timeout: 8 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range session.Messages {
+			}
+			result := <-session.Result
+			if result.Status != "failed" {
+				t.Fatalf("result = %+v", result)
+			}
+			select {
+			case failure := <-failureCh:
+				if text := harnessErrorTreeText(failure); !strings.Contains(text, tc.want) {
+					t.Fatalf("failure tree omitted %q: %s", tc.want, text)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("failure callback was not called")
+			}
+		})
+	}
+}
+
+func TestHarnessSupplementFailureAndProcessExitReportOnce(t *testing.T) {
+	b := fakeHarnessBackend(t, "supplement-fail-exit").(*harnessBackend)
+	failures := make(chan error, 2)
+	b.options.OnFailure = func(err error) { failures <- err }
+	session, err := b.Execute(context.Background(), "first", ExecOptions{Cwd: t.TempDir(), Timeout: 5 * time.Second, EnableTaskSupplement: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for !session.SupplementReady() {
+		if time.Now().After(deadline) {
+			t.Fatal("supplement did not become ready")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := session.Supplement(context.Background(), "second"); err == nil {
+		t.Fatal("supplement unexpectedly succeeded")
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "failed" {
+		t.Fatalf("result = %+v", result)
+	}
+	select {
+	case failure := <-failures:
+		text := harnessErrorTreeText(failure)
+		for _, want := range []string{"supplement request failed", "exit status 1"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("failure tree omitted %q: %s", want, text)
+			}
+		}
+	case <-time.After(time.Second):
+		t.Fatal("failure callback was not called")
+	}
+	select {
+	case duplicate := <-failures:
+		t.Fatalf("duplicate failure callback: %v", duplicate)
+	default:
+	}
+}
+
+func harnessErrorTreeText(err error) string {
+	if err == nil {
+		return ""
+	}
+	parts := []string{err.Error()}
+	if many, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, child := range many.Unwrap() {
+			parts = append(parts, harnessErrorTreeText(child))
+		}
+	} else if child := errors.Unwrap(err); child != nil {
+		parts = append(parts, harnessErrorTreeText(child))
+	}
+	return strings.Join(parts, "\n")
 }

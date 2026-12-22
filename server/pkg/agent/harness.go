@@ -22,35 +22,69 @@ import (
 // HarnessOptions contains only managed process and official profile inputs.
 type HarnessOptions struct {
 	Diagnostics  io.Writer
+	OnFailure    func(error)
 	Distribution harness.Distribution
 	Profile      harness.Profile
 	Env          []string
 	InputBlocks  []map[string]any
 }
+
+// HarnessStageError adds lifecycle context while preserving the underlying error.
+type HarnessStageError struct {
+	Stage  string
+	Method string
+	Err    error
+}
+
+func (e *HarnessStageError) Error() string {
+	return "AIModel 智能引擎执行失败"
+}
+
+func (e *HarnessStageError) Unwrap() error { return e.Err }
+
+func harnessStageError(stage, method string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var existing *HarnessStageError
+	if errors.As(err, &existing) {
+		return err
+	}
+	return &HarnessStageError{Stage: stage, Method: method, Err: err}
+}
+
 type harnessBackend struct{ options HarnessOptions }
 
 func NewHarness(options HarnessOptions) Backend { return &harnessBackend{options: options} }
+
+func (b *harnessBackend) setupFailure(stage, method string, err error) error {
+	err = harnessStageError(stage, method, err)
+	if b.options.OnFailure != nil {
+		b.options.OnFailure(err)
+	}
+	return err
+}
 
 func (b *harnessBackend) Execute(parent context.Context, prompt string, opts ExecOptions) (*Session, error) {
 	p := b.options.Profile
 	p.WorkDir = opts.Cwd
 	if err := os.MkdirAll(p.Home, 0700); err != nil {
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	runDir, err := os.MkdirTemp(p.Home, "run-")
 	if err != nil {
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	p.LaunchHome = runDir
 	patch, err := p.Patch(b.options.Distribution)
 	if err != nil {
 		os.RemoveAll(runDir)
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	patchPath := filepath.Join(runDir, "cordis.patch.json")
 	if err = os.WriteFile(patchPath, patch, 0600); err != nil {
 		os.RemoveAll(runDir)
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	ctx, cancel := context.WithCancel(parent)
 	if opts.Timeout > 0 {
@@ -64,14 +98,14 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 	if err != nil {
 		cancel()
 		os.RemoveAll(runDir)
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	out, outputWriter, err := os.Pipe()
 	if err != nil {
 		in.Close()
 		cancel()
 		os.RemoveAll(runDir)
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	cmd.Stdout = outputWriter
 	// Diagnostics are local and bounded by the OS pipe, never copied to product
@@ -87,7 +121,7 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 		in.Close()
 		cancel()
 		os.RemoveAll(runDir)
-		return nil, err
+		return nil, b.setupFailure("initialize", "", err)
 	}
 	peer := newHarnessPeer(in, out)
 	exited := make(chan error, 1)
@@ -108,6 +142,8 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 	results := make(chan Result, 1)
 	var terminal, ready atomic.Bool
 	var delivery sync.Mutex
+	var supplementMu sync.Mutex
+	var supplementErr error
 	accepting := true
 	generation := uint64(0)
 	sessionID := opts.ResumeSessionID
@@ -133,11 +169,22 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 		if err == nil {
 			generation++
 		}
+		err = harnessStageError("prompt", "session/prompt", err)
+		if err != nil {
+			supplementMu.Lock()
+			if supplementErr == nil {
+				supplementErr = err
+			} else {
+				supplementErr = errors.Join(supplementErr, err)
+			}
+			supplementMu.Unlock()
+		}
 		return err
 	}
 	go func() {
 		started := time.Now()
 		result := Result{Status: "failed", SessionID: sessionID, Usage: map[string]TokenUsage{}}
+		var failureErr error
 		emit := func(m Message) {
 			select {
 			case messages <- m:
@@ -155,11 +202,12 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 			_ = peer.call(shutdownCtx, "shutdown", nil, nil)
 			done()
 			_ = in.Close()
+			var exitErr error
 			select {
-			case <-exited:
+			case exitErr = <-exited:
 			case <-time.After(2 * time.Second):
 				_ = process.Stop()
-				<-exited
+				exitErr = <-exited
 			}
 			close(stopWatch)
 			out.Close()
@@ -167,13 +215,28 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 			os.RemoveAll(runDir)
 			result.DurationMs = time.Since(started).Milliseconds()
 			close(messages)
+			supplementMu.Lock()
+			diagnosticErr := supplementErr
+			supplementMu.Unlock()
+			if failureErr != nil {
+				if diagnosticErr == nil {
+					diagnosticErr = failureErr
+				} else {
+					diagnosticErr = errors.Join(failureErr, diagnosticErr)
+				}
+			}
+			cancelledWithoutFailure := result.Status == "cancelled" && diagnosticErr != nil && harnessCancellationOnly(diagnosticErr)
+			if exitErr != nil && (result.Status != "completed" || diagnosticErr != nil) && !cancelledWithoutFailure {
+				diagnosticErr = errors.Join(diagnosticErr, fmt.Errorf("Harness process exit: %w", exitErr))
+			}
+			if diagnosticErr != nil && b.options.OnFailure != nil {
+				b.options.OnFailure(diagnosticErr)
+			}
 			results <- result
 			close(results)
 		}()
-		fail := func(err error) {
-			if b.options.Diagnostics != nil {
-				fmt.Fprintln(b.options.Diagnostics, "Harness transport:", err)
-			}
+		fail := func(stage, method string, err error) {
+			failureErr = harnessStageError(stage, method, err)
 			result.Status = "failed"
 			result.Error = "AIModel 智能引擎执行失败"
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -199,15 +262,29 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 		if err == nil && initialized.ServerInfo.Name != "deepseek-harness-sdk-runtime" {
 			err = errors.New("unexpected Harness server identity")
 		}
+		if err != nil {
+			err = harnessStageError("initialize", "initialize", err)
+		}
 		if err == nil && opts.ResumeSessionID != "" {
 			err = peer.call(hc, "session/resume", map[string]any{"sessionId": sessionID}, nil)
+			if err != nil {
+				err = harnessStageError("resume", "session/resume", err)
+			}
 			if err == nil {
 				err = peer.call(hc, "session/working-directory/set", map[string]any{"sessionId": sessionID, "path": p.WorkDir}, nil)
+				if err != nil {
+					err = harnessStageError("working_directory", "session/working-directory/set", err)
+				}
 			}
 		}
 		done()
 		if err != nil {
-			fail(err)
+			var stageErr *HarnessStageError
+			stage, method := "initialize", "initialize"
+			if errors.As(err, &stageErr) {
+				stage, method = stageErr.Stage, stageErr.Method
+			}
+			fail(stage, method, err)
 			return
 		}
 		blocks := []map[string]any{{"type": "text", "text": prompt}}
@@ -218,17 +295,22 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 		}
 		err = peer.call(pc, "session/prompt", map[string]any{"sessionId": sessionID, "contentBlocks": blocks}, &receipt)
 		done()
+		if err != nil {
+			err = harnessStageError("prompt", "session/prompt", err)
+		}
 		if err != nil || receipt.MessageID == "" {
 			if err == nil {
-				err = errors.New("missing prompt receipt")
+				err = harnessStageError("prompt", "session/prompt", errors.New("missing prompt receipt"))
 			}
-			fail(err)
+			fail("prompt", "session/prompt", err)
 			return
 		}
 		emit(Message{Type: MessageStatus, Status: "running", SessionID: sessionID})
 		ready.Store(opts.EnableTaskSupplement)
 		var lastEnd, flushed int64
 		outcome := ""
+		outcomeCode := ""
+		outcomeMessage := ""
 		var outcomeError string
 		wait := make(chan error, 1)
 		startWait := func() {
@@ -260,6 +342,12 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 					if result.Error == "" {
 						result.Error = "AIModel 智能引擎已停止：" + outcome
 					}
+					failureErr = harnessStageError("wait", "session/wait", fmt.Errorf(
+						"Harness turn ended with outcome %q, code %q, message: %s",
+						limitedDiagnosticText(outcome, 64),
+						limitedDiagnosticText(outcomeCode, 64),
+						limitedDiagnosticText(outcomeMessage, harnessRPCMessageLimit),
+					))
 				}
 				terminal.Store(true)
 				return
@@ -267,17 +355,24 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 			select {
 			case err := <-wait:
 				if err != nil {
-					fail(err)
+					fail("wait", "session/wait", err)
 					return
 				}
 				waited = true
 			case <-ctx.Done():
-				fail(ctx.Err())
+				fail("wait", "session/wait", ctx.Err())
 				return
 			case f, ok := <-peer.notifications:
 				if !ok {
-					fail(io.ErrUnexpectedEOF)
+					closeErr := peer.closeErr()
+					if closeErr == nil {
+						closeErr = io.ErrUnexpectedEOF
+					}
+					fail("wait", "session/wait", closeErr)
 					return
+				}
+				if f.Method != "multica.session-flushed" && f.Method != "session.event" {
+					continue
 				}
 				var n struct {
 					SessionID string `json:"sessionId"`
@@ -289,18 +384,19 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 						Data json.RawMessage `json:"data"`
 					} `json:"event"`
 				}
-				if json.Unmarshal(f.Params, &n) != nil || n.SessionID != sessionID {
+				if err := json.Unmarshal(f.Params, &n); err != nil {
+					fail("event_decode", f.Method, err)
+					return
+				}
+				if n.SessionID != sessionID {
 					continue
 				}
 				if f.Method == "multica.session-flushed" {
 					if !n.Committed {
-						fail(errors.New("Harness persistence failed"))
+						fail("event_decode", f.Method, errors.New("Harness persistence failed"))
 						return
 					}
 					flushed = max(flushed, n.Seq)
-					continue
-				}
-				if f.Method != "session.event" {
 					continue
 				}
 				switch n.Event.Type {
@@ -312,7 +408,8 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 					Reason struct {
 						Kind  string `json:"kind"`
 						Error struct {
-							Code string `json:"code"`
+							Code    string `json:"code"`
+							Message string `json:"message"`
 						} `json:"error"`
 					} `json:"reason"`
 					CallID    string `json:"callId"`
@@ -333,16 +430,15 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 					} `json:"usage"`
 				}
 				if err := json.Unmarshal(n.Event.Data, &data); err != nil {
-					if b.options.Diagnostics != nil {
-						fmt.Fprintln(b.options.Diagnostics, n.Event.Type, err)
-					}
-					fail(errors.New("invalid Harness event"))
+					fail("event_decode", n.Event.Type, fmt.Errorf("invalid Harness event: %w", err))
 					return
 				}
 				switch n.Event.Type {
 				case "turn/end":
 					lastEnd = n.Event.Seq
 					outcome = data.Reason.Kind
+					outcomeCode = data.Reason.Error.Code
+					outcomeMessage = data.Reason.Error.Message
 					outcomeError = harnessModelFailure(data.Reason.Error.Code)
 				case "assistant/message":
 					var text strings.Builder
@@ -383,6 +479,28 @@ func (b *harnessBackend) Execute(parent context.Context, prompt string, opts Exe
 }
 
 var _ Backend = (*harnessBackend)(nil)
+
+func harnessCancellationOnly(err error) bool {
+	if err == nil {
+		return false
+	}
+	if many, ok := err.(interface{ Unwrap() []error }); ok {
+		children := many.Unwrap()
+		if len(children) == 0 {
+			return false
+		}
+		for _, child := range children {
+			if !harnessCancellationOnly(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if next := errors.Unwrap(err); next != nil {
+		return harnessCancellationOnly(next)
+	}
+	return errors.Is(err, context.Canceled)
+}
 
 // Only known SDK error codes cross the product boundary. Provider messages and
 // unknown codes may contain credentials or private request content.

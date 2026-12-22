@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,5 +68,46 @@ func TestHarnessPeerRejectsApprovalRequest(t *testing.T) {
 	defer peer.mu.Unlock()
 	if peer.err == nil || peer.err.Error() != "unsupported Harness host request" {
 		t.Fatal(peer.err)
+	}
+}
+
+func TestHarnessPeerRetainsRedactedRPCErrorMetadata(t *testing.T) {
+	inputR, inputW := io.Pipe()
+	outputR, outputW := io.Pipe()
+	peer := newHarnessPeer(inputW, outputR)
+	secretMessage := "Authorization: Bearer bearer-value Proxy-Authorization: Basic basic-value x-api-key: api-value Cookie: session=cookie-value https://user:password@provider.invalid token=token-value api_key=sk-proj-abcdefghijklmnopqrstuvwxyz123456 ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	go func() {
+		defer inputR.Close()
+		scanner := bufio.NewScanner(inputR)
+		if scanner.Scan() {
+			var request harnessFrame
+			_ = json.Unmarshal(scanner.Bytes(), &request)
+			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": map[string]any{"code": -32041, "message": strings.Repeat(secretMessage+" ", 5)}})
+			_, _ = outputW.Write(append(raw, '\n'))
+		}
+		_ = outputW.Close()
+	}()
+	err := peer.call(context.Background(), "session/prompt", map[string]any{"content": "private prompt"}, nil)
+	_ = inputW.Close()
+	if err == nil {
+		t.Fatal("expected RPC error")
+	}
+	var rpcErr *HarnessRPCError
+	if !errors.As(err, &rpcErr) {
+		t.Fatalf("error type = %T, %v", err, err)
+	}
+	if rpcErr.Method != "session/prompt" || rpcErr.Code != -32041 {
+		t.Fatalf("metadata = %#v", rpcErr)
+	}
+	if len(rpcErr.Message) > harnessRPCMessageLimit {
+		t.Fatalf("message length = %d", len(rpcErr.Message))
+	}
+	if got := limitedDiagnosticText(strings.Repeat("a", harnessRPCMessageLimit+10), harnessRPCMessageLimit); len(got) != harnessRPCMessageLimit {
+		t.Fatalf("limited message length = %d", len(got))
+	}
+	for _, secret := range []string{"bearer-value", "basic-value", "api-value", "cookie-value", "user:password", "token-value", "sk-proj-abcdefghijklmnopqrstuvwxyz", "ghp_abcdefghijklmnopqrstuvwxyz"} {
+		if strings.Contains(rpcErr.Message, secret) {
+			t.Fatalf("RPC error leaked %q: %s", secret, rpcErr.Message)
+		}
 	}
 }

@@ -5159,7 +5159,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	for key, value := range sanitizeAgentEnv(agentCustomEnv) {
 		agentEnv[key] = value
 	}
-	backend, closeNative, err := d.harnessBackend(ctx, task, env.WorkDir, agentEnv, effectiveMcpConfig, runtimeBrief)
+	backend, closeNative, err := d.harnessBackend(ctx, task, env.WorkDir, agentEnv, effectiveMcpConfig, runtimeBrief, taskLog)
 	if err != nil {
 		return TaskResult{}, err
 	}
