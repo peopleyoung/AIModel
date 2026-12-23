@@ -49,12 +49,12 @@ type InferOptions struct {
 
 // Prediction is one normalized geometry prediction emitted by an inference backend.
 type Prediction struct {
-	ClassName  string      `json:"class_name"`
-	ClassID    int         `json:"class_id"`
-	Score      float64     `json:"score"`
-	Geometry   string      `json:"geometry"`          // bbox | polygon
-	BBox       []float64   `json:"bbox,omitempty"`    // [x, y, w, h] pixels
-	Polygons   [][]float64 `json:"polygons,omitempty"` // flat [x0,y0,...] rings
+	ClassName string      `json:"class_name"`
+	ClassID   int         `json:"class_id"`
+	Score     float64     `json:"score"`
+	Geometry  string      `json:"geometry"`           // bbox | polygon
+	BBox      []float64   `json:"bbox,omitempty"`     // [x, y, w, h] pixels
+	Polygons  [][]float64 `json:"polygons,omitempty"` // flat [x0,y0,...] rings
 }
 
 // ImagePredictions groups all predictions for a single ImageRef.
@@ -139,6 +139,18 @@ func (e *HTTPExecutor) Health(ctx context.Context) error {
 func (e *HTTPExecutor) InferBatch(ctx context.Context, model ModelRef, images []ImageRef, opts InferOptions) (BatchResult, error) {
 	if e == nil || e.BaseURL == "" {
 		return BatchResult{}, errors.New("inference executor is not configured (set MODEL_INFERENCE_RUNNER_URL or MODEL_INFERENCE_EXTERNAL_URL)")
+	}
+	if model.InputSize != 0 && (model.InputSize < 320 || model.InputSize > 1280 || model.InputSize%32 != 0) {
+		return BatchResult{}, errors.New("model input_size is invalid")
+	}
+	// The runner currently decodes yolo_detect and yolo_seg explicitly, while
+	// retaining compatibility with previously published detection aliases.
+	// Unknown task metadata is passed through to the runner for its safe bbox
+	// fallback instead of rejecting an otherwise valid stored model version.
+	for _, image := range images {
+		if image.ItemID == "" || image.ObjectKey == "" || image.Width < 0 || image.Height < 0 {
+			return BatchResult{}, errors.New("inference image reference is invalid")
+		}
 	}
 	payload := map[string]any{
 		"model":   model,

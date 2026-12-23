@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
 	"math"
@@ -1978,7 +1980,7 @@ func extractMetricsMap(raw json.RawMessage) map[string]float64 {
 	return out
 }
 
-func extractModelMetadata(raw []byte) (framework, taskType, format string, classes []string, metrics map[string]float64) {
+func extractModelMetadata(raw []byte) (framework, taskType, format string, inputSize int, classes []string, metrics map[string]float64) {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return
@@ -1991,6 +1993,9 @@ func extractModelMetadata(raw []byte) (framework, taskType, format string, class
 	}
 	if s, ok := m["format"].(string); ok {
 		format = s
+	}
+	if value, ok := m["input_size"].(float64); ok && value >= 1 && value <= 8192 && value == math.Trunc(value) {
+		inputSize = int(value)
 	}
 	if rawCls, ok := m["classes"].([]any); ok {
 		for _, item := range rawCls {
@@ -2080,7 +2085,7 @@ func (s *DataProcessingService) FindMatchingModelsForTask(ctx context.Context, w
 
 	candidates := make([]dataprocess.ModelCandidate, 0, len(rows))
 	for _, r := range rows {
-		fw, tt, fm, classes, metaMetrics := extractModelMetadata(r.VersionMetadata)
+		fw, tt, fm, inputSize, classes, metaMetrics := extractModelMetadata(r.VersionMetadata)
 		files, _ := s.Queries.ListAssetVersionFilesWithReceipts(ctx, db.ListAssetVersionFilesWithReceiptsParams{
 			WorkspaceID: ws, AssetID: r.AssetID, VersionID: r.VersionID,
 		})
@@ -2114,6 +2119,7 @@ func (s *DataProcessingService) FindMatchingModelsForTask(ctx context.Context, w
 			Framework:        fw,
 			TaskType:         tt,
 			Format:           fm,
+			InputSize:        inputSize,
 			Classes:          classes,
 			ReviewStatus:     r.VersionReviewStatus,
 			PublishedAt:      pubAt,
@@ -2250,6 +2256,7 @@ func (s *DataProcessingService) runModelPreannotateJob(ctx context.Context, job 
 		TaskType:         selected.Candidate.TaskType,
 		WeightsObjectKey: selected.Candidate.WeightsObjectKey,
 		Classes:          selected.Candidate.Classes,
+		InputSize:        selected.Candidate.InputSize,
 	}
 	inferOpts := inference.InferOptions{
 		ConfidenceThreshold: params.ConfidenceThreshold,
@@ -2342,6 +2349,43 @@ func (s *DataProcessingService) runModelPreannotateJob(ctx context.Context, job 
 						continue
 					}
 					mark.Polygons = rings
+				} else if pred.Geometry == "polygon" && len(pred.Polygons) > 0 && slices.Contains(spec.GeometryTypes, "mask") && !slices.Contains(spec.GeometryTypes, "polygon") {
+					rings := make([][][2]float64, 0, len(pred.Polygons))
+					for _, ring := range pred.Polygons {
+						pts := make([][2]float64, 0, len(ring)/2)
+						for j := 0; j+1 < len(ring); j += 2 {
+							pts = append(pts, [2]float64{ring[j], ring[j+1]})
+						}
+						if len(pts) >= 3 {
+							rings = append(rings, pts)
+						}
+					}
+					mask, maskErr := annotation.PolygonToRLE(rings, int(it.ImageWidth), int(it.ImageHeight))
+					if maskErr != nil {
+						continue
+					}
+					counts := annotation.EncodeCocoRLE(mask.Runs)
+					mark.Type = annotation.GeomMask
+					mark.Mask = &mask
+					if len(counts) <= annotation.InlineRLEMaxBytes {
+						mark.Mask.Encoding = "coco_rle"
+						mark.Mask.Counts = counts
+						mark.Mask.Runs = nil
+					} else {
+						pngData, pngErr := maskPNGFromRLE(mask)
+						if pngErr != nil || s.AssetTransfers == nil || s.AssetTransfers.Bytes == nil {
+							continue
+						}
+						receipt, storeErr := StoreAnnotationMaskPNG(ctx, s.AssetTransfers, job.WorkspaceID, task.ID, it.ID, pngData)
+						if storeErr != nil {
+							continue
+						}
+						mark.Mask.Encoding = "png_ref"
+						mark.Mask.Counts = ""
+						mark.Mask.Runs = nil
+						mark.Mask.ObjectKey = receipt.Key
+						mark.Mask.SHA256 = receipt.SHA256
+					}
 				} else if len(pred.BBox) == 4 && slices.Contains(spec.GeometryTypes, "bbox") {
 					mark.Type = annotation.GeomBBox
 					mark.BBox = &[4]float64{
@@ -2405,4 +2449,47 @@ func (s *DataProcessingService) runModelPreannotateJob(ctx context.Context, job 
 		"iou_threshold":          params.IoUThreshold,
 	}
 	return processed, report, nil
+}
+
+func maskPNGFromRLE(mask annotation.MaskData) ([]byte, error) {
+	if mask.Encoding != "rle_counts" || mask.Size[0] <= 0 || mask.Size[1] <= 0 {
+		return nil, errors.New("invalid mask for png encoding")
+	}
+	runs, err := validateMaskRunsForPNG(mask.Runs, mask.Size[0]*mask.Size[1])
+	if err != nil {
+		return nil, err
+	}
+	canvas := image.NewGray(image.Rect(0, 0, mask.Size[1], mask.Size[0]))
+	pos := 0
+	for i, run := range runs {
+		if i%2 == 1 {
+			for offset := 0; offset < run; offset++ {
+				pixel := pos + offset
+				canvas.SetGray(pixel/mask.Size[0], pixel%mask.Size[0], color.Gray{Y: 255})
+			}
+		}
+		pos += run
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, canvas); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func validateMaskRunsForPNG(runs []int, total int) ([]int, error) {
+	if len(runs) == 0 || total <= 0 {
+		return nil, errors.New("empty mask runs")
+	}
+	got := 0
+	for _, run := range runs {
+		if run < 0 || got > total-run {
+			return nil, errors.New("mask runs exceed dimensions")
+		}
+		got += run
+	}
+	if got != total {
+		return nil, errors.New("mask runs do not cover dimensions")
+	}
+	return runs, nil
 }

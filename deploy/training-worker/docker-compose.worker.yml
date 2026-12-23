@@ -1,0 +1,35 @@
+services:
+  training-worker:
+    image: ${TRAINING_WORKER_IMAGE:?set TRAINING_WORKER_IMAGE}
+    restart: unless-stopped
+    env_file:
+      - path: .env.worker
+        required: false
+    environment:
+      PLATFORM_BASE_URL: ${PLATFORM_BASE_URL:?use http://<platform-host>:23000}
+      TRAINING_RUNTIME_IMAGE: ${TRAINING_RUNTIME_IMAGE:?set digest-pinned image}
+      TRAINING_CACHE_DIR: /var/lib/aimodel/training/cache
+      TRAINING_PRETRAINED_DIR: /var/lib/aimodel/training/pretrained
+      TRAINING_ALLOW_NETWORK: "false"
+      TRAINING_HOST_DATA_DIR: ${TRAINING_HOST_DATA_DIR:?set an absolute host path}
+      DOCKER_HOST: unix:///var/run/docker.sock
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${TRAINING_HOST_DATA_DIR}:/var/lib/aimodel/training
+      - ./worker-config:/etc/aimodel/training:ro
+    group_add:
+      - ${DOCKER_GID:-999}
+    mem_limit: 1g
+    cpus: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

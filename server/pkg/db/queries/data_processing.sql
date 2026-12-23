@@ -187,6 +187,7 @@ WHERE a.workspace_id = $1
   AND a.archived_at IS NULL
   AND v.publication_status = 'published'
   AND v.verification_status = 'verified'
+  AND v.review_status <> 'rejected'
   AND (sqlc.narg(asset_id)::uuid IS NULL OR a.id = sqlc.narg(asset_id)::uuid)
   AND (sqlc.narg(version_id)::uuid IS NULL OR v.id = sqlc.narg(version_id)::uuid)
 ORDER BY v.published_at DESC NULLS LAST, v.created_at DESC, v.id DESC

@@ -453,6 +453,9 @@ func (s *TrainingService) DatasetManifest(ctx context.Context, ws, jobID pgtype.
 		}
 	}
 	out.Files, out.SplitManifestDigest = splitTrainingManifest(out.ManifestDigest, recipe.Split, out.Files)
+	if err := decorateTrainingManifest(&out); err != nil {
+		return TrainingDatasetManifest{}, err
+	}
 	var result struct {
 		SplitManifestDigest string `json:"split_manifest_digest"`
 	}

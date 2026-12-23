@@ -21,7 +21,7 @@ func makeCheckerImage(w, h int) *image.NRGBA {
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			v := uint8(40)
-			if ((x / 4) + (y / 4))%2 == 0 {
+			if ((x/4)+(y/4))%2 == 0 {
 				v = 210
 			}
 			img.SetNRGBA(x, y, color.NRGBA{R: v, G: uint8((x * 255) / max(1, w-1)), B: uint8((y * 255) / max(1, h-1)), A: 255})
@@ -392,8 +392,22 @@ func TestSelectMatchingModels(t *testing.T) {
 	exp := SelectMatchingModels(spec, candidates, ModelMatchOptions{
 		SelectionMode: ModelSelectionExplicit,
 		ModelAssetID:  "m1",
+		// A rejected candidate outside the explicit identity must not enter
+		// the report or affect the rejection count.
 	})
 	if exp.Selected == nil || exp.Selected.Candidate.AssetID != "m1" || len(exp.Selected.IgnoredClasses) != 1 {
 		t.Fatalf("unexpected explicit selection: %+v", exp.Selected)
+	}
+	expWithUnrelatedRejected := SelectMatchingModels(spec, append(candidates, ModelCandidate{AssetID: "other", VersionID: "other-v", ReviewStatus: "rejected", HasWeights: true}), ModelMatchOptions{SelectionMode: ModelSelectionExplicit, ModelAssetID: "m1"})
+	if expWithUnrelatedRejected.RejectedCount != 0 || len(expWithUnrelatedRejected.Candidates) != 1 {
+		t.Fatalf("unrelated rejected candidate leaked into explicit selection: %+v", expWithUnrelatedRejected)
+	}
+}
+
+func TestSelectMatchingModelsRejectsRejectedCandidate(t *testing.T) {
+	spec := annotation.SpecPayload{GeometryTypes: []string{"bbox"}, Labels: []annotation.LabelDefinition{{ID: "c", Name: "class"}}}
+	report := SelectMatchingModels(spec, []ModelCandidate{{AssetID: "rejected", ReviewStatus: "rejected", TaskType: "object_detection", Classes: []string{"class"}, HasWeights: true}}, ModelMatchOptions{})
+	if report.Selected != nil || report.RejectedCount != 1 || len(report.Candidates) != 1 {
+		t.Fatalf("rejected candidate was selected: %+v", report)
 	}
 }

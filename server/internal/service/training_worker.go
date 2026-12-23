@@ -22,6 +22,7 @@ import (
 type TrainingGPU struct {
 	Index           int32  `json:"index"`
 	UUID            string `json:"uuid"`
+	PCIBusID        string `json:"pci_bus_id,omitempty"`
 	MemoryBytes     int64  `json:"memory_bytes"`
 	FreeMemoryBytes int64  `json:"free_memory_bytes"`
 }

@@ -33,7 +33,7 @@ class ModelRef(BaseModel):
     task_type: str = ""
     weights_object_key: str
     classes: list[str] = Field(default_factory=list)
-    input_size: int = 640
+    input_size: int = 0
 
 
 class ImageRef(BaseModel):
@@ -96,7 +96,7 @@ class _ModelCache:
             except ImportError as exc:
                 raise HTTPException(
                     status_code=422,
-                    detail="当前推理侧车默认内置 ONNXRuntime，暂未安装 PyTorch/Ultralytics；请导出 ONNX 权重或配置外部推理服务 MODEL_INFERENCE_EXTERNAL_URL",
+                    detail="ultralytics_backend_unavailable",
                 ) from exc
             model = YOLO(str(weights_path))
             self.key = cache_key
@@ -105,7 +105,7 @@ class _ModelCache:
             self.session = model
             return self.backend, self.device, self.session
 
-        raise HTTPException(status_code=422, detail=f"不支持的权重格式: {ext}")
+        raise HTTPException(status_code=422, detail="unsupported_weights_format")
 
 
 _cache = _ModelCache()
@@ -114,7 +114,7 @@ _cache = _ModelCache()
 def _resolve_asset_path(object_key: str) -> Path:
     clean = object_key.strip().lstrip("/")
     if not clean or ".." in Path(clean).parts:
-        raise HTTPException(status_code=400, detail="invalid object_key")
+        raise HTTPException(status_code=400, detail="invalid_asset_reference")
     # Managed local assetstore places sealed objects under <root>/objects/<key>
     # or directly under <root>/<key>. Check both safely inside ASSET_ROOT.
     for candidate_rel in (Path("objects") / clean, Path(clean)):
@@ -122,10 +122,10 @@ def _resolve_asset_path(object_key: str) -> Path:
         try:
             full.relative_to(ASSET_ROOT)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="object_key escapes asset root") from exc
+            raise HTTPException(status_code=400, detail="invalid_asset_reference") from exc
         if full.is_file():
             return full
-    raise HTTPException(status_code=404, detail=f"asset object not found: {clean}")
+    raise HTTPException(status_code=404, detail="asset_not_found")
 
 
 def _letterbox(img: Image.Image, target_size: int) -> tuple[np.ndarray, float, float, float]:
@@ -167,6 +167,103 @@ def _nms_xyxy(boxes: np.ndarray, scores: np.ndarray, iou_thresh: float, max_det:
     return keep
 
 
+def _prediction_matrix(raw: np.ndarray) -> np.ndarray:
+    matrix = np.asarray(raw)
+    if matrix.ndim == 3:
+        if matrix.shape[0] != 1:
+            raise ValueError("invalid_prediction_batch")
+        matrix = matrix[0]
+    if matrix.ndim != 2:
+        raise ValueError("invalid_prediction_rank")
+    return matrix
+
+
+def _orient_prediction_matrix(matrix: np.ndarray, widths: set[int]) -> np.ndarray:
+    if matrix.shape[1] in widths:
+        return matrix
+    if matrix.shape[0] in widths:
+        return matrix.T
+    raise ValueError("invalid_prediction_shape")
+
+
+def _unletterbox_point(x: float, y: float, orig_w: int, orig_h: int, scale: float, pad_x: float, pad_y: float) -> list[float]:
+    return [
+        round(max(0.0, min(float(orig_w), (x - pad_x) / scale)), 2),
+        round(max(0.0, min(float(orig_h), (y - pad_y) / scale)), 2),
+    ]
+
+
+def _ordered_contour(mask: np.ndarray) -> list[tuple[float, float]]:
+    """Return an ordered pixel contour while preserving concave boundaries."""
+    ys, xs = np.where(mask)
+    if len(xs) == 0:
+        return []
+    padded = np.pad(mask, 1, constant_values=False)
+    x, y = xs + 1, ys + 1
+    top = ~padded[y - 1, x]
+    right = ~padded[y, x + 1]
+    bottom = ~padded[y + 1, x]
+    left = ~padded[y, x - 1]
+    segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for selector, start_offset, end_offset in ((top, (0, 0), (1, 0)), (right, (1, 0), (1, 1)), (bottom, (1, 1), (0, 1)), (left, (0, 1), (0, 0))):
+        for px, py in zip(x[selector] - 1, y[selector] - 1):
+            segments.append(((float(px + start_offset[0]), float(py + start_offset[1])), (float(px + end_offset[0]), float(py + end_offset[1]))))
+    if not segments:
+        return []
+    next_points: dict[tuple[float, float], list[tuple[float, float]]] = {}
+    for start, end in segments:
+        next_points.setdefault(start, []).append(end)
+    contours: list[list[tuple[float, float]]] = []
+    for start, options in next_points.items():
+        while options:
+            current = start
+            contour = [start]
+            for _ in range(len(segments)):
+                choices = next_points.get(current, [])
+                if not choices:
+                    break
+                current = choices.pop()
+                contour.append(current)
+                if current == start:
+                    break
+            if len(contour) > 3 and contour[-1] == start:
+                contours.append(contour[:-1])
+    if not contours:
+        return []
+    def area(ring: list[tuple[float, float]]) -> float:
+        return abs(sum(ring[index][0] * ring[(index + 1) % len(ring)][1] - ring[(index + 1) % len(ring)][0] * ring[index][1] for index in range(len(ring)))) / 2.0
+    return max(contours, key=area)
+
+
+def _mask_polygon(mask: np.ndarray, target_size: int, box: np.ndarray) -> list[tuple[float, float]]:
+    if mask.ndim != 2 or target_size <= 0 or not np.any(mask):
+        x0, y0, x1, y1 = box.tolist()
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    x0, y0, x1, y1 = np.clip(box, 0, target_size).tolist()
+    if x1 <= x0 or y1 <= y0:
+        return []
+    mask_height, mask_width = mask.shape
+    low_x0 = max(0, min(mask_width, int(np.floor(x0 * mask_width / target_size))))
+    low_y0 = max(0, min(mask_height, int(np.floor(y0 * mask_height / target_size))))
+    low_x1 = max(0, min(mask_width, int(np.ceil(x1 * mask_width / target_size))))
+    low_y1 = max(0, min(mask_height, int(np.ceil(y1 * mask_height / target_size))))
+    clipped_low = np.zeros_like(mask, dtype=bool)
+    clipped_low[low_y0:low_y1, low_x0:low_x1] = mask[low_y0:low_y1, low_x0:low_x1]
+    clipped = _resize_mask(clipped_low, target_size)
+    contour = _ordered_contour(clipped)
+    if len(contour) >= 3:
+        return contour
+    return [(float(x0), float(y0)), (float(x1), float(y0)), (float(x1), float(y1)), (float(x0), float(y1))]
+
+
+def _resize_mask(mask: np.ndarray, target_size: int) -> np.ndarray:
+    if mask.shape == (target_size, target_size):
+        return mask
+    ys = np.minimum((np.arange(target_size) * mask.shape[0] / target_size).astype(int), mask.shape[0] - 1)
+    xs = np.minimum((np.arange(target_size) * mask.shape[1] / target_size).astype(int), mask.shape[1] - 1)
+    return mask[np.ix_(ys, xs)]
+
+
 def _decode_yolo_onnx(
     outputs: list[np.ndarray],
     orig_w: int,
@@ -176,96 +273,157 @@ def _decode_yolo_onnx(
     pad_y: float,
     classes: list[str],
     opts: InferOptions,
+    task_type: str = "",
+    target_size: int = 0,
 ) -> list[dict[str, Any]]:
     if not outputs:
         return []
-    pred = np.asarray(outputs[0])
-    if pred.ndim == 3:
-        pred = pred[0]
-    if pred.ndim != 2:
-        return []
+    if any(not np.all(np.isfinite(np.asarray(output))) for output in outputs):
+        raise ValueError("invalid_prediction_values")
+    is_segmentation = task_type.strip().lower() == "yolo_seg"
+    if is_segmentation:
+        if len(outputs) < 2:
+            raise ValueError("segmentation_proto_missing")
+        proto = np.asarray(outputs[1])
+        if proto.ndim == 4:
+            if proto.shape[0] != 1:
+                raise ValueError("invalid_segmentation_proto")
+            proto = proto[0]
+        if proto.ndim != 3 or proto.shape[0] != 32 or proto.shape[1] <= 0 or proto.shape[2] <= 0:
+            raise ValueError("invalid_segmentation_proto")
+        count = len(classes)
+        if count <= 0:
+            raise ValueError("segmentation_classes_missing")
+        widths = {4 + count + 32, 5 + count + 32}
+        pred = _orient_prediction_matrix(_prediction_matrix(outputs[0]), widths)
+        objectness = pred.shape[1] == 5 + count + 32
+        cls_start = 5 if objectness else 4
+        cls_scores = pred[:, cls_start : cls_start + count]
+        if objectness:
+            cls_scores = cls_scores * pred[:, 4:5]
+        if len(pred) == 0:
+            return []
+        class_ids = np.argmax(cls_scores, axis=1)
+        scores = cls_scores[np.arange(len(pred)), class_ids]
+        keep = scores >= opts.confidence_threshold
+        if not np.any(keep):
+            return []
+        boxes = pred[keep, :4]
+        selected_scores = scores[keep]
+        selected_classes = class_ids[keep]
+        coefficients = pred[keep, cls_start + count : cls_start + count + 32]
+        cx, cy, bw, bh = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+        xyxy = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+        proto_flat = proto.reshape(32, -1)
+        final: list[dict[str, Any]] = []
+        for cid in np.unique(selected_classes):
+            indices = np.where(selected_classes == cid)[0]
+            kept = _nms_xyxy(xyxy[indices], selected_scores[indices], opts.iou_threshold, opts.max_detections)
+            for local in kept:
+                index = indices[local]
+                model_box = xyxy[index]
+                x1 = max(0.0, min(float(orig_w), (float(model_box[0]) - pad_x) / scale))
+                y1 = max(0.0, min(float(orig_h), (float(model_box[1]) - pad_y) / scale))
+                x2 = max(0.0, min(float(orig_w), (float(model_box[2]) - pad_x) / scale))
+                y2 = max(0.0, min(float(orig_h), (float(model_box[3]) - pad_y) / scale))
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                logits = coefficients[index] @ proto_flat
+                mask = (1.0 / (1.0 + np.exp(-np.clip(logits, -60, 60)))).reshape(proto.shape[1:]) >= 0.5
+                model_target_size = target_size or max(int(round((orig_w * scale) if orig_w >= orig_h else (orig_h * scale))), 1)
+                model_box_for_mask = np.array([float(model_box[0]), float(model_box[1]), float(model_box[2]), float(model_box[3])])
+                ring = _mask_polygon(mask, model_target_size, model_box_for_mask)
+                polygons = [[coordinate for point in ring for coordinate in _unletterbox_point(point[0], point[1], orig_w, orig_h, scale, pad_x, pad_y)]]
+                cls_id = int(cid)
+                final.append({
+                    "class_id": cls_id,
+                    "class_name": classes[cls_id] if 0 <= cls_id < len(classes) else str(cls_id),
+                    "score": round(float(selected_scores[index]), 4),
+                    "geometry": "polygon",
+                    "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)],
+                    "polygons": polygons,
+                })
+        final.sort(key=lambda item: item["score"], reverse=True)
+        return final[: opts.max_detections]
 
-    # Case 1: End-to-end NMS-exported ONNX [N, 6] => [x1, y1, x2, y2, score, class_id]
-    if pred.shape[1] == 6 and pred.shape[0] > 0:
-        scores = pred[:, 4]
-        mask = scores >= opts.confidence_threshold
-        pred = pred[mask]
-        results = []
-        for row in pred[: opts.max_detections]:
+    pred = _prediction_matrix(outputs[0])
+    if pred.shape[1] == 6:
+        rows = pred
+        if rows.shape[0] == 0:
+            return []
+        if not np.all(np.isfinite(rows)):
+            raise ValueError("invalid_prediction_values")
+        rows = rows[rows[:, 4] >= opts.confidence_threshold]
+        results: list[dict[str, Any]] = []
+        for row in rows[: opts.max_detections]:
             x1, y1, x2, y2, score, cls_f = row.tolist()
-            x1 = max(0.0, min(float(orig_w), (x1 - pad_x) / scale))
-            y1 = max(0.0, min(float(orig_h), (y1 - pad_y) / scale))
-            x2 = max(0.0, min(float(orig_w), (x2 - pad_x) / scale))
-            y2 = max(0.0, min(float(orig_h), (y2 - pad_y) / scale))
+            x1, y1 = max(0.0, min(float(orig_w), (x1 - pad_x) / scale)), max(0.0, min(float(orig_h), (y1 - pad_y) / scale))
+            x2, y2 = max(0.0, min(float(orig_w), (x2 - pad_x) / scale)), max(0.0, min(float(orig_h), (y2 - pad_y) / scale))
             if x2 <= x1 or y2 <= y1:
                 continue
             cls_id = int(round(cls_f))
-            cls_name = classes[cls_id] if 0 <= cls_id < len(classes) else str(cls_id)
-            results.append(
-                {
-                    "class_id": cls_id,
-                    "class_name": cls_name,
-                    "score": round(float(score), 4),
-                    "geometry": "bbox",
-                    "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)],
-                }
-            )
+            results.append({"class_id": cls_id, "class_name": classes[cls_id] if 0 <= cls_id < len(classes) else str(cls_id), "score": round(float(score), 4), "geometry": "bbox", "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]})
         return results
-
-    # Case 2: Standard YOLOv8/v11 ONNX [4+C, N] -> transpose to [N, 4+C]
-    if pred.shape[0] < pred.shape[1]:
-        pred = pred.T
-    if pred.shape[1] < 5:
-        return []
-
-    num_classes = len(classes) if classes else pred.shape[1] - 4
-    if pred.shape[1] == 5 + num_classes:
-        # YOLOv5 format: [cx, cy, w, h, obj, cls0..clsC-1]
-        obj = pred[:, 4:5]
-        cls_scores = pred[:, 5 : 5 + num_classes] * obj
+    count = len(classes)
+    if count > 0:
+        pred = _orient_prediction_matrix(pred, {4 + count, 5 + count})
+        objectness = pred.shape[1] == 5 + count
     else:
-        # YOLOv8/v11 format: [cx, cy, w, h, cls0..clsC-1, ...]
-        cls_scores = pred[:, 4 : 4 + num_classes]
-
+        if (pred.shape[0] < pred.shape[1] and pred.shape[0] >= 4) or (pred.shape[1] < 5 and pred.shape[0] >= 5):
+            pred = pred.T
+        if pred.shape[1] < 4:
+            raise ValueError("invalid_detection_shape")
+        objectness = False
+        count = pred.shape[1] - 4
+    if pred.shape[1] < 4 + count or count <= 0:
+        raise ValueError("invalid_detection_shape")
+    cls_start = 5 if objectness else 4
+    cls_scores = pred[:, cls_start : cls_start + count]
+    if objectness:
+        cls_scores = cls_scores * pred[:, 4:5]
+    if len(pred) == 0:
+        return []
     class_ids = np.argmax(cls_scores, axis=1)
     scores = cls_scores[np.arange(len(pred)), class_ids]
-    keep_mask = scores >= opts.confidence_threshold
-    if not np.any(keep_mask):
+    keep = scores >= opts.confidence_threshold
+    if not np.any(keep):
         return []
-
-    sel_boxes = pred[keep_mask, :4]
-    sel_scores = scores[keep_mask]
-    sel_classes = class_ids[keep_mask]
-
-    cx, cy, bw, bh = sel_boxes[:, 0], sel_boxes[:, 1], sel_boxes[:, 2], sel_boxes[:, 3]
+    boxes = pred[keep, :4]
+    scores = scores[keep]
+    class_ids = class_ids[keep]
+    cx, cy, bw, bh = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
     xyxy = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
-
-    # Class-aware NMS
-    final_preds: list[dict[str, Any]] = []
-    for cid in np.unique(sel_classes):
-        idx = np.where(sel_classes == cid)[0]
-        kept_local = _nms_xyxy(xyxy[idx], sel_scores[idx], opts.iou_threshold, opts.max_detections)
-        for li in kept_local:
-            gi = idx[li]
-            x1 = max(0.0, min(float(orig_w), (float(xyxy[gi, 0]) - pad_x) / scale))
-            y1 = max(0.0, min(float(orig_h), (float(xyxy[gi, 1]) - pad_y) / scale))
-            x2 = max(0.0, min(float(orig_w), (float(xyxy[gi, 2]) - pad_x) / scale))
-            y2 = max(0.0, min(float(orig_h), (float(xyxy[gi, 3]) - pad_y) / scale))
+    final: list[dict[str, Any]] = []
+    for cid in np.unique(class_ids):
+        indices = np.where(class_ids == cid)[0]
+        for local in _nms_xyxy(xyxy[indices], scores[indices], opts.iou_threshold, opts.max_detections):
+            index = indices[local]
+            x1 = max(0.0, min(float(orig_w), (float(xyxy[index, 0]) - pad_x) / scale))
+            y1 = max(0.0, min(float(orig_h), (float(xyxy[index, 1]) - pad_y) / scale))
+            x2 = max(0.0, min(float(orig_w), (float(xyxy[index, 2]) - pad_x) / scale))
+            y2 = max(0.0, min(float(orig_h), (float(xyxy[index, 3]) - pad_y) / scale))
             if x2 <= x1 or y2 <= y1:
                 continue
-            cls_id = int(cid)
-            cls_name = classes[cls_id] if 0 <= cls_id < len(classes) else str(cls_id)
-            final_preds.append(
-                {
-                    "class_id": cls_id,
-                    "class_name": cls_name,
-                    "score": round(float(sel_scores[gi]), 4),
-                    "geometry": "bbox",
-                    "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)],
-                }
-            )
-    final_preds.sort(key=lambda item: item["score"], reverse=True)
-    return final_preds[: opts.max_detections]
+            class_id = int(cid)
+            final.append({"class_id": class_id, "class_name": classes[class_id] if 0 <= class_id < len(classes) else str(class_id), "score": round(float(scores[index]), 4), "geometry": "bbox", "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]})
+    final.sort(key=lambda item: item["score"], reverse=True)
+    return final[: opts.max_detections]
+
+
+def _onnx_target_size(input_shape: list[Any], requested: int) -> int:
+    static = input_shape[2:4] if len(input_shape) == 4 else []
+    if len(static) == 2 and all(isinstance(value, int) and value > 0 for value in static):
+        height, width = int(static[0]), int(static[1])
+        if height != width:
+            raise ValueError("non_square_model_input")
+        if requested > 0 and requested != height:
+            raise ValueError("model_input_size_mismatch")
+        return height
+    return requested or 640
+
+
+def _safe_inference_error(_: Exception) -> str:
+    return "inference_failed"
 
 
 @app.get("/healthz")
@@ -298,9 +456,10 @@ def infer_batch(req: InferBatchRequest) -> dict[str, Any]:
     if backend == "onnxruntime":
         inp = session.get_inputs()[0]
         inp_name = inp.name
-        target_size = req.model.input_size or 640
-        if len(inp.shape) == 4 and isinstance(inp.shape[2], int) and inp.shape[2] > 0:
-            target_size = int(inp.shape[2])
+        try:
+            target_size = _onnx_target_size(inp.shape, req.model.input_size)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="invalid_model_input") from exc
 
         for img_ref in req.images:
             t0 = time.perf_counter()
@@ -312,7 +471,16 @@ def infer_batch(req: InferBatchRequest) -> dict[str, Any]:
                     tensor, scale, pad_x, pad_y = _letterbox(rgb, target_size)
                 outputs = session.run(None, {inp_name: tensor})
                 preds = _decode_yolo_onnx(
-                    outputs, orig_w, orig_h, scale, pad_x, pad_y, req.model.classes, req.options
+                    outputs,
+                    orig_w,
+                    orig_h,
+                    scale,
+                    pad_x,
+                    pad_y,
+                    req.model.classes,
+                    req.options,
+                    req.model.task_type,
+                    target_size,
                 )
                 results.append(
                     {
@@ -322,7 +490,7 @@ def infer_batch(req: InferBatchRequest) -> dict[str, Any]:
                     }
                 )
             except Exception as exc:
-                results.append({"item_id": img_ref.item_id, "predictions": [], "error": str(exc)})
+                results.append({"item_id": img_ref.item_id, "predictions": [], "error": _safe_inference_error(exc)})
     else:
         # Ultralytics backend
         for img_ref in req.images:
@@ -359,6 +527,16 @@ def infer_batch(req: InferBatchRequest) -> dict[str, Any]:
                                     "bbox": [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)],
                                 }
                             )
+                    if req.model.task_type.strip().lower() == "yolo_seg" and getattr(r0, "masks", None) is not None:
+                        polygons = getattr(r0.masks, "xy", []) or []
+                        for index, polygon in enumerate(polygons):
+                            if index >= len(preds):
+                                break
+                            points = np.asarray(polygon, dtype=np.float32).reshape(-1, 2)
+                            if len(points) < 3:
+                                continue
+                            preds[index]["geometry"] = "polygon"
+                            preds[index]["polygons"] = [[float(value) for point in points.tolist() for value in point]]
                 results.append(
                     {
                         "item_id": img_ref.item_id,
@@ -367,6 +545,6 @@ def infer_batch(req: InferBatchRequest) -> dict[str, Any]:
                     }
                 )
             except Exception as exc:
-                results.append({"item_id": img_ref.item_id, "predictions": [], "error": str(exc)})
+                results.append({"item_id": img_ref.item_id, "predictions": [], "error": _safe_inference_error(exc)})
 
     return {"backend": backend, "device": device, "results": results}

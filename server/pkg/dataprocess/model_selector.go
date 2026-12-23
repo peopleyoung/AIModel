@@ -28,6 +28,7 @@ type ModelCandidate struct {
 	Framework        string             `json:"framework,omitempty"`
 	TaskType         string             `json:"task_type,omitempty"`
 	Format           string             `json:"format,omitempty"`
+	InputSize        int                `json:"input_size,omitempty"`
 	Classes          []string           `json:"classes"`
 	ReviewStatus     string             `json:"review_status"`
 	PublishedAt      time.Time          `json:"published_at"`
@@ -53,18 +54,18 @@ type ModelMatchOptions struct {
 
 // EvaluatedModelMatch captures compatibility, label alignment, and metric score for one model.
 type EvaluatedModelMatch struct {
-	Candidate        ModelCandidate    `json:"candidate"`
-	Eligible         bool              `json:"eligible"`
-	RejectReason     string            `json:"reject_reason,omitempty"`
-	LabelMatchKind   string            `json:"label_match_kind"` // exact | superset | partial | none
-	LabelMapping     map[string]string `json:"label_mapping,omitempty"` // model_class_name -> task_label_id
-	MissingLabels    []string          `json:"missing_labels,omitempty"`
-	IgnoredClasses   []string          `json:"ignored_classes,omitempty"`
-	MetricSource     string            `json:"metric_source,omitempty"` // asset_evaluation | metadata | none
-	MetricKey        string            `json:"metric_key,omitempty"`
-	MetricPriority   int               `json:"metric_priority"` // lower is better (0 = highest)
-	MetricScore      float64           `json:"metric_score"`
-	HasMetric        bool              `json:"has_metric"`
+	Candidate      ModelCandidate    `json:"candidate"`
+	Eligible       bool              `json:"eligible"`
+	RejectReason   string            `json:"reject_reason,omitempty"`
+	LabelMatchKind string            `json:"label_match_kind"`        // exact | superset | partial | none
+	LabelMapping   map[string]string `json:"label_mapping,omitempty"` // model_class_name -> task_label_id
+	MissingLabels  []string          `json:"missing_labels,omitempty"`
+	IgnoredClasses []string          `json:"ignored_classes,omitempty"`
+	MetricSource   string            `json:"metric_source,omitempty"` // asset_evaluation | metadata | none
+	MetricKey      string            `json:"metric_key,omitempty"`
+	MetricPriority int               `json:"metric_priority"` // lower is better (0 = highest)
+	MetricScore    float64           `json:"metric_score"`
+	HasMetric      bool              `json:"has_metric"`
 }
 
 // ModelSelectionReport is the auditable result returned by annotation_find_matching_models
@@ -193,6 +194,11 @@ func SelectMatchingModels(spec annotation.SpecPayload, candidates []ModelCandida
 			if opts.ModelVersionID != "" && c.VersionID != opts.ModelVersionID {
 				continue
 			}
+		}
+		if strings.EqualFold(strings.TrimSpace(c.ReviewStatus), "rejected") {
+			report.RejectedCount++
+			report.Candidates = append(report.Candidates, EvaluatedModelMatch{Candidate: c, RejectReason: "模型版本已驳回", LabelMatchKind: LabelMatchNone, LabelMapping: map[string]string{}})
+			continue
 		}
 
 		ev := EvaluatedModelMatch{

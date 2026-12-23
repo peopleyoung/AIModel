@@ -780,6 +780,7 @@ WHERE a.workspace_id = $1
   AND a.archived_at IS NULL
   AND v.publication_status = 'published'
   AND v.verification_status = 'verified'
+  AND v.review_status <> 'rejected'
   AND ($2::uuid IS NULL OR a.id = $2::uuid)
   AND ($3::uuid IS NULL OR v.id = $3::uuid)
 ORDER BY v.published_at DESC NULLS LAST, v.created_at DESC, v.id DESC

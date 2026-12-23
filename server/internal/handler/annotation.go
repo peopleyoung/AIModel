@@ -1089,7 +1089,7 @@ func (h *Handler) DownloadAnnotationMask(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	key := strings.TrimSpace(r.URL.Query().Get("object_key"))
-	expectedPrefix := fmt.Sprintf("annotation-masks/%s/%s/%s/", uuidToString(ws), uuidToString(taskID), uuidToString(itemID))
+	expectedPrefix := service.AnnotationMaskObjectKeyPrefix(ws, taskID, itemID)
 	if !strings.HasPrefix(key, expectedPrefix) || strings.Contains(key, "..") {
 		writeError(w, http.StatusForbidden, "invalid mask object key")
 		return

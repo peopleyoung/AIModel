@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/pkg/annotation"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/trainingrecipe"
 )
@@ -35,6 +37,8 @@ type TrainingDatasetManifest struct {
 	SplitManifestDigest string                 `json:"split_manifest_digest"`
 	Classes             []string               `json:"classes"`
 	Files               []TrainingManifestFile `json:"files"`
+	SplitManifest       []TrainingManifestFile `json:"split_manifest,omitempty"`
+	DataYAML            string                 `json:"data_yaml,omitempty"`
 }
 
 type TrainingEstimate struct {
@@ -225,6 +229,9 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 		size += file.SizeBytes.Int64
 	}
 	manifest.Files, manifest.SplitManifestDigest = splitTrainingManifest(actual, r.Split, manifest.Files)
+	if err := decorateTrainingManifest(&manifest); err != nil {
+		return out, err
+	}
 	if r.BaseModelVersionID != nil {
 		id, _ := util.ParseUUID(*r.BaseModelVersionID)
 		assetID, e := q.GetTrainingVersionAsset(ctx, db.GetTrainingVersionAssetParams{WorkspaceID: ws, ID: id})
@@ -282,27 +289,65 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 	return out, nil
 }
 
+func decorateTrainingManifest(manifest *TrainingDatasetManifest) error {
+	manifest.SplitManifest = append([]TrainingManifestFile(nil), manifest.Files...)
+	categories := make([]annotation.CocoCategory, 0, len(manifest.Classes))
+	for i, name := range manifest.Classes {
+		categories = append(categories, annotation.CocoCategory{ID: i + 1, Name: name})
+	}
+	var data bytes.Buffer
+	testPath := ""
+	for _, file := range manifest.Files {
+		if file.Split == "test" {
+			testPath = "images/test"
+			break
+		}
+	}
+	if err := annotation.WriteYOLOSplitDataYAML(&data, categories, annotation.YOLOSplitDataYAMLInput{
+		Train: "images/train", Val: "images/val", Test: testPath, Manifest: "split_manifest.json",
+	}); err != nil {
+		return fmt.Errorf("write training data yaml: %w", err)
+	}
+	manifest.DataYAML = data.String()
+	return nil
+}
+
 func splitTrainingManifest(manifestDigest string, split trainingrecipe.Split, files []TrainingManifestFile) ([]TrainingManifestFile, string) {
 	out := append([]TrainingManifestFile(nil), files...)
-	orderKey := make(map[pgtype.UUID]string, len(out))
+	groups := map[string][]int{}
 	for i := range out {
-		seeded := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", split.Seed, out[i].SHA256)))
-		orderKey[out[i].FileID] = string(seeded[:])
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if orderKey[out[i].FileID] != orderKey[out[j].FileID] {
-			return orderKey[out[i].FileID] < orderKey[out[j].FileID]
+		relative := strings.TrimPrefix(path.Clean(out[i].RelativePath), "./")
+		parts := strings.Split(relative, "/")
+		if len(parts) > 0 && (parts[0] == "images" || parts[0] == "labels") {
+			parts = parts[1:]
 		}
-		return out[i].RelativePath < out[j].RelativePath
+		if len(parts) > 0 && (parts[0] == "train" || parts[0] == "val" || parts[0] == "test") {
+			parts = parts[1:]
+		}
+		stem := strings.TrimSuffix(strings.Join(parts, "/"), path.Ext(strings.Join(parts, "/")))
+		groups[stem] = append(groups[stem], i)
+	}
+	groupKeys := make([]string, 0, len(groups))
+	for key := range groups {
+		groupKeys = append(groupKeys, key)
+	}
+	sort.Slice(groupKeys, func(i, j int) bool {
+		a := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", split.Seed, groupKeys[i])))
+		b := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", split.Seed, groupKeys[j])))
+		return string(a[:]) < string(b[:])
 	})
-	for i := range out {
-		fraction := (float64(i) + 0.5) / float64(max(len(out), 1))
+	for index, key := range groupKeys {
+		fraction := (float64(index) + 0.5) / float64(max(len(groupKeys), 1))
+		target := "val"
 		if fraction < split.Train {
-			out[i].Split = "train"
+			target = "train"
+		} else if split.Test > 0 && fraction >= split.Train+split.Val {
+			target = "test"
 		} else if fraction < split.Train+split.Val {
-			out[i].Split = "val"
-		} else {
-			out[i].Split = "test"
+			target = "val"
+		}
+		for _, i := range groups[key] {
+			out[i].Split = target
 		}
 	}
 	splitInput := struct {

@@ -1,0 +1,403 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestParseTrainingMetricsReadsAllStructuredLines(t *testing.T) {
+	raw := "{\"sequence\":4,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.7}\nnoise\n{\"sequence\":5,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"precision\",\"metric_value\":0.8}"
+	metrics := parseTrainingMetrics(raw, 0)
+	if len(metrics) != 2 || metrics[0].Name != "map50" || metrics[1].Name != "precision" {
+		t.Fatalf("metrics = %#v", metrics)
+	}
+}
+
+func TestIncrementalDockerLogLinesDropsAlreadyReportedTimestamp(t *testing.T) {
+	raw := "2026-01-01T00:00:00Z old\n2026-01-01T00:00:01Z new\n"
+	lines, newest := incrementalDockerLogLines(raw, "2026-01-01T00:00:00Z")
+	if len(lines) != 1 || lines[0] != "new" || newest != "2026-01-01T00:00:01Z" {
+		t.Fatalf("lines=%#v newest=%q", lines, newest)
+	}
+}
+
+func TestSplitLogMessageCapsChunkSize(t *testing.T) {
+	parts := splitLogMessage("abcdef", 2)
+	if len(parts) != 3 || len(parts[0]) > 2 || len(parts[1]) > 2 || len(parts[2]) > 2 {
+		t.Fatalf("parts = %#v", parts)
+	}
+}
+
+func TestClaimUpdateJobKeepsMonotonicVersion(t *testing.T) {
+	claim := testClaim()
+	claim.updateJob(Job{ID: "job-1", Version: 4})
+	claim.updateJob(Job{ID: "job-1", Version: 3, Status: "running"})
+	if got := claim.jobSnapshot().Version; got != 4 {
+		t.Fatalf("version regressed to %d", got)
+	}
+}
+
+func TestWorkerClaimSlotsPauseAtLimitAndAfterUnauthorized(t *testing.T) {
+	worker := &Worker{Config: Config{MaxParallelJobs: 1}}
+	if !worker.canClaim() {
+		t.Fatal("worker should claim while a slot is available")
+	}
+	worker.reserve("job-1")
+	if worker.canClaim() {
+		t.Fatal("worker claimed beyond its configured slot limit")
+	}
+	worker.release("job-1")
+	if !worker.canClaim() {
+		t.Fatal("worker did not restore its released slot")
+	}
+	worker.mu.Lock()
+	worker.unauthorized = true
+	worker.mu.Unlock()
+	if worker.canClaim() {
+		t.Fatal("worker should pause claims after unauthorized response")
+	}
+}
+
+func TestCompleteRetryRefreshesVersionAfterConflict(t *testing.T) {
+	var mu sync.Mutex
+	version := int64(2)
+	completeVersions := []int64{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/training-workers/v1/jobs/job-1/complete":
+			var body struct {
+				Version int64 `json:"version"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			completeVersions = append(completeVersions, body.Version)
+			if body.Version != version {
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error_code":"version_conflict"}`)
+				return
+			}
+			version++
+			job := Job{ID: "job-1", Version: version, Status: "succeeded"}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(job)
+		case "/api/training-workers/v1/jobs/job-1/lease":
+			mu.Lock()
+			version++
+			job := Job{ID: "job-1", Version: version, Status: "uploading"}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(job)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	claim := testClaim()
+	worker := &Worker{Client: testClient(server.URL)}
+	firstErr := worker.Client.Complete(context.Background(), claim, "succeeded", "", "")
+	worker.completeWithRetry(context.Background(), claim, "succeeded", "", "", firstErr)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(completeVersions) != 2 || completeVersions[0] != 1 || completeVersions[1] != version-1 {
+		t.Fatalf("complete versions=%v final version=%d", completeVersions, version)
+	}
+	if claim.jobSnapshot().Status != "succeeded" {
+		t.Fatalf("claim status after complete = %q", claim.jobSnapshot().Status)
+	}
+}
+
+type integrationDockerRunner struct {
+	output  string
+	mu      sync.Mutex
+	starts  int
+	stops   int
+	removes int
+}
+
+func (r *integrationDockerRunner) Start(_ context.Context, _ string, _ []string) (string, error) {
+	r.mu.Lock()
+	r.starts++
+	r.mu.Unlock()
+	if err := os.MkdirAll(filepath.Join(r.output, "weights"), 0750); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(r.output, "weights", "best.onnx"), []byte("onnx"), 0640); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(r.output, "TRAINING_REPORT.json"), []byte("{}\n"), 0640); err != nil {
+		return "", err
+	}
+	return "container-1", nil
+}
+
+func (*integrationDockerRunner) Wait(context.Context, string) error { return nil }
+func (r *integrationDockerRunner) Stop(context.Context, string) error {
+	r.mu.Lock()
+	r.stops++
+	r.mu.Unlock()
+	return nil
+}
+func (*integrationDockerRunner) Kill(context.Context, string) error { return nil }
+func (r *integrationDockerRunner) Remove(context.Context, string) error {
+	r.mu.Lock()
+	r.removes++
+	r.mu.Unlock()
+	return nil
+}
+func (*integrationDockerRunner) Logs(context.Context, string, string) (string, error) {
+	return "2026-01-01T00:00:01.000000001Z {\"sequence\":1,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.9}\n", nil
+}
+
+func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
+	dataset := []byte("immutable dataset")
+	digest := sha256.Sum256(dataset)
+	digestText := hex.EncodeToString(digest[:])
+	const partSize = int64(5 << 20)
+	var mu sync.Mutex
+	version := int64(1)
+	status := "queued"
+	claimSeen, runningSeen, logSeen, metricSeen, completeSeen := false, false, false, false, false
+	completedUploads := map[string]bool{}
+	artifactRoles := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/training-workers/v1/claim" {
+			if r.Header.Get("Authorization") != "Bearer node-token" || r.Header.Get("X-Training-Worker-ID") != "worker" || r.Header.Get("X-Training-Worker-Generation") != "1" {
+				t.Errorf("claim authentication headers missing")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			mu.Lock()
+			claimSeen = true
+			currentVersion := version
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(Claim{Job: Job{ID: "job-1", Version: currentVersion, Status: "running", Recipe: json.RawMessage(`{"framework":"ultralytics"}`), TotalEpochs: 1, AllocatedGPUIndices: []int32{2}}, ClaimToken: "claim-token", ExecutionToken: "execution-token"})
+			return
+		}
+		if r.URL.Path == "/api/training-workers/v1/jobs/job-1/inputs/manifest" {
+			if r.Header.Get("X-Training-Execution-Token") != "execution-token" {
+				t.Errorf("manifest execution token missing")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(Manifest{ManifestDigest: "dataset-v1", SplitManifestDigest: strings.Repeat("a", 64), Files: []FileEntry{{FileID: "file-1", RelativePath: "images/train/a.jpg", Size: int64(len(dataset)), SHA256: digestText, Split: "train"}}, DataYAML: "train: images/train\nval: images/val\nnc: 1\nnames: [a]\n"})
+			return
+		}
+		if r.URL.Path == "/api/training-workers/v1/jobs/job-1/inputs/files/file-1" {
+			if r.Header.Get("Range") != "" {
+				w.WriteHeader(http.StatusPartialContent)
+			}
+			_, _ = w.Write(dataset)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/training-workers/v1/jobs/job-1/") {
+			switch strings.TrimPrefix(r.URL.Path, "/api/training-workers/v1/jobs/job-1/") {
+			case "lease", "progress", "logs", "metrics":
+				if r.Header.Get("X-Training-Claim-Token") != "claim-token" || r.Header.Get("Authorization") != "Bearer node-token" {
+					t.Errorf("worker control authentication missing on %s", r.URL.Path)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				mu.Lock()
+				version++
+				if strings.HasSuffix(r.URL.Path, "/progress") {
+					var progress map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&progress)
+					if nextStatus, ok := progress["status"].(string); ok {
+						status = nextStatus
+					}
+					if progress["status"] == "running" {
+						runningSeen = true
+					}
+					if progress["status"] == "uploading" {
+						status = "uploading"
+					}
+				}
+				if strings.HasSuffix(r.URL.Path, "/logs") {
+					logSeen = true
+				}
+				if strings.HasSuffix(r.URL.Path, "/metrics") {
+					metricSeen = true
+				}
+				job := Job{ID: "job-1", Version: version, Status: status}
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(job)
+				return
+			case "outputs/sessions":
+				if r.Header.Get("X-Training-Execution-Token") != "execution-token" {
+					t.Errorf("upload session execution token missing")
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				var artifact Artifact
+				_ = json.NewDecoder(r.Body).Decode(&artifact)
+				mu.Lock()
+				artifactRoles[artifact.RelativePath] = artifact.Role
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(UploadSession{ID: artifact.RelativePath, RelativePath: artifact.RelativePath, PartSize: partSize, PartCount: 1})
+				return
+			case "outputs/parts":
+				body, _ := io.ReadAll(r.Body)
+				actual := sha256.Sum256(body)
+				if r.Header.Get("X-Training-Part-SHA256") != hex.EncodeToString(actual[:]) || r.Header.Get("Content-Range") != fmt.Sprintf("bytes 0-%d/%d", len(body)-1, len(body)) {
+					t.Errorf("invalid uploaded part integrity headers")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case "outputs/complete":
+				var body struct {
+					UploadID string `json:"upload_id"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				completedUploads[body.UploadID] = true
+				version++
+				mu.Unlock()
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case "complete":
+				var request struct {
+					Status  string `json:"status"`
+					Version int64  `json:"version"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&request)
+				mu.Lock()
+				if request.Version != version {
+					mu.Unlock()
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusConflict)
+					_, _ = io.WriteString(w, `{"error_code":"version_conflict"}`)
+					return
+				}
+				completeSeen = request.Status == "succeeded"
+				version++
+				status = request.Status
+				job := Job{ID: "job-1", Version: version, Status: status}
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(job)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	root := t.TempDir()
+	dataRoot := filepath.Join(root, "worker-data")
+	hostRoot := filepath.Join(root, "host-data")
+	pretrained := filepath.Join(dataRoot, "pretrained")
+	if err := os.MkdirAll(pretrained, 0750); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dataRoot, "jobs", "job-1", "output")
+	docker := &integrationDockerRunner{output: output}
+	client := testClient(server.URL)
+	claim, err := client.Claim(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := &Worker{
+		Config: Config{BaseURL: server.URL, WorkerID: "worker", Generation: 1, Token: "node-token", RuntimeImage: "training@sha256:test", HostDataDir: hostRoot, PretrainedDir: pretrained, LeaseInterval: 3600, JobTimeoutSeconds: 20},
+		Client: client, Docker: docker, Cache: NewCacheManager(filepath.Join(dataRoot, "cache"), 1<<20, 2), DataRoot: dataRoot,
+	}
+	worker.execute(context.Background(), claim)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !claimSeen || !runningSeen || !logSeen || !metricSeen || !completeSeen {
+		t.Fatalf("incomplete training flow: claim=%v running=%v logs=%v metrics=%v complete=%v", claimSeen, runningSeen, logSeen, metricSeen, completeSeen)
+	}
+	if len(completedUploads) != 2 || !completedUploads["weights/best.onnx"] || !completedUploads["TRAINING_REPORT.json"] {
+		t.Fatalf("completed artifact uploads = %#v", completedUploads)
+	}
+	if artifactRoles["weights/best.onnx"] != "weights" || artifactRoles["TRAINING_REPORT.json"] != "report" {
+		t.Fatalf("artifact roles = %#v", artifactRoles)
+	}
+	if docker.starts != 1 || docker.stops == 0 || docker.removes == 0 {
+		t.Fatalf("container lifecycle starts=%d stops=%d removes=%d", docker.starts, docker.stops, docker.removes)
+	}
+	if _, err := os.Stat(filepath.Join(dataRoot, "jobs", "job-1")); !os.IsNotExist(err) {
+		t.Fatalf("job workspace was not cleaned: %v", err)
+	}
+}
+
+func TestWorkerCancellationDuringPreparationDoesNotStartContainer(t *testing.T) {
+	dataset := []byte("cancelled dataset")
+	digest := sha256.Sum256(dataset)
+	var mu sync.Mutex
+	version := int64(1)
+	completedAs := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/training-workers/v1/jobs/job-1/inputs/manifest":
+			_ = json.NewEncoder(w).Encode(Manifest{ManifestDigest: "dataset-v1", Files: []FileEntry{{FileID: "file-1", RelativePath: "images/train/a.jpg", Size: int64(len(dataset)), SHA256: hex.EncodeToString(digest[:]), Split: "train"}}})
+		case "/api/training-workers/v1/jobs/job-1/inputs/files/file-1":
+			_, _ = w.Write(dataset)
+		case "/api/training-workers/v1/jobs/job-1/progress":
+			var progress map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&progress)
+			if progress["status"] != "preparing" {
+				t.Errorf("unexpected progress status %v", progress["status"])
+			}
+			mu.Lock()
+			version++
+			current := version
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(Job{ID: "job-1", Version: current, Status: "cancelling"})
+		case "/api/training-workers/v1/jobs/job-1/complete":
+			var request struct {
+				Status  string `json:"status"`
+				Version int64  `json:"version"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			mu.Lock()
+			defer mu.Unlock()
+			if request.Version != version {
+				t.Errorf("complete version %d, expected %d", request.Version, version)
+			}
+			completedAs = request.Status
+			version++
+			_ = json.NewEncoder(w).Encode(Job{ID: "job-1", Version: version, Status: request.Status})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	root := t.TempDir()
+	dataRoot := filepath.Join(root, "worker-data")
+	pretrained := filepath.Join(dataRoot, "pretrained")
+	if err := os.MkdirAll(pretrained, 0750); err != nil {
+		t.Fatal(err)
+	}
+	docker := &integrationDockerRunner{output: filepath.Join(dataRoot, "jobs", "job-1", "output")}
+	worker := &Worker{
+		Config: Config{BaseURL: server.URL, WorkerID: "worker", Generation: 1, Token: "node-token", RuntimeImage: "training@sha256:test", HostDataDir: filepath.Join(root, "host-data"), PretrainedDir: pretrained, LeaseInterval: 3600, JobTimeoutSeconds: 20},
+		Client: testClient(server.URL), Docker: docker, Cache: NewCacheManager(filepath.Join(dataRoot, "cache"), 1<<20, 2), DataRoot: dataRoot,
+	}
+	claim := testClaim()
+	claim.updateJob(Job{ID: "job-1", Version: 1, Status: "running", Recipe: json.RawMessage(`{"framework":"ultralytics"}`)})
+	worker.execute(context.Background(), claim)
+
+	docker.mu.Lock()
+	starts := docker.starts
+	docker.mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+	if starts != 0 || completedAs != "cancelled" {
+		t.Fatalf("cancellation start_count=%d completed_as=%q", starts, completedAs)
+	}
+}

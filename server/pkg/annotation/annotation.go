@@ -438,6 +438,77 @@ func EncodeCocoRLE(runs []int) string {
 	return buf.String()
 }
 
+// PolygonToRLE rasterizes pixel-coordinate polygon rings into column-major
+// COCO run lengths. The first ring is the foreground shell and subsequent
+// rings are treated as holes. Pixel centers are used for deterministic edge
+// handling, which makes the result stable across platforms.
+func PolygonToRLE(rings [][][2]float64, width, height int) (MaskData, error) {
+	if width <= 0 || height <= 0 || len(rings) == 0 {
+		return MaskData{}, errors.New("polygon mask dimensions and rings are required")
+	}
+	for _, ring := range rings {
+		if len(ring) < 3 {
+			return MaskData{}, errors.New("polygon ring must have at least three vertices")
+		}
+	}
+	bits := make([]bool, width*height)
+	minX, minY, maxX, maxY := width-1, height-1, 0, 0
+	for _, ring := range rings {
+		for _, point := range ring {
+			minX = min(minX, max(0, int(math.Floor(point[0]))))
+			minY = min(minY, max(0, int(math.Floor(point[1]))))
+			maxX = max(maxX, min(width-1, int(math.Ceil(point[0]))))
+			maxY = max(maxY, min(height-1, int(math.Ceil(point[1]))))
+		}
+	}
+	for x := minX; x <= maxX; x++ {
+		for y := minY; y <= maxY; y++ {
+			inside := pointInPolygon(float64(x)+0.5, float64(y)+0.5, rings[0])
+			for _, hole := range rings[1:] {
+				if inside && pointInPolygon(float64(x)+0.5, float64(y)+0.5, hole) {
+					inside = false
+				}
+			}
+			bits[x*height+y] = inside
+		}
+	}
+	runs := make([]int, 0, width+height)
+	current := false
+	count := 0
+	area := 0
+	for _, foreground := range bits {
+		if foreground {
+			area++
+		}
+		if foreground != current {
+			runs = append(runs, count)
+			count = 0
+			current = foreground
+		}
+		count++
+	}
+	runs = append(runs, count)
+	if area == 0 {
+		return MaskData{}, errors.New("polygon rasterizes to an empty mask")
+	}
+	return MaskData{Encoding: "rle_counts", Size: [2]int{height, width}, Runs: runs}, nil
+}
+
+func pointInPolygon(x, y float64, ring [][2]float64) bool {
+	inside := false
+	for i, j := 0, len(ring)-1; i < len(ring); j, i = i, i+1 {
+		xi, yi := ring[i][0], ring[i][1]
+		xj, yj := ring[j][0], ring[j][1]
+		if (yi > y) != (yj > y) {
+			crossX := (xj-xi)*(y-yi)/(yj-yi) + xi
+			if x < crossX {
+				inside = !inside
+			}
+		}
+	}
+	return inside
+}
+
 // DecodeCocoRLE decodes a COCO LEB128 compressed RLE ASCII string into
 // uncompressed column-major run lengths starting with background 0s.
 func DecodeCocoRLE(counts string) ([]int, error) {
