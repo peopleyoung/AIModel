@@ -45,3 +45,7 @@ export const api = new Proxy({} as ApiClientType, {
     return typeof value === "function" ? value.bind(_api) : value;
   },
 });
+
+export * from "./training-schemas";
+export * from "./training-queries";
+export * from "./training-mutations";

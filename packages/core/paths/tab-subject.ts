@@ -25,6 +25,8 @@ export type TabSubject =
   /** A single project detail. */
   | { kind: "project"; id: string }
   | { kind: "asset"; id: string; versionId: string }
+  /** A single training job detail. */
+  | { kind: "training"; id: string }
   | { kind: "annotation"; id: string }
   /** A single autopilot detail. */
   | { kind: "autopilot"; id: string }
@@ -84,6 +86,8 @@ export function parseTabSubject(url: string): TabSubject {
       return { kind: "page", page: "myIssues" };
     case "assets":
       return id ? { kind: "asset", id, versionId: query.get("version") ?? "" } : { kind: "page", page: "assets" };
+    case "training":
+      return id ? { kind: "training", id } : { kind: "page", page: "training" };
     case "annotations":
       return id ? { kind: "annotation", id } : { kind: "page", page: "annotations" };
     case "projects":
@@ -151,6 +155,8 @@ export function tabSubjectKey(subject: TabSubject): string {
       return `issue:${subject.id}`;
     case "asset":
       return `asset:${subject.id}:${subject.versionId}`;
+    case "training":
+      return `training:${subject.id}`;
     case "annotation":
       return `annotation:${subject.id}`;
     case "project":

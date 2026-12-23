@@ -13,7 +13,8 @@
     "skills": "スキル",
     "settings": "設定",
     "assets": "アセット",
-    "annotations": "アノテーション"
+    "annotations": "アノテーション",
+    "training": "学習"
   },
   "tab": {
     "issue": "タスク",
@@ -29,7 +30,8 @@
     "create_agent": "エージェントを作成",
     "unknown": "不明なページ",
     "asset": "アセット",
-    "annotation": "アノテーションタスク"
+    "annotation": "アノテーションタスク",
+    "training": "トレーニング"
   },
   "help": {
     "trigger": "ヘルプ",

@@ -11,6 +11,7 @@ import type { Label } from "./label";
 // WebSocket event types (matching Go server protocol/events.go)
 export type WSEventType =
   | "asset:changed"
+  | "training_job:updated"
   | "issue:created"
   | "issue:updated"
   | "issue_attachments:changed"
@@ -98,6 +99,20 @@ export interface WSMessage<T = unknown> {
   payload: T;
   actor_id?: string;
   actor_type?: string;
+}
+
+export interface TrainingJobUpdatedPayload {
+  job_id: string;
+  status?: string;
+  version?: number;
+  progress_current?: number;
+  progress_total?: number;
+  progress_stage?: string;
+  current_epoch?: number;
+  total_epochs?: number;
+  last_metric_seq?: number;
+  last_log_seq?: number;
+  updated_at?: string;
 }
 
 export interface IssueCreatedPayload {

@@ -110,11 +110,11 @@ func nextTrainingDatasetCursor(items []service.TrainingDatasetView, limit int32)
 	return items[len(items)-1].VersionID.String()
 }
 
-func onlineTrainingWorkers(items []db.TrainingWorker, now time.Time) []db.TrainingWorker {
-	online := make([]db.TrainingWorker, 0, len(items))
+func onlineTrainingWorkers(items []service.TrainingWorkerListItem, now time.Time) []service.TrainingWorkerListItem {
+	online := make([]service.TrainingWorkerListItem, 0, len(items))
 	cutoff := now.Add(-60 * time.Second)
 	for _, item := range items {
-		if item.State == "active" && item.LastHeartbeatAt.Valid && item.LastHeartbeatAt.Time.After(cutoff) {
+		if item.Worker.State == "active" && item.Worker.LastHeartbeatAt.Valid && item.Worker.LastHeartbeatAt.Time.After(cutoff) {
 			online = append(online, item)
 		}
 	}
@@ -163,12 +163,17 @@ func (h *Handler) TrainingListWorkers(w http.ResponseWriter, r *http.Request) {
 	member, found := trainingWorkspaceMember(r)
 	if found && !roleAllowed(member.Role, "owner", "admin") {
 		for i := range items {
-			items[i].Hostname = ""
+			items[i].Worker.Hostname = ""
 		}
 	}
 	views := make([]trainingWorkerView, 0, len(items))
 	for _, item := range items {
-		views = append(views, publicTrainingWorker(item))
+		view, err := trainingPublicWorker(r.Context(), s, ws, item.Worker, found && roleAllowed(member.Role, "owner", "admin"), item.ActiveJobs)
+		if err != nil {
+			trainingHTTPError(w, err)
+			return
+		}
+		views = append(views, view)
 	}
 	writeJSON(w, 200, map[string]any{"items": views})
 }
@@ -185,16 +190,51 @@ func (h *Handler) TrainingGetWorker(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, e := s.Worker(r.Context(), ws, id)
+	item, e := s.Worker(r.Context(), ws, id)
 	if e != nil {
 		trainingHTTPError(w, e)
 		return
 	}
 	member, found := trainingWorkspaceMember(r)
 	if found && !roleAllowed(member.Role, "owner", "admin") {
-		out.Hostname = ""
+		item.Worker.Hostname = ""
 	}
-	writeJSON(w, 200, publicTrainingWorker(out))
+	view, err := trainingPublicWorker(r.Context(), s, ws, item.Worker, found && roleAllowed(member.Role, "owner", "admin"), item.ActiveJobs)
+	if err != nil {
+		trainingHTTPError(w, err)
+		return
+	}
+	writeJSON(w, 200, view)
+}
+
+func publicTrainingWorkerListItem(item service.TrainingWorkerListItem) trainingWorkerView {
+	view := publicTrainingWorker(item.Worker)
+	view.ActiveJobs = item.ActiveJobs
+	return view
+}
+
+func trainingPublicWorker(ctx context.Context, s *service.TrainingService, ws pgtype.UUID, worker db.TrainingWorker, administrator bool, activeJobs ...int) (trainingWorkerView, error) {
+	view := publicTrainingWorker(worker, administrator)
+	if len(activeJobs) > 0 {
+		view.ActiveJobs = activeJobs[0]
+	} else {
+		active, err := s.Queries.ListWorkerActiveTrainingJobs(ctx, db.ListWorkerActiveTrainingJobsParams{WorkspaceID: ws, WorkerID: worker.ID})
+		if err != nil {
+			return view, err
+		}
+		view.ActiveJobs = len(active)
+	}
+	recent, err := s.Queries.LatestTrainingWorkerError(ctx, db.LatestTrainingWorkerErrorParams{WorkspaceID: ws, WorkerID: worker.ID})
+	if err == nil {
+		var hardware service.TrainingHardware
+		if json.Unmarshal(view.Hardware, &hardware) == nil {
+			hardware.RecentError = service.RedactTrainingText(recent)
+			view.Hardware, _ = json.Marshal(hardware)
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return view, err
+	}
+	return view, nil
 }
 
 func (h *Handler) TrainingRegisterWorker(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +257,7 @@ func (h *Handler) TrainingRegisterWorker(w http.ResponseWriter, r *http.Request)
 		trainingHTTPError(w, e)
 		return
 	}
-	writeJSON(w, 201, trainingWorkerCredentialView{Worker: publicTrainingWorker(out.Worker), Token: out.Token})
+	writeJSON(w, 201, trainingWorkerCredentialView{Worker: publicTrainingWorker(out.Worker, true), Token: out.Token})
 }
 
 func (h *Handler) TrainingWorkerAction(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +297,7 @@ func (h *Handler) TrainingWorkerAction(w http.ResponseWriter, r *http.Request) {
 		var c service.TrainingWorkerCredential
 		c, e = s.RotateWorkerToken(r.Context(), ws, id)
 		if e == nil {
-			writeJSON(w, 200, trainingWorkerCredentialView{Worker: publicTrainingWorker(c.Worker), Token: c.Token})
+			writeJSON(w, 200, trainingWorkerCredentialView{Worker: publicTrainingWorker(c.Worker, true), Token: c.Token})
 			return
 		}
 	case "revoke":
@@ -270,7 +310,7 @@ func (h *Handler) TrainingWorkerAction(w http.ResponseWriter, r *http.Request) {
 		trainingHTTPError(w, e)
 		return
 	}
-	writeJSON(w, 200, publicTrainingWorker(out))
+	writeJSON(w, 200, publicTrainingWorker(out, true))
 }
 
 func (h *Handler) TrainingCreateProposal(w http.ResponseWriter, r *http.Request) {
@@ -408,13 +448,27 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var dataset pgtype.UUID
+	var session pgtype.UUID
+	var issue pgtype.UUID
 	if raw := r.URL.Query().Get("dataset_version_id"); raw != "" {
 		dataset, ok = parseUUIDOrBadRequest(w, raw, "dataset_version_id")
 		if !ok {
 			return
 		}
 	}
-	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, Status: status, Cursor: cursor, PageLimit: limit})
+	if raw := r.URL.Query().Get("chat_session_id"); raw != "" {
+		session, ok = parseUUIDOrBadRequest(w, raw, "chat_session_id")
+		if !ok {
+			return
+		}
+	}
+	if raw := r.URL.Query().Get("issue_id"); raw != "" {
+		issue, ok = parseUUIDOrBadRequest(w, raw, "issue_id")
+		if !ok {
+			return
+		}
+	}
+	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, ChatSessionID: session, IssueID: issue, Status: status, Cursor: cursor, PageLimit: limit})
 	if e != nil {
 		trainingHTTPError(w, e)
 		return
@@ -475,8 +529,10 @@ func (h *Handler) TrainingJobAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Version int64  `json:"version"`
-		Reason  string `json:"reason"`
+		Version      int64           `json:"version"`
+		Reason       string          `json:"reason"`
+		Recipe       json.RawMessage `json:"recipe"`
+		RecipeDigest *string         `json:"recipe_digest"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -489,7 +545,7 @@ func (h *Handler) TrainingJobAction(w http.ResponseWriter, r *http.Request) {
 	var e error
 	switch chi.URLParam(r, "action") {
 	case "confirm":
-		out, e = s.ConfirmJob(r.Context(), ws, id, actor, in.Version)
+		out, e = s.ConfirmJob(r.Context(), ws, id, actor, in.Version, service.TrainingConfirmOptions{Recipe: in.Recipe, RecipeDigest: in.RecipeDigest})
 	case "dismiss":
 		out, e = s.DismissJob(r.Context(), ws, id, in.Version)
 	case "cancel":
@@ -705,7 +761,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		items = onlineTrainingWorkers(items, time.Now())
 		for i := range items {
-			items[i].Hostname = ""
+			items[i].Worker.Hostname = ""
 		}
 		if a.MinFreeMemoryBytes > 0 || a.GPUCount > 0 || len(a.Labels) > 0 {
 			requiredGPUs := a.GPUCount
@@ -715,7 +771,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 			filtered := items[:0]
 			for _, item := range items {
 				var workerLabels map[string]string
-				if json.Unmarshal(item.Labels, &workerLabels) != nil {
+				if json.Unmarshal(item.Worker.Labels, &workerLabels) != nil {
 					continue
 				}
 				labelsMatch := true
@@ -729,7 +785,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				var hardware service.TrainingHardware
-				if json.Unmarshal(item.Hardware, &hardware) != nil {
+				if json.Unmarshal(item.Worker.Hardware, &hardware) != nil {
 					continue
 				}
 				available := make(map[int32]bool, len(hardware.AvailableIndices))
@@ -750,7 +806,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		workerViews := make([]trainingWorkerView, 0, len(items))
 		for _, item := range items {
-			workerViews = append(workerViews, publicTrainingWorker(item))
+			workerViews = append(workerViews, publicTrainingWorkerListItem(item))
 		}
 		writeJSON(w, 200, map[string]any{"items": workerViews})
 	case "training_list_datasets":

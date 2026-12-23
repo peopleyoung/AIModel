@@ -22,6 +22,7 @@ import { AssetDatasetExport } from "./asset-dataset-export";
 import { AssetVersionSummary } from "./asset-version-summary";
 import { AssetFileBrowser } from "./asset-file-browser";
 import { DatasetAugmentDialog, DatasetCleanDialog } from "./data-processing-dialogs";
+import { DatasetTrainingDialog } from "./dataset-training-dialog";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -106,6 +107,7 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       )}
       <AssetDatasetExport detail={detail} />
       <AssetTrainingPanel detail={detail} admin={admin} userId={userId} />
+      {asset.kind === "dataset" && <DatasetTrainingDialog detail={detail} />}
       <AssetFileBrowser
         detail={detail}
         storage={storage.data}

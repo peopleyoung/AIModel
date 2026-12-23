@@ -12,6 +12,8 @@ import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
 import { issueKeys } from "../issues/queries";
 import { assetKeys } from "../assets/queries";
+import { trainingKeys } from "../api/training-queries";
+import { TrainingJobUpdatedSchema, type TrainingJob } from "../api/training-schemas";
 import { annotationKeys } from "../annotations/queries";
 import { dataProcessingKeys } from "../data-processing/queries";
 import { projectKeys } from "../projects/queries";
@@ -168,6 +170,60 @@ export function refetchPendingChatAggregate(
 ) {
   if (!wsId) return;
   qc.invalidateQueries({ queryKey: chatKeys.pendingTasks(wsId) });
+}
+
+/** Merge the event summary, then fetch only metric/log rows past each cursor. */
+export function onTrainingJobUpdated(qc: QueryClient, wsId: string, raw: unknown): void {
+  const parsed = TrainingJobUpdatedSchema.safeParse(raw);
+  if (!parsed.success) return;
+  const payload = parsed.data;
+  const detailKey = trainingKeys.detail(wsId, payload.job_id);
+  const previous = qc.getQueryData<TrainingJob>(detailKey);
+  const listPredicate = (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey[0] === "training" && query.queryKey[1] === wsId && query.queryKey[2] === "jobs" && query.queryKey[3] === "list";
+  const cachedLists = qc.getQueriesData<{ items: TrainingJob[] }>({ predicate: listPredicate });
+  const listedJobs = cachedLists.flatMap(([, data]) => data?.items.filter(job => job.id === payload.job_id) ?? []);
+  const knownJobs = [...(previous ? [previous] : []), ...listedJobs];
+  const isCurrentVersion = (job: TrainingJob) =>
+    payload.version === undefined || job.version === 0 || payload.version >= job.version;
+  const staleForAllCaches = payload.version !== undefined && knownJobs.length > 0 && knownJobs.every(job => !isCurrentVersion(job));
+  const terminalStatuses = new Set(["succeeded", "failed", "cancelled"]);
+  const statusChanged = Boolean(payload.status && knownJobs.some(job => isCurrentVersion(job) && payload.status !== job.status));
+  const terminal = Boolean(payload.status && terminalStatuses.has(payload.status) && !staleForAllCaches);
+  const patchJob = (current: TrainingJob) => isCurrentVersion(current) ? {
+    ...current,
+    ...(payload.status ? { status: payload.status } : {}),
+    ...(payload.version !== undefined ? { version: payload.version } : {}),
+    ...(payload.progress_current !== undefined ? { progress_current: payload.progress_current } : {}),
+    ...(payload.progress_total !== undefined ? { progress_total: payload.progress_total } : {}),
+    ...(payload.progress_stage !== undefined ? { progress_stage: payload.progress_stage } : {}),
+    ...(payload.current_epoch !== undefined ? { current_epoch: payload.current_epoch } : {}),
+    ...(payload.total_epochs !== undefined ? { total_epochs: payload.total_epochs } : {}),
+    ...(payload.last_metric_seq !== undefined ? { last_metric_seq: payload.last_metric_seq } : {}),
+    ...(payload.last_log_seq !== undefined ? { last_log_seq: payload.last_log_seq } : {}),
+    ...(payload.updated_at !== undefined ? { updated_at: payload.updated_at } : {}),
+  } : current;
+  if (previous) qc.setQueryData<TrainingJob>(detailKey, current => current ? patchJob(current) : current);
+  qc.setQueriesData<{ items: TrainingJob[] }>({
+    predicate: listPredicate,
+  }, current => current ? { ...current, items: current.items.map(job => job.id === payload.job_id ? patchJob(job) : job) } : current);
+  if (statusChanged || terminal) {
+    void qc.invalidateQueries({ queryKey: detailKey, exact: true, refetchType: "active" });
+    void qc.invalidateQueries({
+      predicate: listPredicate,
+      refetchType: "active",
+    });
+  }
+  if (!staleForAllCaches && payload.last_metric_seq !== undefined) {
+    const key = trainingKeys.sequence(wsId, payload.job_id, "metrics");
+    const current = qc.getQueryData<{ next_seq?: number }>(key)?.next_seq ?? 0;
+    if (payload.last_metric_seq > current) void qc.invalidateQueries({ queryKey: key, refetchType: "active" });
+  }
+  if (!staleForAllCaches && payload.last_log_seq !== undefined) {
+    const key = trainingKeys.sequence(wsId, payload.job_id, "logs");
+    const current = qc.getQueryData<{ next_seq?: number }>(key)?.next_seq ?? 0;
+    if (payload.last_log_seq > current) void qc.invalidateQueries({ queryKey: key, refetchType: "active" });
+  }
 }
 
 /**
@@ -1066,6 +1122,7 @@ export function useRealtimeSync(
       // every message would flood the network. Specific chat handlers below
       // still receive it via ws.on() (a separate subscription channel).
       "task:message",
+      "training_job:updated",
       // task:completed / task:failed deliberately NOT here. They go through
       // both the task-prefix invalidate (refreshes the agent-task-snapshot
       // cache) AND the chat-specific ws.on() handlers below. The two
@@ -1082,6 +1139,11 @@ export function useRealtimeSync(
       }
       const refresh = refreshMap[prefix];
       if (refresh) debouncedRefresh(prefix, refresh);
+    });
+
+    const unsubTrainingJobUpdated = ws.on("training_job:updated", (payload) => {
+      const wsId = getCurrentWsId();
+      if (wsId) onTrainingJobUpdated(qc, wsId, payload);
     });
 
     // --- Specific event handlers (granular cache updates) ---
@@ -1826,6 +1888,7 @@ export function useRealtimeSync(
 
     return () => {
       unsubAny();
+      unsubTrainingJobUpdated();
       unsubIssueUpdated();
       unsubIssueCreated();
       unsubIssueDeleted();

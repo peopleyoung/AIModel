@@ -42,6 +42,7 @@ export type TabVisual =
 export type TabLabelKey =
   | "issue"
   | "asset"
+  | "training"
   | "annotation"
   | "project"
   | "autopilot"
@@ -82,6 +83,7 @@ export type InboxSelectionData =
 export interface TabEntityData {
   issue?: { identifier: string; title: string; status: IssueStatus };
   asset?: { name: string };
+  training?: { title: string };
   annotation?: { title: string };
   project?: { icon: string | null; title: string };
   autopilot?: { title: string };
@@ -172,6 +174,8 @@ export function resolveTabPresentation(
       };
     case "asset":
       return { visual: { kind: "icon", icon: "Database" }, title: textOr(data.asset?.name, "asset") };
+    case "training":
+      return { visual: { kind: "icon", icon: "Server" }, title: textOr(data.training?.title, "training") };
     case "annotation":
       return { visual: { kind: "icon", icon: "ScanSearch" }, title: textOr(data.annotation?.title, "annotation") };
     case "project":

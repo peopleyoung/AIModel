@@ -1,6 +1,7 @@
 "use client";
 
 import { assetDetailOptions } from "@multica/core/assets";
+import { trainingJobOptions } from "@multica/core/api/training-queries";
 import { annotationTaskOptions } from "@multica/core/annotations";
 
 import { useMemo } from "react";
@@ -140,6 +141,10 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
     ...assetDetailOptions(wsId, subject.kind === "asset" ? subject.id : NONE, subject.kind === "asset" ? subject.versionId : ""),
     enabled: false,
   }).data;
+  const trainingJob = useQuery({
+    ...trainingJobOptions(wsId, subject.kind === "training" ? subject.id : NONE),
+    enabled: false,
+  }).data;
   const annotation = useQuery({
     ...annotationTaskOptions(wsId, subject.kind === "annotation" ? subject.id : NONE),
     enabled: false,
@@ -180,8 +185,8 @@ function useTabEntityData(subject: TabSubject, wsId: string): TabEntityData {
     case "asset":
       if (asset) data.asset = { name: asset.asset.name };
       break;
-    case "annotation":
-      if (annotation) data.annotation = { title: annotation.task.title };
+    case "training":
+      if (trainingJob) data.training = { title: trainingJob.title || trainingJob.id };
       break;
     case "annotation":
       if (annotation) data.annotation = { title: annotation.task.title };

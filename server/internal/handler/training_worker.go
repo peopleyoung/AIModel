@@ -47,13 +47,46 @@ type trainingWorkerView struct {
 	RegisteredAt    pgtype.Timestamptz `json:"registered_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
+	ActiveJobs      int                `json:"active_jobs"`
 }
 
-func publicTrainingWorker(worker db.TrainingWorker) trainingWorkerView {
+func publicTrainingWorker(worker db.TrainingWorker, administrator ...bool) trainingWorkerView {
 	var hardware service.TrainingHardware
 	if json.Unmarshal(worker.Hardware, &hardware) == nil {
+		if len(administrator) == 0 || !administrator[0] {
+			links := 0
+			for left := range hardware.P2PMatrix {
+				for right := left + 1; right < len(hardware.P2PMatrix[left]); right++ {
+					if hardware.P2PMatrix[left][right] {
+						links++
+					}
+				}
+			}
+			gpuLabel := "GPU"
+			if len(hardware.GPUs) != 1 {
+				gpuLabel = "GPUs"
+			}
+			peerLabel := "peer link"
+			if links != 1 {
+				peerLabel = "peer links"
+			}
+			hardware.P2PSummary = fmt.Sprintf("%d %s, %d %s", len(hardware.GPUs), gpuLabel, links, peerLabel)
+			for i := range hardware.GPUs {
+				hardware.GPUs[i].UUID = ""
+				hardware.GPUs[i].PCIBusID = ""
+			}
+			hardware.OrderedIndices = nil
+			hardware.P2PMatrix = nil
+			hardware.HostMemoryBytes = 0
+			hardware.DiskFreeBytes = 0
+		} else {
+			hardware.P2PSummary = ""
+		}
 		for i := range hardware.GPUs {
-			hardware.GPUs[i].UUID = ""
+			hardware.GPUs[i].Model = service.RedactTrainingText(hardware.GPUs[i].Model)
+		}
+		for i := range hardware.PretrainedCache {
+			hardware.PretrainedCache[i] = service.RedactTrainingText(hardware.PretrainedCache[i])
 		}
 		worker.Hardware, _ = json.Marshal(hardware)
 	}
@@ -65,7 +98,7 @@ func publicTrainingWorker(worker db.TrainingWorker) trainingWorkerView {
 		worker.Labels, _ = json.Marshal(labels)
 	}
 	worker.NodeName = service.RedactTrainingText(worker.NodeName)
-	worker.Hostname = service.RedactTrainingText(worker.Hostname)
+	worker.Hostname = ""
 	return trainingWorkerView{ID: worker.ID, WorkspaceID: worker.WorkspaceID, NodeName: worker.NodeName, Hostname: worker.Hostname, State: worker.State, TokenGeneration: worker.TokenGeneration, ProtocolVersion: worker.ProtocolVersion, WorkerVersion: worker.WorkerVersion, Labels: json.RawMessage(worker.Labels), Hardware: json.RawMessage(worker.Hardware), GpuCount: worker.GpuCount, MaxParallelJobs: worker.MaxParallelJobs, LastHeartbeatAt: worker.LastHeartbeatAt, LastClaimAt: worker.LastClaimAt, RegisteredAt: worker.RegisteredAt, UpdatedAt: worker.UpdatedAt, RevokedAt: worker.RevokedAt}
 }
 

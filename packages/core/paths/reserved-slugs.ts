@@ -137,6 +137,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "static",
   "cdn",
   "assets",
+  "training",
   "public",
   "files",
   "uploads",

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -82,7 +83,7 @@ func trainingOperationUUID(parts ...string) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }
 func saveTrainingJob(ctx context.Context, q *db.Queries, j db.TrainingJob) (db.TrainingJob, error) {
-	return q.SaveTrainingJob(ctx, db.SaveTrainingJobParams{WorkspaceID: j.WorkspaceID, ID: j.ID, Version: j.Version, AttemptCount: j.AttemptCount, Status: j.Status, ConfirmedBy: j.ConfirmedBy, ConfirmedAt: j.ConfirmedAt, WorkerID: j.WorkerID, ClaimToken: j.ClaimToken, LeaseUntil: j.LeaseUntil, ExecutionTokenHash: j.ExecutionTokenHash, ExecutionTokenExpiresAt: j.ExecutionTokenExpiresAt, AllocatedGpuIndices: j.AllocatedGpuIndices, AllocatedGpuUuids: j.AllocatedGpuUuids, ProgressCurrent: j.ProgressCurrent, ProgressTotal: j.ProgressTotal, ProgressStage: j.ProgressStage, CurrentEpoch: j.CurrentEpoch, LastMetricSeq: j.LastMetricSeq, LastLogSeq: j.LastLogSeq, Result: j.Result, ErrorCode: j.ErrorCode, ErrorMessage: j.ErrorMessage, CancelReason: j.CancelReason, CancelRequestedAt: j.CancelRequestedAt, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt, OutputAssetID: j.OutputAssetID, OutputVersionID: j.OutputVersionID})
+	return q.SaveTrainingJob(ctx, db.SaveTrainingJobParams{WorkspaceID: j.WorkspaceID, ID: j.ID, Version: j.Version, AttemptCount: j.AttemptCount, Status: j.Status, ConfirmedBy: j.ConfirmedBy, ConfirmedAt: j.ConfirmedAt, WorkerID: j.WorkerID, ClaimToken: j.ClaimToken, LeaseUntil: j.LeaseUntil, ExecutionTokenHash: j.ExecutionTokenHash, ExecutionTokenExpiresAt: j.ExecutionTokenExpiresAt, AllocatedGpuIndices: j.AllocatedGpuIndices, AllocatedGpuUuids: j.AllocatedGpuUuids, ProgressCurrent: j.ProgressCurrent, ProgressTotal: j.ProgressTotal, ProgressStage: j.ProgressStage, CurrentEpoch: j.CurrentEpoch, TotalEpochs: j.TotalEpochs, Recipe: j.Recipe, RecipeDigest: j.RecipeDigest, LastMetricSeq: j.LastMetricSeq, LastLogSeq: j.LastLogSeq, Result: j.Result, ErrorCode: j.ErrorCode, ErrorMessage: j.ErrorMessage, CancelReason: j.CancelReason, CancelRequestedAt: j.CancelRequestedAt, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt, OutputAssetID: j.OutputAssetID, OutputVersionID: j.OutputVersionID})
 }
 func saveTrainingWorker(ctx context.Context, q *db.Queries, w db.TrainingWorker) (db.TrainingWorker, error) {
 	return q.SaveTrainingWorker(ctx, db.SaveTrainingWorkerParams{WorkspaceID: w.WorkspaceID, ID: w.ID, State: w.State, Hostname: w.Hostname, TokenHash: w.TokenHash, TokenPrefix: w.TokenPrefix, TokenGeneration: w.TokenGeneration, WorkerVersion: w.WorkerVersion, Labels: w.Labels, Hardware: w.Hardware, GpuCount: w.GpuCount, MaxParallelJobs: w.MaxParallelJobs, LastHeartbeatAt: w.LastHeartbeatAt, LastClaimAt: w.LastClaimAt, RevokedAt: w.RevokedAt})
@@ -107,38 +108,48 @@ func (s *TrainingService) transaction(ctx context.Context, ws pgtype.UUID, fn fu
 }
 
 type TrainingJobView struct {
-	ID                    pgtype.UUID                `json:"id"`
-	WorkspaceID           pgtype.UUID                `json:"workspace_id"`
-	ProjectID             pgtype.UUID                `json:"project_id"`
-	Version               int64                      `json:"version"`
-	Status                string                     `json:"status"`
-	Title                 string                     `json:"title"`
-	Recipe                json.RawMessage            `json:"recipe"`
-	RecipeDigest          string                     `json:"recipe_digest"`
-	DatasetAssetID        pgtype.UUID                `json:"dataset_asset_id"`
-	DatasetVersionID      pgtype.UUID                `json:"dataset_version_id"`
-	DatasetManifestDigest string                     `json:"dataset_manifest_digest"`
-	CreatedBy             pgtype.UUID                `json:"created_by"`
-	CreatedByType         string                     `json:"created_by_type"`
-	ConfirmedBy           pgtype.UUID                `json:"confirmed_by"`
-	ConfirmedAt           pgtype.Timestamptz         `json:"confirmed_at"`
-	WorkerID              pgtype.UUID                `json:"worker_id"`
-	OutputAssetID         pgtype.UUID                `json:"output_asset_id"`
-	OutputVersionID       pgtype.UUID                `json:"output_version_id"`
-	ProgressCurrent       int32                      `json:"progress_current"`
-	ProgressTotal         int32                      `json:"progress_total"`
-	ProgressStage         string                     `json:"progress_stage"`
-	CurrentEpoch          int32                      `json:"current_epoch"`
-	TotalEpochs           int32                      `json:"total_epochs"`
-	LastMetricSeq         int64                      `json:"last_metric_seq"`
-	LastLogSeq            int64                      `json:"last_log_seq"`
-	ErrorCode             string                     `json:"error_code"`
-	ErrorMessage          string                     `json:"error_message"`
-	Warnings              []string                   `json:"warnings"`
-	PendingCancelProposal *db.TrainingCancelProposal `json:"pending_cancel_proposal"`
-	CreatedAt             pgtype.Timestamptz         `json:"created_at"`
-	UpdatedAt             pgtype.Timestamptz         `json:"updated_at"`
-	FinishedAt            pgtype.Timestamptz         `json:"finished_at"`
+	ID                        pgtype.UUID                `json:"id"`
+	WorkspaceID               pgtype.UUID                `json:"workspace_id"`
+	ProjectID                 pgtype.UUID                `json:"project_id"`
+	Version                   int64                      `json:"version"`
+	Status                    string                     `json:"status"`
+	Title                     string                     `json:"title"`
+	Recipe                    json.RawMessage            `json:"recipe"`
+	RecipeDigest              string                     `json:"recipe_digest"`
+	DatasetAssetID            pgtype.UUID                `json:"dataset_asset_id"`
+	DatasetVersionID          pgtype.UUID                `json:"dataset_version_id"`
+	DatasetName               string                     `json:"dataset_name"`
+	DatasetVersionLabel       string                     `json:"dataset_version_label"`
+	DatasetPublicationStatus  string                     `json:"dataset_publication_status"`
+	DatasetVerificationStatus string                     `json:"dataset_verification_status"`
+	DatasetReviewStatus       string                     `json:"dataset_review_status"`
+	DatasetTaskType           string                     `json:"dataset_task_type"`
+	DatasetClasses            []string                   `json:"dataset_classes"`
+	DatasetManifestDigest     string                     `json:"dataset_manifest_digest"`
+	CreatedBy                 pgtype.UUID                `json:"created_by"`
+	CreatedByType             string                     `json:"created_by_type"`
+	ChatSessionID             pgtype.UUID                `json:"chat_session_id"`
+	IssueID                   pgtype.UUID                `json:"issue_id"`
+	ConfirmedBy               pgtype.UUID                `json:"confirmed_by"`
+	ConfirmedAt               pgtype.Timestamptz         `json:"confirmed_at"`
+	WorkerID                  pgtype.UUID                `json:"worker_id"`
+	OutputAssetID             pgtype.UUID                `json:"output_asset_id"`
+	OutputVersionID           pgtype.UUID                `json:"output_version_id"`
+	ProgressCurrent           int32                      `json:"progress_current"`
+	ProgressTotal             int32                      `json:"progress_total"`
+	ProgressStage             string                     `json:"progress_stage"`
+	CurrentEpoch              int32                      `json:"current_epoch"`
+	TotalEpochs               int32                      `json:"total_epochs"`
+	LastMetricSeq             int64                      `json:"last_metric_seq"`
+	LastLogSeq                int64                      `json:"last_log_seq"`
+	ErrorCode                 string                     `json:"error_code"`
+	ErrorMessage              string                     `json:"error_message"`
+	Warnings                  []string                   `json:"warnings"`
+	Result                    json.RawMessage            `json:"result"`
+	PendingCancelProposal     *db.TrainingCancelProposal `json:"pending_cancel_proposal"`
+	CreatedAt                 pgtype.Timestamptz         `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamptz         `json:"updated_at"`
+	FinishedAt                pgtype.Timestamptz         `json:"finished_at"`
 }
 
 func (s *TrainingService) JobView(ctx context.Context, j db.TrainingJob) (TrainingJobView, error) {
@@ -149,7 +160,23 @@ func (s *TrainingService) JobView(ctx context.Context, j db.TrainingJob) (Traini
 	if result.Warnings == nil {
 		result.Warnings = []string{}
 	}
-	v := TrainingJobView{ID: j.ID, WorkspaceID: j.WorkspaceID, ProjectID: j.ProjectID, Version: j.Version, Status: j.Status, Title: j.Title, Recipe: json.RawMessage(j.Recipe), RecipeDigest: j.RecipeDigest, DatasetAssetID: j.DatasetAssetID, DatasetVersionID: j.DatasetVersionID, DatasetManifestDigest: j.DatasetManifestDigest, CreatedBy: j.CreatedBy, CreatedByType: j.CreatedByType, ConfirmedBy: j.ConfirmedBy, ConfirmedAt: j.ConfirmedAt, WorkerID: j.WorkerID, OutputAssetID: j.OutputAssetID, OutputVersionID: j.OutputVersionID, ProgressCurrent: j.ProgressCurrent, ProgressTotal: j.ProgressTotal, ProgressStage: j.ProgressStage, CurrentEpoch: j.CurrentEpoch, TotalEpochs: j.TotalEpochs, LastMetricSeq: j.LastMetricSeq, LastLogSeq: j.LastLogSeq, ErrorCode: j.ErrorCode, ErrorMessage: j.ErrorMessage, Warnings: result.Warnings, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, FinishedAt: j.FinishedAt}
+	publicResult := publicTrainingResult(j.Result)
+	v := TrainingJobView{ID: j.ID, WorkspaceID: j.WorkspaceID, ProjectID: j.ProjectID, Version: j.Version, Status: j.Status, Title: j.Title, Recipe: json.RawMessage(j.Recipe), RecipeDigest: j.RecipeDigest, DatasetAssetID: j.DatasetAssetID, DatasetVersionID: j.DatasetVersionID, DatasetManifestDigest: j.DatasetManifestDigest, CreatedBy: j.CreatedBy, CreatedByType: j.CreatedByType, ChatSessionID: j.ChatSessionID, IssueID: j.IssueID, ConfirmedBy: j.ConfirmedBy, ConfirmedAt: j.ConfirmedAt, WorkerID: j.WorkerID, OutputAssetID: j.OutputAssetID, OutputVersionID: j.OutputVersionID, ProgressCurrent: j.ProgressCurrent, ProgressTotal: j.ProgressTotal, ProgressStage: j.ProgressStage, CurrentEpoch: j.CurrentEpoch, TotalEpochs: j.TotalEpochs, LastMetricSeq: j.LastMetricSeq, LastLogSeq: j.LastLogSeq, ErrorCode: j.ErrorCode, ErrorMessage: j.ErrorMessage, Warnings: result.Warnings, Result: publicResult, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, FinishedAt: j.FinishedAt}
+	if j.DatasetAssetID.Valid && j.DatasetVersionID.Valid {
+		asset, assetErr := s.Queries.GetAsset(ctx, db.GetAssetParams{WorkspaceID: j.WorkspaceID, ID: j.DatasetAssetID})
+		version, versionErr := s.Queries.GetAssetVersion(ctx, db.GetAssetVersionParams{WorkspaceID: j.WorkspaceID, AssetID: j.DatasetAssetID, ID: j.DatasetVersionID})
+		if assetErr == nil && versionErr == nil {
+			var metadata AssetMetadata
+			_ = json.Unmarshal(version.Metadata, &metadata)
+			v.DatasetName = asset.Name
+			v.DatasetVersionLabel = version.Label
+			v.DatasetPublicationStatus = version.PublicationStatus
+			v.DatasetVerificationStatus = version.VerificationStatus
+			v.DatasetReviewStatus = version.ReviewStatus
+			v.DatasetTaskType = metadata.TaskType
+			v.DatasetClasses = metadata.Classes
+		}
+	}
 	p, e := s.Queries.PendingTrainingCancelProposal(ctx, db.PendingTrainingCancelProposalParams{WorkspaceID: j.WorkspaceID, JobID: j.ID})
 	if e == nil {
 		v.PendingCancelProposal = &p
@@ -157,6 +184,37 @@ func (s *TrainingService) JobView(ctx context.Context, j db.TrainingJob) (Traini
 		return v, e
 	}
 	return v, nil
+}
+
+type trainingPublicResult struct {
+	Warnings            []string                `json:"warnings"`
+	SplitManifestDigest string                  `json:"split_manifest_digest"`
+	Metrics             map[string]float64      `json:"metrics"`
+	Outputs             []TrainingReportOutput  `json:"outputs"`
+	Report              *TrainingArtifactReport `json:"report"`
+	ArtifactsComplete   bool                    `json:"artifacts_complete"`
+	EvaluationContext   string                  `json:"evaluation_context"`
+}
+
+func publicTrainingResult(raw []byte) json.RawMessage {
+	var result trainingPublicResult
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &result)
+	}
+	if result.Warnings == nil {
+		result.Warnings = []string{}
+	}
+	if result.Metrics == nil {
+		result.Metrics = map[string]float64{}
+	}
+	if result.Outputs == nil {
+		result.Outputs = []TrainingReportOutput{}
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return encoded
 }
 
 func (s *TrainingService) publish(j db.TrainingJob) {
@@ -264,19 +322,84 @@ func optionalTrainingUUID(v string) (pgtype.UUID, error) {
 	return id, nil
 }
 
-func (s *TrainingService) ConfirmJob(ctx context.Context, ws, id, actor pgtype.UUID, version int64) (db.TrainingJob, error) {
+type TrainingConfirmOptions struct {
+	Recipe       json.RawMessage
+	RecipeDigest *string
+}
+
+func (s *TrainingService) ConfirmJob(ctx context.Context, ws, id, actor pgtype.UUID, version int64, options ...TrainingConfirmOptions) (db.TrainingJob, error) {
+	var recipeRaw json.RawMessage
+	var expectedDigest *string
+	if len(options) > 0 {
+		recipeRaw = options[0].Recipe
+		expectedDigest = options[0].RecipeDigest
+	}
 	return s.mutateJob(ctx, ws, id, func(q *db.Queries, j *db.TrainingJob) error {
-		if j.Version != version || j.Status != "proposed" {
+		if j.Version != version || j.Status != "proposed" || (expectedDigest != nil && j.RecipeDigest != *expectedDigest) {
 			return ErrTrainingConflict
 		}
-		if _, e := s.preflight(ctx, q, ws, j.ProjectID, j.Recipe); e != nil {
+		candidate := j.Recipe
+		recipeRaw = bytes.TrimSpace(recipeRaw)
+		hasRecipe := len(recipeRaw) > 0 && !bytes.Equal(recipeRaw, []byte("null"))
+		if hasRecipe {
+			candidate = recipeRaw
+		}
+		preview, e := s.preflight(ctx, q, ws, j.ProjectID, candidate)
+		if e != nil {
 			return e
 		}
+		canonical, e := json.Marshal(preview.NormalizedRecipe)
+		if e != nil {
+			return ErrTrainingInvalid
+		}
+		if hasRecipe && !trainingRecipeAdjustmentAllowed(j.Recipe, canonical) {
+			return ErrTrainingInvalid
+		}
+		j.Recipe = canonical
+		j.RecipeDigest = preview.RecipeDigest
+		j.TotalEpochs = preview.NormalizedRecipe.Hyperparameters.Epochs
+		var result map[string]json.RawMessage
+		if len(j.Result) > 0 && json.Unmarshal(j.Result, &result) != nil {
+			return ErrTrainingInvalid
+		}
+		if result == nil {
+			result = map[string]json.RawMessage{}
+		}
+		warnings, _ := json.Marshal(preview.Warnings)
+		splitDigest, _ := json.Marshal(preview.SplitManifestDigest)
+		result["warnings"] = warnings
+		result["split_manifest_digest"] = splitDigest
+		updatedResult, e := json.Marshal(result)
+		if e != nil {
+			return e
+		}
+		j.Result = updatedResult
 		j.Status = "queued"
 		j.ConfirmedBy = actor
 		j.ConfirmedAt = trainingTime(s.now())
 		return nil
 	})
+}
+
+// Only resource and training hyperparameters may be adjusted at confirmation.
+// Dataset, task, model, pretrained weights and split remain pinned to the proposal.
+func trainingRecipeAdjustmentAllowed(original, adjusted []byte) bool {
+	var before, after trainingrecipe.Recipe
+	if json.Unmarshal(original, &before) != nil || json.Unmarshal(adjusted, &after) != nil {
+		return false
+	}
+	beforeSplit, _ := json.Marshal(before.Split)
+	afterSplit, _ := json.Marshal(after.Split)
+	beforeSelector, _ := json.Marshal(before.Resources.NodeSelector)
+	afterSelector, _ := json.Marshal(after.Resources.NodeSelector)
+	return before.Framework == after.Framework && before.TaskType == after.TaskType && before.ModelSpec == after.ModelSpec && before.Pretrained == after.Pretrained && before.PretrainedDigest == after.PretrainedDigest && before.DatasetVersionID == after.DatasetVersionID && equalOptionalString(before.BaseModelVersionID, after.BaseModelVersionID) && string(beforeSplit) == string(afterSplit) && string(beforeSelector) == string(afterSelector)
+}
+
+func equalOptionalString(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 func (s *TrainingService) DismissJob(ctx context.Context, ws, id pgtype.UUID, version int64) (db.TrainingJob, error) {
 	return s.mutateJob(ctx, ws, id, func(_ *db.Queries, j *db.TrainingJob) error {

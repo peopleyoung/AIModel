@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,9 +79,49 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 	if err != nil || proposal.Status != "proposed" {
 		t.Fatalf("proposal = %+v, %v", proposal, err)
 	}
-	job, err := svc.ConfirmJob(ctx, ws, proposal.ID, actor, proposal.Version)
-	if err != nil || job.Status != "queued" {
+	wrongDigest := "stale-recipe-digest"
+	if _, err = svc.ConfirmJob(ctx, ws, proposal.ID, actor, proposal.Version, service.TrainingConfirmOptions{RecipeDigest: &wrongDigest}); !errors.Is(err, service.ErrTrainingConflict) {
+		t.Fatalf("stale recipe digest = %v, want conflict", err)
+	}
+	adjustedRecipe := bytes.Replace(recipe, []byte("\"epochs\":1"), []byte("\"epochs\":2"), 1)
+	expectedDigest := proposal.RecipeDigest
+	job, err := svc.ConfirmJob(ctx, ws, proposal.ID, actor, proposal.Version, service.TrainingConfirmOptions{Recipe: adjustedRecipe, RecipeDigest: &expectedDigest})
+	if err != nil || job.Status != "queued" || job.TotalEpochs != 2 {
 		t.Fatalf("confirm = %+v, %v", job, err)
+	}
+	var confirmedResult struct {
+		Warnings            []string `json:"warnings"`
+		SplitManifestDigest string   `json:"split_manifest_digest"`
+	}
+	if json.Unmarshal(job.Result, &confirmedResult) != nil || confirmedResult.Warnings == nil || confirmedResult.SplitManifestDigest == "" {
+		t.Fatalf("confirm did not persist preflight result fields: %s", job.Result)
+	}
+	storedConfirmed, err := svc.Queries.GetTrainingJob(ctx, db.GetTrainingJobParams{WorkspaceID: ws, ID: job.ID})
+	if err != nil || !bytes.Equal(storedConfirmed.Recipe, job.Recipe) || storedConfirmed.RecipeDigest != job.RecipeDigest {
+		t.Fatalf("confirmed recipe was not persisted: stored=%s/%s response=%s/%s", storedConfirmed.Recipe, storedConfirmed.RecipeDigest, job.Recipe, job.RecipeDigest)
+	}
+	var confirmedRecipe struct {
+		Hyperparameters struct {
+			Epochs int `json:"epochs"`
+		} `json:"hyperparameters"`
+	}
+	if json.Unmarshal(storedConfirmed.Recipe, &confirmedRecipe) != nil || confirmedRecipe.Hyperparameters.Epochs != 2 {
+		t.Fatalf("stored recipe did not contain adjusted epochs: %s", storedConfirmed.Recipe)
+	}
+	view, err := svc.JobView(ctx, storedConfirmed)
+	if err != nil || !bytes.Equal(view.Recipe, storedConfirmed.Recipe) || view.RecipeDigest != storedConfirmed.RecipeDigest {
+		t.Fatalf("job view lost confirmed recipe: %+v, %v", view, err)
+	}
+	getResponse := httptest.NewRecorder()
+	testHandler.TrainingGetJob(getResponse, scope.request(http.MethodGet, "/training/jobs/"+job.ID.String(), scope.member, nil, "jobId", job.ID.String()))
+	var getView service.TrainingJobView
+	decodeErr := json.Unmarshal(getResponse.Body.Bytes(), &getView)
+	var storedRecipeJSON, responseRecipeJSON bytes.Buffer
+	storedRecipeErr := json.Compact(&storedRecipeJSON, storedConfirmed.Recipe)
+	responseRecipeErr := json.Compact(&responseRecipeJSON, getView.Recipe)
+	recipeMatches := storedRecipeErr == nil && responseRecipeErr == nil && bytes.Equal(storedRecipeJSON.Bytes(), responseRecipeJSON.Bytes())
+	if getResponse.Code != http.StatusOK || decodeErr != nil || !recipeMatches || getView.RecipeDigest != storedConfirmed.RecipeDigest {
+		t.Fatalf("GET training job lost confirmed recipe: %d %s", getResponse.Code, getResponse.Body.String())
 	}
 	claimResult, err := svc.ClaimJob(ctx, ws, credential.Worker.ID)
 	if err != nil || claimResult.Job.ID != job.ID || claimResult.ExecutionToken == "" {
@@ -91,7 +132,19 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 		t.Fatal(err)
 	}
 	claim := service.TrainingClaim{WorkerID: credential.Worker.ID, JobID: claimResult.Job.ID, ClaimToken: uuidToPG(claimUUID)}
-	idempotentJob, err := svc.ProposeJob(ctx, ws, actor, pgUUIDInvalid(), "member", service.TrainingProposalInput{Recipe: recipe, Title: "Control plane test", OperationID: proposalOperationID})
+	nullProposal, err := svc.ProposeJob(ctx, ws, actor, pgUUIDInvalid(), "member", service.TrainingProposalInput{Recipe: recipe, Title: "Null recipe compatibility", OperationID: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nullDigest := nullProposal.RecipeDigest
+	nullConfirmed, err := svc.ConfirmJob(ctx, ws, nullProposal.ID, actor, nullProposal.Version, service.TrainingConfirmOptions{Recipe: []byte(" null "), RecipeDigest: &nullDigest})
+	if err != nil || nullConfirmed.Status != "queued" || nullConfirmed.RecipeDigest != nullProposal.RecipeDigest {
+		t.Fatalf("null recipe confirmation = %+v, %v", nullConfirmed, err)
+	}
+	if _, err = svc.CancelJob(ctx, ws, nullConfirmed.ID, actor, false, nullConfirmed.Version, "test cleanup"); err != nil {
+		t.Fatalf("cancel null recipe compatibility job = %v", err)
+	}
+	idempotentJob, err := svc.ProposeJob(ctx, ws, actor, pgUUIDInvalid(), "member", service.TrainingProposalInput{Recipe: adjustedRecipe, Title: "Control plane test", OperationID: proposalOperationID})
 	if err != nil || idempotentJob.ID != job.ID {
 		t.Fatalf("idempotent proposal = %+v, %v", idempotentJob, err)
 	}
@@ -106,9 +159,10 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 	if strings.Contains(string(idempotentJSON), "claim_token") || strings.Contains(string(idempotentJSON), "execution_token_hash") || !strings.Contains(string(idempotentJSON), `"recipe":{`) {
 		t.Fatalf("idempotent job view leaked credentials or encoded recipe: %s", idempotentJSON)
 	}
+	httpOperationID := uuid.NewString()
 	for _, create := range []http.HandlerFunc{testHandler.TrainingCreateProposal, testHandler.TrainingCreateDatasetJob} {
 		response := httptest.NewRecorder()
-		create(response, scope.request(http.MethodPost, "/training", scope.member, service.TrainingProposalInput{Recipe: recipe, OperationID: proposalOperationID}, "assetId", dataset.AssetID.String(), "versionId", dataset.ID.String()))
+		create(response, scope.request(http.MethodPost, "/training", scope.member, service.TrainingProposalInput{Recipe: recipe, OperationID: httpOperationID}, "assetId", dataset.AssetID.String(), "versionId", dataset.ID.String()))
 		if response.Code != http.StatusCreated || strings.Contains(response.Body.String(), "claim_token") || strings.Contains(response.Body.String(), "execution_token_hash") || !strings.Contains(response.Body.String(), `"recipe":{`) {
 			t.Fatalf("idempotent create HTTP response = %d %s", response.Code, response.Body.String())
 		}
@@ -323,6 +377,7 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 	completeFakeTrainingFile(t, ctx, svc, ws, secondClaim, "weights/best.onnx", "weights", []byte("data"))
 	retryReport := report
 	retryReport.JobID = retryJob.ID.String()
+	retryReport.RecipeDigest = retryJob.RecipeDigest
 	retryReport.Outputs = []service.TrainingReportOutput{{RelativePath: "weights/best.onnx", Role: "weights", Size: 4, SHA256: digestBytes([]byte("data"))}}
 	retryReportBytes, err := json.Marshal(retryReport)
 	if err != nil {

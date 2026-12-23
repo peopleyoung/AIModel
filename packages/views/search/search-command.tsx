@@ -96,6 +96,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   issues: ["issues", "tasks", "bugs", "任务"],
   projects: ["projects", "kanban", "项目"],
   assets: ["assets", "datasets", "models", "资产", "数据集", "模型"],
+  training: ["training", "jobs", "GPU", "训练", "作业"],
   annotations: ["annotations", "labeling", "bbox", "polygon", "mask", "标注", "数据标注", "框选", "分割"],
   autopilots: ["autopilot", "autopilots", "automation", "schedule", "cron", "webhook", "自动化", "定时"],
   agents: ["agents", "bots", "ai", "智能体"],

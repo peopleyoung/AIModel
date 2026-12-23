@@ -24,6 +24,18 @@ describe("resolveTabPresentation — pages", () => {
       title: { kind: "nav", navKey: "projects" },
     });
   });
+
+  it("recognizes the training list and job detail tabs", () => {
+    expect(present("/acme/training")).toEqual({
+      visual: { kind: "icon", icon: "Server" },
+      title: { kind: "nav", navKey: "training" },
+    });
+    expect(present("/acme/training/job-1")).toEqual({
+      visual: { kind: "icon", icon: "Server" },
+      title: { kind: "tab", tabKey: "training" },
+    });
+    expect(present("/acme/training/job-1", { training: { title: "Run 1" } }).title).toEqual({ kind: "text", text: "Run 1" });
+  });
 });
 
 describe("resolveTabPresentation — direct resources", () => {

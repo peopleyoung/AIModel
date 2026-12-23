@@ -409,6 +409,27 @@ func (q *Queries) GetTrainingJobByOperation(ctx context.Context, arg GetTraining
 	return i, err
 }
 
+const latestTrainingWorkerError = `-- name: LatestTrainingWorkerError :one
+SELECT (error_code || CASE WHEN error_message = '' THEN '' ELSE ': ' || error_message END)::text AS recent_error
+FROM training_job
+WHERE workspace_id = $1 AND worker_id = $2
+  AND status = 'failed' AND (error_code <> '' OR error_message <> '')
+ORDER BY finished_at DESC NULLS LAST, updated_at DESC, id DESC
+LIMIT 1
+`
+
+type LatestTrainingWorkerErrorParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	WorkerID    pgtype.UUID `json:"worker_id"`
+}
+
+func (q *Queries) LatestTrainingWorkerError(ctx context.Context, arg LatestTrainingWorkerErrorParams) (string, error) {
+	row := q.db.QueryRow(ctx, latestTrainingWorkerError, arg.WorkspaceID, arg.WorkerID)
+	var recent_error string
+	err := row.Scan(&recent_error)
+	return recent_error, err
+}
+
 const listTrainingDatasetFiles = `-- name: ListTrainingDatasetFiles :many
 SELECT id, workspace_id, asset_id, version_id, relative_path, role, size_bytes, sha256, content_type, verification_status, media_width, media_height FROM asset_file WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3 ORDER BY relative_path,id
 `
@@ -512,15 +533,19 @@ const listTrainingJobs = `-- name: ListTrainingJobs :many
 SELECT j.id, j.workspace_id, j.project_id, j.asset_training_run_id, j.version, j.attempt_count, j.max_attempts, j.operation_id, j.status, j.priority, j.auto_queue, j.title, j.recipe, j.recipe_digest, j.dataset_asset_id, j.dataset_version_id, j.dataset_manifest_digest, j.base_model_asset_id, j.base_model_version_id, j.output_asset_id, j.output_version_id, j.created_by, j.created_by_type, j.chat_session_id, j.issue_id, j.confirmed_by, j.confirmed_at, j.worker_id, j.claim_token, j.lease_until, j.execution_token_hash, j.execution_token_expires_at, j.allocated_gpu_indices, j.allocated_gpu_uuids, j.progress_current, j.progress_total, j.progress_stage, j.current_epoch, j.total_epochs, j.last_metric_seq, j.last_log_seq, j.result, j.error_code, j.error_message, j.cancel_reason, j.cancel_requested_at, j.created_at, j.updated_at, j.started_at, j.finished_at FROM training_job j WHERE j.workspace_id=$1
 AND ($2::uuid IS NULL OR j.project_id=$2)
 AND ($3::uuid IS NULL OR j.dataset_version_id=$3)
-AND ($4::text='' OR j.status=$4)
-AND ($5::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=$1 AND id=$5))
-ORDER BY j.created_at DESC,j.id DESC LIMIT $6
+AND ($4::uuid IS NULL OR j.chat_session_id=$4)
+AND ($5::uuid IS NULL OR j.issue_id=$5)
+AND ($6::text='' OR j.status=$6)
+AND ($7::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=$1 AND id=$7))
+ORDER BY j.created_at DESC,j.id DESC LIMIT $8
 `
 
 type ListTrainingJobsParams struct {
 	WorkspaceID      pgtype.UUID `json:"workspace_id"`
 	ProjectID        pgtype.UUID `json:"project_id"`
 	DatasetVersionID pgtype.UUID `json:"dataset_version_id"`
+	ChatSessionID    pgtype.UUID `json:"chat_session_id"`
+	IssueID          pgtype.UUID `json:"issue_id"`
 	Status           string      `json:"status"`
 	Cursor           pgtype.UUID `json:"cursor"`
 	PageLimit        int32       `json:"page_limit"`
@@ -531,6 +556,8 @@ func (q *Queries) ListTrainingJobs(ctx context.Context, arg ListTrainingJobsPara
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.DatasetVersionID,
+		arg.ChatSessionID,
+		arg.IssueID,
 		arg.Status,
 		arg.Cursor,
 		arg.PageLimit,
@@ -1112,18 +1139,21 @@ UPDATE training_job SET version = $1,
     progress_total = $14,
     progress_stage = $15,
     current_epoch = $16,
-    last_metric_seq = $17,
-    last_log_seq = $18,
-    result = $19,
-    error_code = $20,
-    error_message = $21,
-    cancel_reason = $22,
-    cancel_requested_at = $23,
-    started_at = $24,
-    finished_at = $25,
-    output_asset_id = $26,
-    output_version_id = $27, updated_at = now()
-WHERE workspace_id = $28 AND id = $29 RETURNING id, workspace_id, project_id, asset_training_run_id, version, attempt_count, max_attempts, operation_id, status, priority, auto_queue, title, recipe, recipe_digest, dataset_asset_id, dataset_version_id, dataset_manifest_digest, base_model_asset_id, base_model_version_id, output_asset_id, output_version_id, created_by, created_by_type, chat_session_id, issue_id, confirmed_by, confirmed_at, worker_id, claim_token, lease_until, execution_token_hash, execution_token_expires_at, allocated_gpu_indices, allocated_gpu_uuids, progress_current, progress_total, progress_stage, current_epoch, total_epochs, last_metric_seq, last_log_seq, result, error_code, error_message, cancel_reason, cancel_requested_at, created_at, updated_at, started_at, finished_at
+    total_epochs = $17,
+    recipe = $18,
+    recipe_digest = $19,
+    last_metric_seq = $20,
+    last_log_seq = $21,
+    result = $22,
+    error_code = $23,
+    error_message = $24,
+    cancel_reason = $25,
+    cancel_requested_at = $26,
+    started_at = $27,
+    finished_at = $28,
+    output_asset_id = $29,
+    output_version_id = $30, updated_at = now()
+WHERE workspace_id = $31 AND id = $32 RETURNING id, workspace_id, project_id, asset_training_run_id, version, attempt_count, max_attempts, operation_id, status, priority, auto_queue, title, recipe, recipe_digest, dataset_asset_id, dataset_version_id, dataset_manifest_digest, base_model_asset_id, base_model_version_id, output_asset_id, output_version_id, created_by, created_by_type, chat_session_id, issue_id, confirmed_by, confirmed_at, worker_id, claim_token, lease_until, execution_token_hash, execution_token_expires_at, allocated_gpu_indices, allocated_gpu_uuids, progress_current, progress_total, progress_stage, current_epoch, total_epochs, last_metric_seq, last_log_seq, result, error_code, error_message, cancel_reason, cancel_requested_at, created_at, updated_at, started_at, finished_at
 `
 
 type SaveTrainingJobParams struct {
@@ -1143,6 +1173,9 @@ type SaveTrainingJobParams struct {
 	ProgressTotal           int32              `json:"progress_total"`
 	ProgressStage           string             `json:"progress_stage"`
 	CurrentEpoch            int32              `json:"current_epoch"`
+	TotalEpochs             int32              `json:"total_epochs"`
+	Recipe                  []byte             `json:"recipe"`
+	RecipeDigest            string             `json:"recipe_digest"`
 	LastMetricSeq           int64              `json:"last_metric_seq"`
 	LastLogSeq              int64              `json:"last_log_seq"`
 	Result                  []byte             `json:"result"`
@@ -1176,6 +1209,9 @@ func (q *Queries) SaveTrainingJob(ctx context.Context, arg SaveTrainingJobParams
 		arg.ProgressTotal,
 		arg.ProgressStage,
 		arg.CurrentEpoch,
+		arg.TotalEpochs,
+		arg.Recipe,
+		arg.RecipeDigest,
 		arg.LastMetricSeq,
 		arg.LastLogSeq,
 		arg.Result,

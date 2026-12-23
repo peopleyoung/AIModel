@@ -1,0 +1,36 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "./index";
+import { trainingKeys } from "./training-queries";
+import type { TrainingConfirmInput, TrainingProposalInput, TrainingRecipe, TrainingWorkerRegistration } from "./training-schemas";
+
+export function useTrainingJobAction(wsId: string, jobId: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ({ action, ...input }: TrainingConfirmInput & { action: "confirm" | "dismiss" | "cancel" }) => api.trainingJobAction(wsId, jobId, action, input),
+    onSuccess: async job => { client.setQueryData(trainingKeys.detail(wsId, job.id), job); await client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) }); } });
+}
+export function useTrainingCancelDecision(wsId: string, jobId: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (input: { proposalId: string; action: "confirm" | "reject"; version: number }) => api.decideTrainingCancellation(wsId, jobId, input.proposalId, input.action, input.version),
+    onSuccess: async job => { client.setQueryData(trainingKeys.detail(wsId, job.id), job); await client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) }); } });
+}
+export function useTrainingPreflight(wsId: string) {
+  return useMutation({ mutationFn: (recipe: TrainingRecipe) => api.trainingPreflight(wsId, recipe) });
+}
+export function useCreateDatasetTraining(wsId: string, assetId: string, versionId: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (input: TrainingProposalInput) => api.createDatasetTraining(wsId, assetId, versionId, input), onSuccess: () => client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) }) });
+}
+export function useTrainingWorkerAction(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (input: { workerId: string; action: "drain" | "resume" | "revoke" }) => api.trainingWorkerAction(wsId, input.workerId, input.action), onSuccess: () => client.invalidateQueries({ queryKey: trainingKeys.workers(wsId) }) });
+}
+// Mutation results deliberately exclude plaintext credentials. The caller owns
+// their short-lived display, and closing the dialog destroys that state.
+export function useTrainingWorkerCredential(wsId: string, show: (token: string) => void) {
+  const client = useQueryClient();
+  return useMutation({ gcTime: 0, mutationFn: async (input: TrainingWorkerRegistration | { workerId: string }) => {
+    const credential = "workerId" in input ? await api.rotateTrainingWorkerToken(wsId, input.workerId) : await api.registerTrainingWorker(wsId, input);
+    show(credential.token);
+    return credential.worker;
+  }, onSuccess: () => client.invalidateQueries({ queryKey: trainingKeys.workers(wsId) }) });
+}

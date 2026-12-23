@@ -18,6 +18,9 @@ import {
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { useNavigation } from "../../navigation";
+import { TrainingProposalCards } from "../../training";
+import { trainingJobsOptions } from "@multica/core/api/training-queries";
+import type { TrainingJob } from "@multica/core/api/training-schemas";
 
 const JOB_TYPE_LABEL: Record<DataProcessingJob["job_type"], string> = {
   merge: "数据集合并",
@@ -149,6 +152,13 @@ export function ChatProposals({
       return false;
     },
   });
+  const trainingJobs = useQuery({
+    ...trainingJobsOptions(workspaceId, {
+      chat_session_id: sessionId || undefined,
+      issue_id: issueId || undefined,
+    }),
+    enabled: hasScope,
+  });
 
   const wasRunning = useRef(running);
   useEffect(() => {
@@ -216,7 +226,13 @@ export function ChatProposals({
   const visibleDataJobs = (dataJobs.data ?? []).filter(
     (j) => j.status !== "dismissed" && j.status !== "cancelled",
   );
-  if (!hasScope || (pendingImports.length === 0 && pendingTasks.length === 0 && visibleDataJobs.length === 0)) {
+  const visibleTrainingJobs: TrainingJob[] = (trainingJobs.data?.items ?? []).filter(
+    (job) => job.status === "proposed" || !!job.pending_cancel_proposal,
+  );
+  if (!hasScope) {
+    return null;
+  }
+  if (!pendingImports.length && !pendingTasks.length && !visibleDataJobs.length && !visibleTrainingJobs.length) {
     return null;
   }
 
@@ -377,6 +393,8 @@ export function ChatProposals({
           </div>
         );
       })}
+
+      <TrainingProposalCards workspaceId={workspaceId} jobs={visibleTrainingJobs} />
 
       {(confirmImport.error || confirmTask.error || confirmDataJob.error || cancelDataJob.error) && (
         <p role="alert" className="text-caption text-destructive">

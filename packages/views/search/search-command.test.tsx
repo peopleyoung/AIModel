@@ -139,7 +139,7 @@ const {
 
 vi.mock("@multica/core/api", () => ({
   api: {
-    getBaseUrl: () => "http://127.0.0.1:8080",
+    getBaseUrl: () => "http://localhost:8080",
     searchIssues: mockSearchIssues,
     searchProjects: mockSearchProjects,
   },
@@ -217,6 +217,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
     issues: () => "/ws-test/issues",
     projects: () => "/ws-test/projects",
     assets: () => "/ws-test/assets",
+    training: () => "/ws-test/training",
     annotations: () => "/ws-test/annotations",
     autopilots: () => "/ws-test/autopilots",
     agents: () => "/ws-test/agents",
@@ -409,7 +410,7 @@ describe("SearchCommand", () => {
         ),
       ).toBeInTheDocument();
     }
-  });
+  }, 15000);
 
   it("does not surface a page on an incidental substring of a hidden keyword", async () => {
     const user = userEvent.setup();

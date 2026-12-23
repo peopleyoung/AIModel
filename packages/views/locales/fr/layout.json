@@ -13,7 +13,8 @@
     "skills": "Skills",
     "settings": "Paramètres",
     "assets": "Actifs",
-    "annotations": "Annotations"
+    "annotations": "Annotations",
+    "training": "Entraînement"
   },
   "tab": {
     "issue": "Tâche",
@@ -29,7 +30,8 @@
     "create_agent": "Créer un agent",
     "unknown": "Page inconnue",
     "asset": "Actif",
-    "annotation": "Tâche d'annotation"
+    "annotation": "Tâche d'annotation",
+    "training": "Entraînement"
   },
   "help": {
     "trigger": "Aide",

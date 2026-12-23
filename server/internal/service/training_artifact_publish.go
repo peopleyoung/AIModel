@@ -301,6 +301,9 @@ func (s *TrainingService) publishTrainingArtifacts(ctx context.Context, q *db.Qu
 	}
 	result["artifacts_complete"] = true
 	result["evaluation_context"] = contextDigest
+	result["metrics"] = report.Metrics
+	result["outputs"] = report.Outputs
+	result["report"] = report
 	job.Result = trainingJSON(result)
 	return nil
 }

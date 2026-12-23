@@ -13,7 +13,8 @@
     "skills": "Skills",
     "settings": "Settings",
     "assets": "Assets",
-    "annotations": "Annotations"
+    "annotations": "Annotations",
+    "training": "Training"
   },
   "tab": {
     "issue": "Issue",
@@ -29,7 +30,8 @@
     "create_agent": "Create Agent",
     "unknown": "Unknown page",
     "asset": "Asset",
-    "annotation": "Annotation task"
+    "annotation": "Annotation task",
+    "training": "Training"
   },
   "help": {
     "trigger": "Help",

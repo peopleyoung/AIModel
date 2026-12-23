@@ -1,3 +1,4 @@
+import * as training from "./training-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetDatasetExportDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload, type AssetDatasetExportDownload } from "./asset-transfer-schemas";
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
@@ -1035,6 +1036,79 @@ export class ApiClient {
       return undefined as T;
     }
     return res.json() as Promise<T>;
+  }
+
+  private async trainingResponse<S extends ZodType>(path: string, schema: S, init?: RequestInit): Promise<import("zod").infer<S>> {
+    const raw = await this.fetch<unknown>(path, init);
+    const result = parseWithFallback<import("zod").infer<S> | null>(raw, schema, null, { endpoint: path });
+    if (result === null) throw new ApiError("Invalid training response", 502, "Invalid response");
+    return result;
+  }
+
+  async trainingCapabilities(wsId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/capabilities`, training.TrainingCapabilitiesSchema);
+  }
+  async listTrainingDatasets(wsId: string, cursor = "", projectId = "") {
+    const query = new URLSearchParams({ limit: "100" });
+    if (cursor) query.set("cursor", cursor);
+    if (projectId) query.set("project_id", projectId);
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets?${query}`, training.TrainingDatasetsSchema);
+  }
+  async listTrainingWorkers(wsId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers`, training.TrainingWorkersSchema);
+  }
+  async getTrainingWorker(wsId: string, workerId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}`, training.TrainingWorkerSchema);
+  }
+  private async trainingCredential(path: string, body?: training.TrainingWorkerRegistration) {
+    const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+    // Credential failures must never enter the schema logger or query cache.
+    const checked = training.TrainingCredentialSchema.safeParse(raw);
+    const result = parseWithFallback<training.TrainingCredential | null>(checked.success ? checked.data : null, training.TrainingCredentialSchema, null, { endpoint: path });
+    if (!result) throw new ApiError("Invalid credential response", 502, "Invalid response");
+    return result;
+  }
+  async registerTrainingWorker(wsId: string, input: training.TrainingWorkerRegistration) {
+    return this.trainingCredential(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers`, input);
+  }
+  async rotateTrainingWorkerToken(wsId: string, workerId: string) {
+    return this.trainingCredential(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}/rotate-token`);
+  }
+  async trainingWorkerAction(wsId: string, workerId: string, action: "drain" | "resume" | "revoke") {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}/${action === "resume" ? "drain" : action}`, training.TrainingWorkerSchema,
+      { method: "POST", body: JSON.stringify(action === "resume" ? { action: "resume" } : {}) });
+  }
+  async trainingPreflight(wsId: string, recipe: training.TrainingRecipe) {
+    const input = training.TrainingRecipeSchema.parse(recipe);
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/preflight`, training.TrainingPreflightSchema, { method: "POST", body: JSON.stringify({ recipe: input }) });
+  }
+  async listTrainingJobs(wsId: string, filters: training.TrainingJobFilters = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== "") query.set(key, String(value));
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs?${query}`, training.TrainingJobsSchema);
+  }
+  async getTrainingJob(wsId: string, jobId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}`, training.TrainingJobSchema);
+  }
+  async trainingMetrics(wsId: string, jobId: string, afterSeq = 0) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/metrics?after_seq=${afterSeq}&limit=1000`, training.TrainingMetricsSchema);
+  }
+  async trainingLogs(wsId: string, jobId: string, afterSeq = 0) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/logs?after_seq=${afterSeq}&limit=1000`, training.TrainingLogsSchema);
+  }
+  async trainingJobAction(wsId: string, jobId: string, action: "confirm" | "dismiss" | "cancel", input: training.TrainingConfirmInput) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/${action}`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify(input) });
+  }
+  async decideTrainingCancellation(wsId: string, jobId: string, proposalId: string, action: "confirm" | "reject", version: number) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/cancel-proposals/${encodeURIComponent(proposalId)}/${action}`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ version }) });
+  }
+  async createTrainingProposal(wsId: string, input: training.TrainingProposalInput) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ ...input, recipe: training.TrainingRecipeSchema.parse(input.recipe), auto_queue: false }) });
+  }
+  async createDatasetTraining(wsId: string, assetId: string, versionId: string, input: training.TrainingProposalInput) {
+    const recipe = training.TrainingRecipeSchema.parse(input.recipe);
+    if (recipe.dataset_version_id !== versionId) throw new Error("Dataset version changed");
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/datasets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/training`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ ...input, recipe, auto_queue: input.auto_queue === true }) });
   }
 
   // Auth

@@ -142,6 +142,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
     issues: () => "/acme/issues",
     projects: () => "/acme/projects",
     assets: () => "/acme/assets",
+    training: () => "/acme/training",
     annotations: () => "/acme/annotations",
     autopilots: () => "/acme/autopilots",
     agents: () => "/acme/agents",
@@ -160,7 +161,7 @@ vi.mock("@multica/core/api", async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      getBaseUrl: () => "http://127.0.0.1:8080",
+      getBaseUrl: () => "http://localhost:8080",
       acceptInvitation: invitationApi.accept,
       declineInvitation: invitationApi.decline,
     },
@@ -405,6 +406,11 @@ describe("navigation item presentation", () => {
         referenceClassName,
       );
     }
+  });
+
+  it("renders the Training nav link beside the work pages", () => {
+    const { container } = render(<AppSidebar />);
+    expect(container.querySelector('button[data-href="/acme/training"]')).not.toBeNull();
   });
 });
 

@@ -65,7 +65,7 @@
     "./locales/*": "./locales/*",
     "./issues/visuals": "./issues/components/visuals.ts",
     "./assets": "./assets/index.ts",
-    "./annotations": "./annotations/index.ts",
+    "./training": "./training/index.ts",
     "./annotations": "./annotations/index.ts"
   },
   "dependencies": {

@@ -16,6 +16,8 @@ SELECT * FROM training_job WHERE workspace_id=$1 AND operation_id=$2;
 SELECT j.* FROM training_job j WHERE j.workspace_id=sqlc.arg(workspace_id)
 AND (sqlc.narg(project_id)::uuid IS NULL OR j.project_id=sqlc.narg(project_id))
 AND (sqlc.narg(dataset_version_id)::uuid IS NULL OR j.dataset_version_id=sqlc.narg(dataset_version_id))
+AND (sqlc.narg(chat_session_id)::uuid IS NULL OR j.chat_session_id=sqlc.narg(chat_session_id))
+AND (sqlc.narg(issue_id)::uuid IS NULL OR j.issue_id=sqlc.narg(issue_id))
 AND (sqlc.arg(status)::text='' OR j.status=sqlc.arg(status))
 AND (sqlc.narg(cursor)::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=sqlc.arg(workspace_id) AND id=sqlc.narg(cursor)))
 ORDER BY j.created_at DESC,j.id DESC LIMIT sqlc.arg(page_limit);
@@ -26,6 +28,14 @@ ORDER BY priority DESC,created_at,id FOR UPDATE SKIP LOCKED;
 
 -- name: ListWorkerActiveTrainingJobs :many
 SELECT * FROM training_job WHERE workspace_id=$1 AND worker_id=$2 AND status IN ('claimed','preparing','running','uploading','cancelling');
+
+-- name: LatestTrainingWorkerError :one
+SELECT (error_code || CASE WHEN error_message = '' THEN '' ELSE ': ' || error_message END)::text AS recent_error
+FROM training_job
+WHERE workspace_id = sqlc.arg(workspace_id) AND worker_id = sqlc.arg(worker_id)
+  AND status = 'failed' AND (error_code <> '' OR error_message <> '')
+ORDER BY finished_at DESC NULLS LAST, updated_at DESC, id DESC
+LIMIT 1;
 
 -- name: LockWorkerActiveTrainingJobs :many
 SELECT * FROM training_job WHERE workspace_id=$1 AND worker_id=$2
@@ -92,6 +102,9 @@ UPDATE training_job SET version = sqlc.arg(version),
     progress_total = sqlc.arg(progress_total),
     progress_stage = sqlc.arg(progress_stage),
     current_epoch = sqlc.arg(current_epoch),
+    total_epochs = sqlc.arg(total_epochs),
+    recipe = sqlc.arg(recipe),
+    recipe_digest = sqlc.arg(recipe_digest),
     last_metric_seq = sqlc.arg(last_metric_seq),
     last_log_seq = sqlc.arg(last_log_seq),
     result = sqlc.arg(result),

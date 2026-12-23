@@ -31,6 +31,7 @@ export function useSettingsSearchIndex(
   pages: readonly SettingsSearchPage[],
 ): SettingsSearchIndexEntry[] {
   const { t } = useT("settings");
+  const { t: trainingT } = useT("training");
   return useMemo(() => {
     const visible = new Set(pages.map((page) => page.value));
     const rows: SettingsSearchIndexEntry[] = [
@@ -93,6 +94,7 @@ export function useSettingsSearchIndex(
       },
       { tab: "members", anchor: "invitations", title: t(($) => $.members.pending_label) },
       { tab: "members", anchor: "links", title: t(($) => $.members.share_links_label) },
+      { tab: "training-workers", title: trainingT(($) => $.workers_title), description: trainingT(($) => $.host_hint) },
       {
         tab: "wakeups",
         anchor: "child-done",
@@ -177,5 +179,5 @@ export function useSettingsSearchIndex(
       ...pageEntries,
       ...rows.filter((row) => row.anchor || row.integration),
     ].filter((entry) => visible.has(entry.tab));
-  }, [pages, t]);
+  }, [pages, t, trainingT]);
 }

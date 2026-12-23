@@ -115,6 +115,7 @@ type NavKey =
   | "myIssues"
   | "issues"
   | "assets"
+  | "training"
   | "annotations"
   | "projects"
   | "autopilots"
@@ -133,6 +134,7 @@ type NavLabelKey =
   | "my_issues"
   | "issues"
   | "assets"
+  | "training"
   | "annotations"
   | "projects"
   | "autopilots"
@@ -156,6 +158,7 @@ const workNav: { key: NavKey; labelKey: NavLabelKey }[] = [
   { key: "issues", labelKey: "issues" },
   { key: "projects", labelKey: "projects" },
   { key: "assets", labelKey: "assets" },
+  { key: "training", labelKey: "training" },
   { key: "annotations", labelKey: "annotations" },
   { key: "autopilots", labelKey: "autopilots" },
 ];

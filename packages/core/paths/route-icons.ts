@@ -51,6 +51,7 @@ export type NavLabelKey =
   | "my_issues"
   | "issues"
   | "assets"
+  | "training"
   | "annotations"
   | "projects"
   | "autopilots"
@@ -68,6 +69,7 @@ export type WorkspacePageKey =
   | "myIssues"
   | "issues"
   | "assets"
+  | "training"
   | "annotations"
   | "projects"
   | "autopilots"
@@ -97,6 +99,7 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   myIssues: { segment: "my-issues", icon: "CircleUser", navKey: "my_issues" },
   issues: { segment: "issues", icon: "ListTodo", navKey: "issues" },
   assets: { segment: "assets", icon: "Database", navKey: "assets" },
+  training: { segment: "training", icon: "Server", navKey: "training" },
   annotations: { segment: "annotations", icon: "ScanSearch", navKey: "annotations" },
   projects: { segment: "projects", icon: "FolderKanban", navKey: "projects" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },

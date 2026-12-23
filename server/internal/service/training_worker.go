@@ -22,17 +22,21 @@ import (
 type TrainingGPU struct {
 	Index           int32  `json:"index"`
 	UUID            string `json:"uuid"`
+	Model           string `json:"model,omitempty"`
 	PCIBusID        string `json:"pci_bus_id,omitempty"`
 	MemoryBytes     int64  `json:"memory_bytes"`
 	FreeMemoryBytes int64  `json:"free_memory_bytes"`
 }
 type TrainingHardware struct {
-	OrderedIndices   []int32       `json:"ordered_indices"`
+	OrderedIndices   []int32       `json:"ordered_indices,omitempty"`
 	AvailableIndices []int32       `json:"available_indices,omitempty"`
-	GPUs             []TrainingGPU `json:"gpus"`
-	P2PMatrix        [][]bool      `json:"p2p_matrix"`
-	HostMemoryBytes  int64         `json:"host_memory_bytes"`
-	DiskFreeBytes    int64         `json:"disk_free_bytes"`
+	GPUs             []TrainingGPU `json:"gpus,omitempty"`
+	P2PMatrix        [][]bool      `json:"p2p_matrix,omitempty"`
+	HostMemoryBytes  int64         `json:"host_memory_bytes,omitempty"`
+	DiskFreeBytes    int64         `json:"disk_free_bytes,omitempty"`
+	PretrainedCache  []string      `json:"pretrained_cache,omitempty"`
+	RecentError      string        `json:"recent_error,omitempty"`
+	P2PSummary       string        `json:"p2p_summary,omitempty"`
 }
 type TrainingWorkerRegistration struct {
 	NodeName        string            `json:"node_name"`
@@ -115,11 +119,17 @@ func (s *TrainingService) RegisterWorker(ctx context.Context, ws, actor pgtype.U
 	return out, nil
 }
 
-func (s *TrainingService) ListWorkers(ctx context.Context, ws pgtype.UUID) ([]db.TrainingWorker, error) {
+type TrainingWorkerListItem struct {
+	Worker     db.TrainingWorker
+	ActiveJobs int
+}
+
+func (s *TrainingService) ListWorkers(ctx context.Context, ws pgtype.UUID) ([]TrainingWorkerListItem, error) {
 	rows, e := s.Queries.ListTrainingWorkers(ctx, ws)
 	if e != nil {
 		return nil, e
 	}
+	items := make([]TrainingWorkerListItem, 0, len(rows))
 	for i := range rows {
 		active, err := s.Queries.ListWorkerActiveTrainingJobs(ctx, db.ListWorkerActiveTrainingJobsParams{WorkspaceID: ws, WorkerID: rows[i].ID})
 		if err != nil {
@@ -134,18 +144,18 @@ func (s *TrainingService) ListWorkers(ctx context.Context, ws pgtype.UUID) ([]db
 		rows[i].Hardware = trainingHardwareAvailability(rows[i].Hardware, used)
 		rows[i].TokenHash = ""
 		rows[i].TokenPrefix = ""
-		rows[i].Hardware = redactTrainingHardware(rows[i].Hardware)
+		items = append(items, TrainingWorkerListItem{Worker: rows[i], ActiveJobs: len(active)})
 	}
-	return rows, nil
+	return items, nil
 }
-func (s *TrainingService) Worker(ctx context.Context, ws, id pgtype.UUID) (db.TrainingWorker, error) {
+func (s *TrainingService) Worker(ctx context.Context, ws, id pgtype.UUID) (TrainingWorkerListItem, error) {
 	row, e := s.Queries.GetTrainingWorker(ctx, db.GetTrainingWorkerParams{WorkspaceID: ws, ID: id})
 	if e != nil {
-		return row, e
+		return TrainingWorkerListItem{}, e
 	}
 	active, e := s.Queries.ListWorkerActiveTrainingJobs(ctx, db.ListWorkerActiveTrainingJobsParams{WorkspaceID: ws, WorkerID: row.ID})
 	if e != nil {
-		return row, e
+		return TrainingWorkerListItem{}, e
 	}
 	used := map[int32]bool{}
 	for _, job := range active {
@@ -156,8 +166,7 @@ func (s *TrainingService) Worker(ctx context.Context, ws, id pgtype.UUID) (db.Tr
 	row.Hardware = trainingHardwareAvailability(row.Hardware, used)
 	row.TokenHash = ""
 	row.TokenPrefix = ""
-	row.Hardware = redactTrainingHardware(row.Hardware)
-	return row, nil
+	return TrainingWorkerListItem{Worker: row, ActiveJobs: len(active)}, nil
 }
 
 func trainingHardwareAvailability(raw []byte, used map[int32]bool) []byte {

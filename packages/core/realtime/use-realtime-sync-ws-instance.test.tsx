@@ -14,6 +14,7 @@ import { workspaceWorkingAgentsKeys } from "../agents/queries";
 import { workspaceKeys } from "../workspace/queries";
 import { issueStatusKeys } from "../issue-statuses/queries";
 import { assetKeys } from "../assets/queries";
+import { trainingKeys } from "../api/training-queries";
 import {
   markWorkspaceDeletePending,
   unmarkWorkspaceDeletePending,
@@ -193,6 +194,32 @@ describe("useRealtimeSync — ws instance change", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("routes training_job:updated through the incremental cache updater", () => {
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const ws = {
+      on: (event: string, handler: (payload: unknown) => void) => {
+        handlers.set(event, handler);
+        return () => handlers.delete(event);
+      },
+      onAny: () => () => {},
+      onReconnect: () => () => {},
+    } as unknown as WSClient;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const jobKey = trainingKeys.detail("ws-1", "job-1");
+    qc.setQueryData(jobKey, { id: "job-1", status: "running" });
+    renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
+
+    handlers.get("training_job:updated")?.({ job_id: "job-1", status: "succeeded", last_metric_seq: 2 });
+
+    expect(qc.getQueryData(jobKey)).toMatchObject({ status: "succeeded", last_metric_seq: 2 });
+    expect(invalidate.mock.calls.some(([filters]) =>
+      filters?.predicate !== undefined && filters.refetchType === "active",
+    )).toBe(true);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: jobKey, exact: true, refetchType: "active" });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: trainingKeys.sequence("ws-1", "job-1", "metrics"), refetchType: "active" });
   });
 
   it("invalidates agent projections when a daemon changes liveness", () => {

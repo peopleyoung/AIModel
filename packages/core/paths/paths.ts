@@ -30,6 +30,8 @@ function workspaceScoped(slug: string) {
     issues: () => `${ws}/issues`,
     issueDetail: (id: string) => `${ws}/issues/${encode(id)}`,
     assets: () => `${ws}/assets`,
+    training: () => `${ws}/training`,
+    trainingJob: (id: string) => `${ws}/training/${encode(id)}`,
     assetDetail: (id: string, versionId = "") => `${ws}/assets/${encode(id)}${versionId ? `?version=${encode(versionId)}` : ""}`,
     annotations: () => `${ws}/annotations`,
     annotationDetail: (taskId: string) => `${ws}/annotations/${encode(taskId)}`,

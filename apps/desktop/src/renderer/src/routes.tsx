@@ -3,7 +3,7 @@ import { AnnotationsPage } from "@multica/views/annotations";
 import { AssetDetailPage } from "./pages/asset-detail-page";
 import { AnnotationWorkbenchPage } from "./pages/annotation-workbench-page";
 import { useEffect } from "react";
-import { createMemoryRouter, Outlet, useMatches } from "react-router-dom";
+import { createMemoryRouter, Outlet, useMatches, useParams } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 import { IssueDetailPage } from "./pages/issue-detail-page";
 import { ProjectDetailPage } from "./pages/project-detail-page";
@@ -34,6 +34,7 @@ import { SquadsPage, SquadDetailPage as SquadDetailPageView } from "@multica/vie
 import { InboxPage } from "@multica/views/inbox";
 import { ChatPage } from "@multica/views/chat";
 import { SettingsPage } from "@multica/views/settings";
+import { TrainingPage } from "@multica/views/training";
 import { useT } from "@multica/views/i18n";
 import { Download, Server } from "lucide-react";
 import { DaemonSettingsTab } from "./components/daemon-settings-tab";
@@ -66,6 +67,11 @@ function DesktopSettingsRoute() {
       ]}
     />
   );
+}
+
+function DesktopTrainingDetailRoute() {
+  const { id = "" } = useParams();
+  return <TrainingPage jobId={id} />;
 }
 
 /**
@@ -150,6 +156,16 @@ export const appRoutes: RouteObject[] = [
             path: "assets/:id",
             element: <AssetDetailPage />,
             handle: { title: "Assets" },
+          },
+          {
+            path: "training",
+            element: <TrainingPage />,
+            handle: { title: "Training" },
+          },
+          {
+            path: "training/:id",
+            element: <DesktopTrainingDetailRoute />,
+            handle: { title: "Training job" },
           },
           {
             path: "annotations",

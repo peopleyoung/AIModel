@@ -40,6 +40,7 @@ import { searchSettings } from "./settings-search";
 import { HighlightText } from "../../search/highlight-text";
 import { useSettingsSearchIndex } from "./use-settings-search-index";
 import { WakeupsTab } from "./wakeups-tab";
+import { TrainingWorkersTab } from "./training-workers-tab";
 import { CollapsedNavTrigger } from "../../layout/page-header";
 import { useT } from "../../i18n";
 
@@ -82,6 +83,7 @@ const ANCHOR_WAIT_MS = 1500;
 
 export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const { t } = useT("settings");
+  const { t: trainingT } = useT("training");
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? t(($) => $.page.workspace_fallback);
   const user = useAuthStore((s) => s.user);
@@ -147,6 +149,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               adminOnly: true,
             }),
             entry("models", t(($) => $.models.title), Cpu, <ModelsTab />, { adminOnly: true }),
+            entry("training-workers", trainingT(($) => $.workers_title), Server, <TrainingWorkersTab />, { wide: true }),
           ],
         },
         {
