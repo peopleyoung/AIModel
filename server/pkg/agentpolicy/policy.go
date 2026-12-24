@@ -611,9 +611,10 @@ func (s Snapshot) AllowsRouteForTask(method, path, taskIssueID string) bool {
 			if !legacyWorkspaceAll && !hasRule("/api/workspaces/*/assets", false) {
 				return false
 			}
-			// Always forbid signed-content download bypass, dataset-export, or training approval/evaluation reads.
+			// Always forbid signed-content download bypass, dataset-export, training approval/evaluation reads,
+			// and human-only workflow aggregation / collaboration-issue creation endpoints.
 			for _, seg := range parts[2:] {
-				if seg == "training-approval" || seg == "evaluations" || seg == "signed-content" || seg == "dataset-export" {
+				if seg == "training-approval" || seg == "evaluations" || seg == "signed-content" || seg == "dataset-export" || seg == "workflow" || seg == "collaboration-issues" {
 					return false
 				}
 			}

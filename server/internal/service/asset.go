@@ -109,8 +109,9 @@ func AssetVersionDTO(v db.AssetVersion) AssetVersionResponse {
 }
 
 type AssetRecord struct {
-	Asset   db.Asset             `json:"asset"`
-	Version AssetVersionResponse `json:"version"`
+	Asset              db.Asset            `json:"asset"`
+	Version            AssetVersionResponse `json:"version"`
+	LinkedIssueSummary *LinkedIssueSummary `json:"linked_issue_summary,omitempty"`
 }
 type DatasetExportInfo struct {
 	Available bool     `json:"available"`
@@ -128,17 +129,33 @@ type AssetPage[T any] struct {
 	NextCursor string `json:"next_cursor"`
 }
 type AssetFilters struct {
-	Search       string `json:"search"`
-	Kind         string `json:"kind"`
-	Publication  string `json:"publication"`
-	Format       string `json:"format"`
-	Framework    string `json:"framework"`
-	TaskType     string `json:"task_type"`
-	Verification string `json:"verification"`
-	Review       string `json:"review"`
-	ProjectID    string `json:"project_id"`
-	Tag          string `json:"tag"`
-	Sort         string `json:"sort"`
+	Search              string `json:"search"`
+	Kind                string `json:"kind"`
+	Publication         string `json:"publication"`
+	Format              string `json:"format"`
+	Framework           string `json:"framework"`
+	TaskType            string `json:"task_type"`
+	Verification        string `json:"verification"`
+	Review              string `json:"review"`
+	ProjectID           string `json:"project_id"`
+	Tag                 string `json:"tag"`
+	Sort                string `json:"sort"`
+	IssueID             string `json:"issue_id,omitempty"`
+	IssueStatus         string `json:"issue_status,omitempty"`
+	IssueStatusCategory string `json:"issue_status_category,omitempty"`
+	AssigneeID          string `json:"assignee_id,omitempty"`
+	HasLinkedIssue      string `json:"has_linked_issue,omitempty"`
+}
+
+// AssetListOptions controls optional workflow enrichment and issue-aware search.
+type AssetListOptions struct {
+	IncludeWorkflow bool
+}
+
+// IsManagedIssueLocation reports whether an asset_location row is server-managed
+// (collaboration issue input binding or automated job input/output write-back).
+func IsManagedIssueLocation(kind, description string) bool {
+	return kind == "issue" && (strings.HasPrefix(description, "input:") || strings.HasPrefix(description, "output:"))
 }
 type AssetListResponse struct {
 	AssetPage[AssetRecord]
@@ -214,6 +231,18 @@ var assetSHA = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func normalizeAssetVersion(v *AssetVersionInput) error {
 	v.Label = strings.TrimSpace(v.Label)
 	v.SourceSummary = strings.TrimSpace(v.SourceSummary)
+	// Strip server-managed issue bindings before quota & reference checks so >20 managed
+	// bindings or hard-deleted historical issues never block draft edits or new versions.
+	if len(v.Locations) > 0 {
+		userLocations := make([]AssetLocationInput, 0, len(v.Locations))
+		for _, l := range v.Locations {
+			if IsManagedIssueLocation(l.Kind, l.Description) {
+				continue
+			}
+			userLocations = append(userLocations, l)
+		}
+		v.Locations = userLocations
+	}
 	if v.Label == "" || len(v.Label) > 100 || v.SourceSummary == "" || len(v.SourceSummary) > 4000 || len(v.Files) > 1000 || len(v.Locations) > 20 || len(v.Relations) > 20 {
 		return assetInvalid("label, source or collection bounds")
 	}
@@ -567,6 +596,11 @@ func (s *AssetService) Archive(ctx context.Context, ws, asset, actor pgtype.UUID
 	return a, tx.Commit(ctx)
 }
 func NormalizeAssetFilters(f AssetFilters) (AssetFilters, error) {
+	f.IssueID = strings.TrimSpace(f.IssueID)
+	f.IssueStatus = strings.TrimSpace(f.IssueStatus)
+	f.IssueStatusCategory = strings.TrimSpace(f.IssueStatusCategory)
+	f.AssigneeID = strings.TrimSpace(f.AssigneeID)
+	f.HasLinkedIssue = strings.TrimSpace(f.HasLinkedIssue)
 	if f.Publication == "" {
 		f.Publication = "published"
 	}
@@ -588,15 +622,30 @@ func NormalizeAssetFilters(f AssetFilters) (AssetFilters, error) {
 	if f.Review != "" && f.Review != "unknown" && f.Review != "pending" && f.Review != "approved" && f.Review != "rejected" {
 		return f, ErrAssetInvalid
 	}
-	for _, s := range []string{f.Search, f.Format, f.Framework, f.TaskType, f.Tag} {
+	if f.HasLinkedIssue != "" && f.HasLinkedIssue != "true" && f.HasLinkedIssue != "false" {
+		return f, ErrAssetInvalid
+	}
+	if f.IssueStatusCategory != "" && f.IssueStatusCategory != "none" && f.IssueStatusCategory != "unstarted" && f.IssueStatusCategory != "started" && f.IssueStatusCategory != "done" && f.IssueStatusCategory != "closed" {
+		return f, ErrAssetInvalid
+	}
+	for _, s := range []string{f.Search, f.Format, f.Framework, f.TaskType, f.Tag, f.IssueID, f.IssueStatus} {
 		if len(s) > 200 {
 			return f, ErrAssetInvalid
 		}
 	}
-	_, e := optionalAssetUUID(f.ProjectID)
-	return f, e
+	if _, e := optionalAssetUUID(f.ProjectID); e != nil {
+		return f, e
+	}
+	if _, e := optionalAssetUUID(f.AssigneeID); e != nil {
+		return f, e
+	}
+	return f, nil
 }
 func (s *AssetService) List(ctx context.Context, ws pgtype.UUID, f AssetFilters, rawCursor string, limit int32) (AssetListResponse, error) {
+	return s.ListWithOptions(ctx, ws, f, rawCursor, limit, AssetListOptions{IncludeWorkflow: true})
+}
+
+func (s *AssetService) ListWithOptions(ctx context.Context, ws pgtype.UUID, f AssetFilters, rawCursor string, limit int32, opts AssetListOptions) (AssetListResponse, error) {
 	out := AssetListResponse{AssetPage: AssetPage[AssetRecord]{Items: []AssetRecord{}}}
 	f, e := NormalizeAssetFilters(f)
 	if e != nil {
@@ -606,24 +655,175 @@ func (s *AssetService) List(ctx context.Context, ws pgtype.UUID, f AssetFilters,
 	if limit < 1 || limit > 100 {
 		return out, ErrAssetInvalid
 	}
-	scope := assetScope(ws, "list", f)
+	scope := assetScope(ws, "list", f, opts.IncludeWorkflow)
 	c, e := readAssetCursor(rawCursor, scope)
 	if e != nil {
 		return out, e
 	}
 	id, _ := optionalAssetUUID(c.ID)
 	project, _ := optionalAssetUUID(f.ProjectID)
-	rows, e := s.Queries.ListAssets(ctx, db.ListAssetsParams{WorkspaceID: ws, Search: f.Search, Kind: f.Kind, Publication: f.Publication, Format: f.Format, Framework: f.Framework, TaskType: f.TaskType, Verification: f.Verification, Review: f.Review, ProjectID: project, Tag: f.Tag, Sort: f.Sort, BeforeID: id, BeforeTime: pgtype.Timestamptz{Time: c.Time, Valid: id.Valid}, BeforeName: c.Name, PageLimit: limit + 1})
-	if e != nil {
-		return out, e
+	assignee, _ := optionalAssetUUID(f.AssigneeID)
+
+	type listRow struct {
+		Asset        db.Asset
+		AssetVersion db.AssetVersion
 	}
+
+	var rows []listRow
+
+	if !opts.IncludeWorkflow {
+		// Machine / task_token / agent path: strictly legacy query, no issue table joins, no linked_issue_summary.
+		rawRows, err := s.Queries.ListAssets(ctx, db.ListAssetsParams{
+			WorkspaceID: ws, Search: f.Search, Kind: f.Kind, Publication: f.Publication,
+			Format: f.Format, Framework: f.Framework, TaskType: f.TaskType,
+			Verification: f.Verification, Review: f.Review, ProjectID: project, Tag: f.Tag,
+			Sort: f.Sort, BeforeID: id, BeforeTime: pgtype.Timestamptz{Time: c.Time, Valid: id.Valid},
+			BeforeName: c.Name, PageLimit: limit + 1,
+		})
+		if err != nil {
+			return out, err
+		}
+		rows = make([]listRow, len(rawRows))
+		for i, r := range rawRows {
+			rows[i] = listRow{Asset: r.Asset, AssetVersion: r.AssetVersion}
+		}
+	} else {
+		// Resolve issue_id filter (UUID or PREFIX-NUM).
+		issueFilterID, issueFound, err := s.resolveIssueFilterID(ctx, ws, f.IssueID)
+		if err != nil {
+			return out, err
+		}
+		if f.IssueID != "" && !issueFound {
+			return out, nil
+		}
+
+		requireUnlinked := f.HasLinkedIssue == "false" || f.IssueStatus == "none" || f.IssueStatusCategory == "none"
+		hasPrimaryFilter := (f.IssueStatus != "" && f.IssueStatus != "none") ||
+			(f.IssueStatusCategory != "" && f.IssueStatusCategory != "none") ||
+			assignee.Valid
+
+		// Contradictory filter combinations short-circuit to empty list.
+		if requireUnlinked && (hasPrimaryFilter || f.HasLinkedIssue == "true" || issueFilterID.Valid) {
+			return out, nil
+		}
+
+		hasExistenceFilter := issueFilterID.Valid || f.HasLinkedIssue != "" || requireUnlinked || f.Search != ""
+
+		switch {
+		case hasPrimaryFilter:
+			rawRows, err := s.Queries.ListAssetsWithPrimaryIssueFilters(ctx, db.ListAssetsWithPrimaryIssueFiltersParams{
+				WorkspaceID:         ws,
+				Publication:         f.Publication,
+				Format:              f.Format,
+				Framework:           f.Framework,
+				TaskType:            f.TaskType,
+				Verification:        f.Verification,
+				Review:              f.Review,
+				Kind:                f.Kind,
+				ProjectID:           project,
+				Tag:                 f.Tag,
+				IssueStatus:         f.IssueStatus,
+				IssueStatusCategory: f.IssueStatusCategory,
+				AssigneeID:          assignee,
+				IssueID:             issueFilterID,
+				Search:              f.Search,
+				IncludeIssueSearch:  f.Search != "",
+				Sort:                f.Sort,
+				BeforeID:            id,
+				BeforeTime:          pgtype.Timestamptz{Time: c.Time, Valid: id.Valid},
+				BeforeName:          pgtype.Text{String: c.Name, Valid: id.Valid},
+				PageLimit:           limit + 1,
+			})
+			if err != nil {
+				return out, err
+			}
+			rows = make([]listRow, len(rawRows))
+			for i, r := range rawRows {
+				rows[i] = listRow{Asset: r.Asset, AssetVersion: r.AssetVersion}
+			}
+		case hasExistenceFilter:
+			rawRows, err := s.Queries.ListAssetsWithExistenceWorkflowFilters(ctx, db.ListAssetsWithExistenceWorkflowFiltersParams{
+				WorkspaceID:        ws,
+				Publication:        f.Publication,
+				Format:             f.Format,
+				Framework:          f.Framework,
+				TaskType:           f.TaskType,
+				Verification:       f.Verification,
+				Review:             f.Review,
+				Kind:               f.Kind,
+				ProjectID:          project,
+				Tag:                f.Tag,
+				Search:             f.Search,
+				IncludeIssueSearch: f.Search != "",
+				IssueID:            issueFilterID,
+				HasLinkedIssue:     f.HasLinkedIssue,
+				RequireUnlinked:    requireUnlinked,
+				Sort:               f.Sort,
+				BeforeID:           id,
+				BeforeTime:         pgtype.Timestamptz{Time: c.Time, Valid: id.Valid},
+				BeforeName:         pgtype.Text{String: c.Name, Valid: id.Valid},
+				PageLimit:          limit + 1,
+			})
+			if err != nil {
+				return out, err
+			}
+			rows = make([]listRow, len(rawRows))
+			for i, r := range rawRows {
+				rows[i] = listRow{Asset: r.Asset, AssetVersion: r.AssetVersion}
+			}
+		default:
+			rawRows, err := s.Queries.ListAssets(ctx, db.ListAssetsParams{
+				WorkspaceID: ws, Search: f.Search, Kind: f.Kind, Publication: f.Publication,
+				Format: f.Format, Framework: f.Framework, TaskType: f.TaskType,
+				Verification: f.Verification, Review: f.Review, ProjectID: project, Tag: f.Tag,
+				Sort: f.Sort, BeforeID: id, BeforeTime: pgtype.Timestamptz{Time: c.Time, Valid: id.Valid},
+				BeforeName: c.Name, PageLimit: limit + 1,
+			})
+			if err != nil {
+				return out, err
+			}
+			rows = make([]listRow, len(rawRows))
+			for i, r := range rawRows {
+				rows[i] = listRow{Asset: r.Asset, AssetVersion: r.AssetVersion}
+			}
+		}
+	}
+
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
 		last := rows[len(rows)-1].Asset
 		out.NextCursor = writeAssetCursor(assetCursor{Scope: scope, ID: util.UUIDToString(last.ID), Time: last.UpdatedAt.Time, Name: last.Name})
 	}
+
+	var summaries map[pgtype.UUID]*LinkedIssueSummary
+	if opts.IncludeWorkflow && len(rows) > 0 {
+		assetIDs := make([]pgtype.UUID, len(rows))
+		for i, r := range rows {
+			assetIDs[i] = r.Asset.ID
+		}
+		summaries, e = s.batchLinkedIssueSummaries(ctx, ws, assetIDs)
+		if e != nil {
+			return out, e
+		}
+	}
+
 	for _, row := range rows {
-		out.Items = append(out.Items, AssetRecord{row.Asset, AssetVersionDTO(row.AssetVersion)})
+		rec := AssetRecord{
+			Asset:   row.Asset,
+			Version: AssetVersionDTO(row.AssetVersion),
+		}
+		if opts.IncludeWorkflow {
+			if s, ok := summaries[row.Asset.ID]; ok {
+				rec.LinkedIssueSummary = s
+			} else {
+				rec.LinkedIssueSummary = &LinkedIssueSummary{
+					TotalLinkedIssues: 0,
+					ActiveIssueCount:  0,
+					PrimaryIssue:      nil,
+				}
+			}
+		}
+		out.Items = append(out.Items, rec)
 	}
 	return out, nil
 }

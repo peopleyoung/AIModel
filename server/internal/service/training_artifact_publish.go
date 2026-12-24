@@ -275,6 +275,18 @@ func (s *TrainingService) publishTrainingArtifacts(ctx context.Context, q *db.Qu
 			return err
 		}
 	}
+	if job.IssueID.Valid {
+		if err = q.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+			ID:          dbid.NewV7(),
+			WorkspaceID: job.WorkspaceID,
+			AssetID:     asset.ID,
+			VersionID:   version.ID,
+			ReferenceID: job.IssueID,
+			Description: "output:training",
+		}); err != nil {
+			return err
+		}
+	}
 	verified, err := RefreshAssetManifest(ctx, q, version)
 	if err != nil || verified.VerificationStatus != "verified" || !verified.ManifestDigest.Valid {
 		return ErrTrainingArtifactInvalid

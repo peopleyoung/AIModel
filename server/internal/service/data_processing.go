@@ -278,15 +278,19 @@ func (s *DataProcessingService) executeJob(parentCtx context.Context, job db.Dat
 	if err == nil {
 		s.broadcastJob(completed)
 		if resAssetID.Valid && s.Bus != nil {
+			assetPayload := map[string]any{
+				"asset_id":   uuidToStr(resAssetID),
+				"version_id": uuidToStr(resVersionID),
+				"action":     "data_job_" + job.JobType,
+			}
+			if job.IssueID.Valid {
+				assetPayload["issue_id"] = uuidToStr(job.IssueID)
+			}
 			s.Bus.Publish(events.Event{
 				Type:        protocol.EventAssetChanged,
 				WorkspaceID: uuidToStr(job.WorkspaceID),
 				ActorType:   "system",
-				Payload: map[string]any{
-					"asset_id":   uuidToStr(resAssetID),
-					"version_id": uuidToStr(resVersionID),
-					"action":     "data_job_" + job.JobType,
-				},
+				Payload:     assetPayload,
 			})
 		}
 	}
@@ -503,6 +507,7 @@ func (s *DataProcessingService) stageNewObject(
 type publishDatasetVersionInput struct {
 	WorkspaceID    pgtype.UUID
 	ProjectID      pgtype.UUID
+	IssueID        pgtype.UUID
 	ActorID        pgtype.UUID
 	TargetAssetID  pgtype.UUID // if invalid, creates a new dataset asset
 	AssetName      string
@@ -713,6 +718,19 @@ func (s *DataProcessingService) publishDatasetVersion(ctx context.Context, in pu
 	}); err != nil {
 		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("mark published: %w", err)
 	}
+	if in.IssueID.Valid {
+		if err := q.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+			ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			WorkspaceID: in.WorkspaceID,
+			AssetID:     assetID,
+			VersionID:   versionID,
+			ReferenceID: in.IssueID,
+			Description: "output:data_processing",
+		}); err != nil {
+			return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("insert output issue location: %w", err)
+		}
+	}
+
 	_ = q.TouchAsset(ctx, db.TouchAssetParams{WorkspaceID: in.WorkspaceID, ID: assetID})
 	_ = q.CreateAssetAudit(ctx, db.CreateAssetAuditParams{
 		ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
@@ -884,6 +902,7 @@ func (s *DataProcessingService) runMergeJob(ctx context.Context, job db.DatasetP
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
 		WorkspaceID:   job.WorkspaceID,
 		ProjectID:     job.ProjectID,
+		IssueID:       job.IssueID,
 		ActorID:       actor,
 		TargetAssetID: job.TargetAssetID,
 		AssetName:     job.SuggestedName,
@@ -1225,6 +1244,7 @@ func (s *DataProcessingService) runAugmentJob(ctx context.Context, job db.Datase
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
 		WorkspaceID:    job.WorkspaceID,
 		ProjectID:      job.ProjectID,
+		IssueID:        job.IssueID,
 		ActorID:        actor,
 		TargetAssetID:  targetAssetID,
 		AssetName:      job.SuggestedName,
@@ -1489,6 +1509,7 @@ func (s *DataProcessingService) runExtractFramesJob(ctx context.Context, job db.
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
 		WorkspaceID:   job.WorkspaceID,
 		ProjectID:     job.ProjectID,
+		IssueID:       job.IssueID,
 		ActorID:       actor,
 		TargetAssetID: job.TargetAssetID,
 		AssetName:     assetName,
@@ -1889,6 +1910,7 @@ func (s *DataProcessingService) runCleanJob(ctx context.Context, job db.DatasetP
 	assetID, versionID, err := s.publishDatasetVersion(ctx, publishDatasetVersionInput{
 		WorkspaceID:   job.WorkspaceID,
 		ProjectID:     job.ProjectID,
+		IssueID:       job.IssueID,
 		ActorID:       actor,
 		TargetAssetID: targetAssetID,
 		AssetName:     job.SuggestedName,

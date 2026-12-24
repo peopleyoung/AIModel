@@ -287,7 +287,7 @@ func (s *TrainingService) RevokeWorker(ctx context.Context, ws, id pgtype.UUID) 
 	})
 	if e == nil {
 		for _, job := range changed {
-			s.publish(job)
+			s.publish(job, true)
 		}
 	}
 	return out, e
@@ -489,7 +489,7 @@ func (s *TrainingService) ClaimJob(ctx context.Context, ws, workerID pgtype.UUID
 	if e != nil {
 		return TrainingClaimResult{}, e
 	}
-	s.publish(out.Job)
+	s.publish(out.Job, true)
 	return out, nil
 }
 
@@ -632,7 +632,7 @@ func (s *TrainingService) ReclaimExpired(ctx context.Context) error {
 		}
 	}
 	for _, job := range changed {
-		s.publish(job)
+		s.publish(job, true)
 	}
 	return nil
 }

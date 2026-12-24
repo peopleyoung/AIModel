@@ -95,13 +95,31 @@ func (h *Handler) ListAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	allowed := map[string]bool{"search": true, "kind": true, "publication": true, "format": true, "framework": true, "task_type": true, "verification": true, "review": true, "project_id": true, "tag": true, "sort": true, "cursor": true, "limit": true}
+	allowed := map[string]bool{
+		"search": true, "kind": true, "publication": true, "format": true, "framework": true,
+		"task_type": true, "verification": true, "review": true, "project_id": true, "tag": true,
+		"sort": true, "cursor": true, "limit": true,
+		"issue_id": true, "issue_status": true, "issue_status_category": true,
+		"assignee_id": true, "has_linked_issue": true,
+	}
 	for key, values := range q {
 		if !allowed[key] || len(values) != 1 {
 			writeError(w, 400, "unsupported or repeated asset filter")
 			return
 		}
 	}
+
+	actor, _ := h.resolveActor(r, requestUserID(r), uuidToString(ws))
+	restrictedActor := r.Header.Get("X-Actor-Source") == "task_token" || isMachineCredentialActor(r) || actor == "agent"
+	if restrictedActor {
+		for _, restrictedParam := range []string{"issue_id", "issue_status", "issue_status_category", "assignee_id", "has_linked_issue"} {
+			if _, present := q[restrictedParam]; present {
+				writeError(w, 403, "workflow issue filters require a human member")
+				return
+			}
+		}
+	}
+
 	kindFilter := q.Get("kind")
 	projectFilter := q.Get("project_id")
 	if snap, ok := middleware.TaskCapabilityPolicyFromContext(r.Context()); ok && snap.IsStrict() {
@@ -120,7 +138,24 @@ func (h *Handler) ListAssets(w http.ResponseWriter, r *http.Request) {
 			projectFilter = snap.ProjectID
 		}
 	}
-	out, e := h.assets().List(r.Context(), ws, service.AssetFilters{Search: q.Get("search"), Kind: kindFilter, Publication: q.Get("publication"), Format: q.Get("format"), Framework: q.Get("framework"), TaskType: q.Get("task_type"), Verification: q.Get("verification"), Review: q.Get("review"), ProjectID: projectFilter, Tag: q.Get("tag"), Sort: q.Get("sort")}, q.Get("cursor"), n)
+	out, e := h.assets().ListWithOptions(r.Context(), ws, service.AssetFilters{
+		Search:              q.Get("search"),
+		Kind:                kindFilter,
+		Publication:         q.Get("publication"),
+		Format:              q.Get("format"),
+		Framework:           q.Get("framework"),
+		TaskType:            q.Get("task_type"),
+		Verification:        q.Get("verification"),
+		Review:              q.Get("review"),
+		ProjectID:           projectFilter,
+		Tag:                 q.Get("tag"),
+		Sort:                q.Get("sort"),
+		IssueID:             q.Get("issue_id"),
+		IssueStatus:         q.Get("issue_status"),
+		IssueStatusCategory: q.Get("issue_status_category"),
+		AssigneeID:          q.Get("assignee_id"),
+		HasLinkedIssue:      q.Get("has_linked_issue"),
+	}, q.Get("cursor"), n, service.AssetListOptions{IncludeWorkflow: !restrictedActor})
 	if e != nil {
 		assetAPIError(w, e)
 		return

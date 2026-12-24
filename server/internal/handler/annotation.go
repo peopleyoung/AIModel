@@ -1831,6 +1831,20 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, WorkspaceID: ws, TaskID: task.ID, ActorID: actor,
 		Action: "publish_version", TaskRevision: updatedTask.Revision, Note: label,
 	})
+	if task.IssueID.Valid {
+		if err := q.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+			ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			WorkspaceID: ws,
+			AssetID:     task.AssetID,
+			VersionID:   newVersionID,
+			ReferenceID: task.IssueID,
+			Description: "output:annotation",
+		}); err != nil {
+			slog.Error("publish annotated version: insert output issue location failed", append(logger.RequestAttrs(r), "error", err, "task_id", uuidToString(task.ID))...)
+			writeError(w, http.StatusInternalServerError, "failed to record annotation output location")
+			return
+		}
+	}
 	_ = q.TouchAsset(ctx, db.TouchAssetParams{WorkspaceID: ws, ID: task.AssetID})
 	_ = q.CreateAssetAudit(ctx, db.CreateAssetAuditParams{
 		ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, WorkspaceID: ws, AssetID: task.AssetID,
@@ -1842,10 +1856,14 @@ func (h *Handler) PublishAnnotatedVersion(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "failed to commit published version")
 		return
 	}
-	h.publish(protocol.EventAssetChanged, uuidToString(ws), "member", uuidToString(actor), map[string]any{
+	assetEventPayload := map[string]any{
 		"asset_id":   uuidToString(task.AssetID),
 		"version_id": uuidToString(newVersionID),
-	})
+	}
+	if task.IssueID.Valid {
+		assetEventPayload["issue_id"] = uuidToString(task.IssueID)
+	}
+	h.publish(protocol.EventAssetChanged, uuidToString(ws), "member", uuidToString(actor), assetEventPayload)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"task":                formatAnnotationTask(updatedTask),
 		"version_id":          uuidToString(publishedVersion.ID),

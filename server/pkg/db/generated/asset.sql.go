@@ -330,7 +330,11 @@ func (q *Queries) DeleteAssetDraftFilesExcept(ctx context.Context, arg DeleteAss
 }
 
 const deleteAssetDraftLocations = `-- name: DeleteAssetDraftLocations :exec
-DELETE FROM asset_location WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3
+DELETE FROM asset_location
+WHERE workspace_id=$1
+  AND asset_id=$2
+  AND version_id=$3
+  AND NOT (kind = 'issue' AND (description LIKE 'input:%' OR description LIKE 'output:%'))
 `
 
 type DeleteAssetDraftLocationsParams struct {
@@ -487,6 +491,35 @@ func (q *Queries) HasManagedAssetFileAtPath(ctx context.Context, arg HasManagedA
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const insertAssetIssueLocation = `-- name: InsertAssetIssueLocation :exec
+INSERT INTO asset_location (id,workspace_id,asset_id,version_id,kind,reference_id,node,path,description,availability)
+VALUES ($1,$2,$3,$4,'issue',$5,'','',$6,'available')
+ON CONFLICT (workspace_id,asset_id,version_id,reference_id,description)
+  WHERE kind = 'issue' AND reference_id IS NOT NULL AND (description LIKE 'input:%' OR description LIKE 'output:%')
+DO NOTHING
+`
+
+type InsertAssetIssueLocationParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AssetID     pgtype.UUID `json:"asset_id"`
+	VersionID   pgtype.UUID `json:"version_id"`
+	ReferenceID pgtype.UUID `json:"reference_id"`
+	Description string      `json:"description"`
+}
+
+func (q *Queries) InsertAssetIssueLocation(ctx context.Context, arg InsertAssetIssueLocationParams) error {
+	_, err := q.db.Exec(ctx, insertAssetIssueLocation,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.AssetID,
+		arg.VersionID,
+		arg.ReferenceID,
+		arg.Description,
+	)
+	return err
 }
 
 const listAllAssetVersionImageFiles = `-- name: ListAllAssetVersionImageFiles :many

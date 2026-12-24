@@ -188,6 +188,46 @@ func TestStrictIssueScopedToolsAndRoutes(t *testing.T) {
 	}
 }
 
+func TestAllowsRouteForTaskForbidsAssetWorkflowAndCollaborationIssues(t *testing.T) {
+	issueID := "01a28293-c61e-7301-aaea-f96dd05f55cf"
+	wsID := "01a28293-c61e-7301-aaea-f96dd05f55aa"
+	assetID := "01a28293-c61e-7301-aaea-f96dd05f55bb"
+
+	policy, err := ValidateConfig(Config{
+		PolicyID: PolicyDataAnnotationV1,
+		Mode:     ModeStrictAllowlist,
+	})
+	if err != nil {
+		t.Fatalf("ValidateConfig failed: %v", err)
+	}
+	snap, err := BuildSnapshot(policy, "rev-asset-wf", "")
+	if err != nil {
+		t.Fatalf("BuildSnapshot failed: %v", err)
+	}
+
+	// Standard asset catalog reads stay allowed for MCP-authorized task tokens.
+	for _, tc := range [][2]string{
+		{http.MethodGet, "/api/workspaces/" + wsID + "/assets"},
+		{http.MethodGet, "/api/workspaces/" + wsID + "/assets/" + assetID},
+	} {
+		if !snap.AllowsRouteForTask(tc[0], tc[1], issueID) {
+			t.Errorf("expected asset catalog route %s %s to remain allowed", tc[0], tc[1])
+		}
+	}
+
+	// Human-only workflow aggregation, collaboration issue creation, and issue-assets must remain denied.
+	for _, tc := range [][2]string{
+		{http.MethodGet, "/api/workspaces/" + wsID + "/assets/" + assetID + "/workflow"},
+		{http.MethodPost, "/api/workspaces/" + wsID + "/assets/" + assetID + "/collaboration-issues"},
+		{http.MethodGet, "/api/workspaces/" + wsID + "/assets/" + assetID + "/collaboration-issues"},
+		{http.MethodGet, "/api/issues/" + issueID + "/assets"},
+	} {
+		if snap.AllowsRouteForTask(tc[0], tc[1], issueID) {
+			t.Errorf("expected human-only workflow route %s %s to be denied", tc[0], tc[1])
+		}
+	}
+}
+
 func TestHarnessMCPToolNameMatchesRuntimeContract(t *testing.T) {
 	tests := []struct {
 		name       string

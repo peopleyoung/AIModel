@@ -217,10 +217,34 @@ func publicTrainingResult(raw []byte) json.RawMessage {
 	return encoded
 }
 
-func (s *TrainingService) publish(j db.TrainingJob) {
-	if s.Bus != nil {
-		s.Bus.Publish(events.Event{Type: protocol.EventTrainingJobUpdated, WorkspaceID: j.WorkspaceID.String(), ActorType: "system", ChatSessionID: j.ChatSessionID.String(), Payload: map[string]any{"job_id": j.ID, "status": j.Status, "version": j.Version, "progress_current": j.ProgressCurrent, "progress_total": j.ProgressTotal, "progress_stage": j.ProgressStage, "current_epoch": j.CurrentEpoch, "total_epochs": j.TotalEpochs, "last_metric_seq": j.LastMetricSeq, "last_log_seq": j.LastLogSeq, "updated_at": j.UpdatedAt}})
+func (s *TrainingService) publish(j db.TrainingJob, statusChanged bool) {
+	if s.Bus == nil {
+		return
 	}
+	payload := map[string]any{
+		"job_id":           j.ID,
+		"status":           j.Status,
+		"status_changed":   statusChanged,
+		"version":          j.Version,
+		"progress_current": j.ProgressCurrent,
+		"progress_total":   j.ProgressTotal,
+		"progress_stage":   j.ProgressStage,
+		"current_epoch":    j.CurrentEpoch,
+		"total_epochs":     j.TotalEpochs,
+		"last_metric_seq":  j.LastMetricSeq,
+		"last_log_seq":     j.LastLogSeq,
+		"updated_at":       j.UpdatedAt,
+	}
+	if j.IssueID.Valid {
+		payload["issue_id"] = j.IssueID
+	}
+	s.Bus.Publish(events.Event{
+		Type:          protocol.EventTrainingJobUpdated,
+		WorkspaceID:   j.WorkspaceID.String(),
+		ActorType:     "system",
+		ChatSessionID: j.ChatSessionID.String(),
+		Payload:       payload,
+	})
 }
 
 type TrainingProposalInput struct {
@@ -248,6 +272,7 @@ func (s *TrainingService) ProposeJob(ctx context.Context, ws, actor, project pgt
 	if e != nil {
 		return out, e
 	}
+	created := false
 	err := s.transaction(ctx, ws, func(q *db.Queries) error {
 		preview, e := s.preflight(ctx, q, ws, project, in.Recipe)
 		if e != nil {
@@ -303,10 +328,13 @@ func (s *TrainingService) ProposeJob(ctx context.Context, ws, actor, project pgt
 			}
 		}
 		out, e = q.CreateTrainingJob(ctx, db.CreateTrainingJobParams{ID: dbid.NewV7(), WorkspaceID: ws, ProjectID: project, OperationID: op, Status: status, AutoQueue: in.AutoQueue, Title: RedactTrainingText(in.Title), Recipe: trainingJSON(preview.NormalizedRecipe), RecipeDigest: preview.RecipeDigest, DatasetAssetID: preview.Manifest.AssetID, DatasetVersionID: preview.Manifest.VersionID, DatasetManifestDigest: preview.DatasetManifestDigest, BaseModelAssetID: baseAsset, BaseModelVersionID: base, CreatedBy: actor, CreatedByType: actorType, ChatSessionID: chat, IssueID: issue, ConfirmedBy: confirmed, ConfirmedAt: at, TotalEpochs: preview.NormalizedRecipe.Hyperparameters.Epochs, Result: trainingJSON(map[string]any{"warnings": preview.Warnings, "split_manifest_digest": preview.SplitManifestDigest})})
+		if e == nil {
+			created = true
+		}
 		return e
 	})
 	if err == nil {
-		s.publish(out)
+		s.publish(out, created)
 	}
 	return out, err
 }
@@ -448,11 +476,13 @@ func releaseTrainingJob(j *db.TrainingJob, now time.Time) {
 }
 func (s *TrainingService) mutateJob(ctx context.Context, ws, id pgtype.UUID, fn func(*db.Queries, *db.TrainingJob) error) (db.TrainingJob, error) {
 	var out db.TrainingJob
+	var prevStatus string
 	e := s.transaction(ctx, ws, func(q *db.Queries) error {
 		j, e := q.LockTrainingJob(ctx, db.LockTrainingJobParams{WorkspaceID: ws, ID: id})
 		if e != nil {
 			return e
 		}
+		prevStatus = j.Status
 		if e = fn(q, &j); e != nil {
 			return e
 		}
@@ -461,7 +491,7 @@ func (s *TrainingService) mutateJob(ctx context.Context, ws, id pgtype.UUID, fn 
 		return e
 	})
 	if e == nil {
-		s.publish(out)
+		s.publish(out, out.Status != prevStatus)
 	}
 	return out, e
 }
@@ -515,7 +545,7 @@ func (s *TrainingService) ProposeCancel(ctx context.Context, ws, id, actor pgtyp
 		return e
 	})
 	if e == nil && jobChanged {
-		s.publish(changed)
+		s.publish(changed, false)
 	}
 	return out, e
 }
@@ -778,9 +808,17 @@ func (s *TrainingService) CompleteJob(ctx context.Context, ws pgtype.UUID, c Tra
 		return out, ErrTrainingArtifactInvalid
 	}
 	if err == nil && changed {
-		s.publish(out)
+		s.publish(out, true)
 		if out.Status == "succeeded" && out.OutputAssetID.Valid && s.Bus != nil {
-			s.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: ws.String(), ActorType: "system", Payload: map[string]any{"asset_id": out.OutputAssetID, "version_id": out.OutputVersionID, "action": "training_model_published"}})
+			assetPayload := map[string]any{
+				"asset_id":   out.OutputAssetID,
+				"version_id": out.OutputVersionID,
+				"action":     "training_model_published",
+			}
+			if out.IssueID.Valid {
+				assetPayload["issue_id"] = out.IssueID
+			}
+			s.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: ws.String(), ActorType: "system", Payload: assetPayload})
 		}
 	}
 	return out, err
