@@ -3,9 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
 import {
+  agentAssignedMcpServerSchema,
   agentCapabilityPolicySchema,
+  agentCapabilityPolicyVersionSchema,
   agentCapabilityPolicyWorkspaceSchema,
   capabilityBrokerAuditItemSchema,
+  capabilityPolicyTemplateSchema,
   capabilityPolicyValidateResultSchema,
   discoverWorkspaceMcpResultSchema,
   workspaceCapabilityPolicyListSchema,
@@ -13,6 +16,7 @@ import {
 import type {
   AgentCapabilityPolicy,
   AgentCapabilityPolicyWorkspace,
+  AgentCapabilityPolicyVersion,
   CapabilityBrokerAuditItem,
   CapabilityPolicyValidateResult,
   DiscoverWorkspaceMcpResult,
@@ -20,6 +24,174 @@ import type {
 } from "./types";
 
 describe("PR3 capability policy & MCP broker schemas", () => {
+  it("rejects non-array values for capability policy array fields", () => {
+    expect(
+      capabilityPolicyTemplateSchema.safeParse({
+        policy_id: "invalid-geometry",
+        state_guards: { allowed_geometry_types: 123 },
+      }).success,
+    ).toBe(false);
+    expect(
+      capabilityPolicyTemplateSchema.safeParse({
+        policy_id: "invalid-custom-tools",
+        allowed_custom_tools: {},
+      }).success,
+    ).toBe(false);
+    expect(
+      agentCapabilityPolicyWorkspaceSchema.safeParse({
+        current: { mode: "standard" },
+        versions: "bad",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("normalizes null capability policy arrays from historical versions", () => {
+    const compiled = {
+      policy_id: "agent-capability-policy",
+      scope: { asset_kinds: null },
+      allowed_tools: null,
+      allowed_builtin_tools: null,
+      allowed_custom_tools: null,
+      state_guards: {
+        allowed_geometry_types: null,
+        require_human_confirmations: null,
+      },
+    };
+    const version = parseWithFallback<AgentCapabilityPolicyVersion>(
+      {
+        id: "version-6",
+        version_num: 6,
+        source_format: "yaml",
+        compiled,
+      },
+      agentCapabilityPolicyVersionSchema,
+      {
+        id: "",
+        workspace_id: "",
+        agent_id: "",
+        version_num: 1,
+        schema_version: 2,
+        title: "",
+        description: "",
+        source_format: "yaml",
+        raw_source: "",
+        content_sha256: "",
+        status: "active",
+        created_by: "",
+        created_at: "",
+        compiled: {
+          schema_version: 2,
+          policy_id: "",
+          domain: "",
+          mode: "standard",
+          title: "",
+          description: "",
+          sandbox: {
+            shell: false,
+            write_files: false,
+            read_files: false,
+            skills: false,
+            external_mcp: false,
+            generic_multica_request: false,
+          },
+          scope: { workspace_bound: true, project_scope: "all", asset_kinds: [] },
+          allowed_tools: [],
+          state_guards: {
+            forbid_asset_direct_write: true,
+            forbid_human_mark_overwrite: true,
+            forbid_review_actions: true,
+            allowed_geometry_types: [],
+            require_human_confirmations: [],
+          },
+        },
+      },
+      { endpoint: "/api/agents/a-1/capability-policies" },
+    );
+    expect(version.compiled.scope.asset_kinds).toEqual([]);
+    expect(version.compiled.allowed_tools).toEqual([]);
+    expect(version.compiled.allowed_builtin_tools).toEqual([]);
+    expect(version.compiled.allowed_custom_tools).toEqual([]);
+    expect(version.compiled.state_guards.allowed_geometry_types).toEqual([]);
+    expect(version.compiled.state_guards.require_human_confirmations).toEqual([]);
+
+    const workspace = parseWithFallback<AgentCapabilityPolicyWorkspace>(
+      {
+        current: { mode: "strict_allowlist", policy: compiled },
+        versions: [
+          {
+            id: "version-6",
+            version_num: 6,
+            source_format: "yaml",
+            compiled,
+          },
+        ],
+        universal_tools: null,
+        assigned_mcp_servers: null,
+      },
+      agentCapabilityPolicyWorkspaceSchema,
+      {
+        current: {
+          policy_id: "",
+          policy_version_id: "",
+          policy_version_num: 0,
+          policy_status: "",
+          mode: "standard",
+          project_id: "",
+          config: {},
+          revision: "",
+          policy: null,
+        },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      },
+      { endpoint: "/api/agents/a-1/capability-policy-workspace" },
+    );
+    expect(workspace.versions[0]?.compiled.state_guards.allowed_geometry_types).toEqual([]);
+    expect(workspace.versions[0]?.compiled.state_guards.require_human_confirmations).toEqual([]);
+    expect(workspace.current.policy?.state_guards.allowed_geometry_types).toEqual([]);
+    expect(workspace.current.policy?.state_guards.require_human_confirmations).toEqual([]);
+    expect(workspace.universal_tools).toEqual([]);
+    expect(workspace.assigned_mcp_servers).toEqual([]);
+
+    const assignedServer = agentAssignedMcpServerSchema.parse({
+      id: "assets-server",
+      name: "assets",
+      approved_tools: null,
+    });
+    expect(assignedServer.approved_tools).toEqual([]);
+
+    const emptyWorkspace = parseWithFallback<AgentCapabilityPolicyWorkspace>(
+      {
+        current: { mode: "standard" },
+        versions: null,
+        universal_tools: null,
+        assigned_mcp_servers: null,
+      },
+      agentCapabilityPolicyWorkspaceSchema,
+      {
+        current: {
+          policy_id: "",
+          policy_version_id: "",
+          policy_version_num: 0,
+          policy_status: "",
+          mode: "standard",
+          project_id: "",
+          config: {},
+          revision: "",
+          policy: null,
+        },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      },
+      { endpoint: "/api/agents/a-1/capability-policy-workspace" },
+    );
+    expect(emptyWorkspace.versions).toEqual([]);
+    expect(emptyWorkspace.universal_tools).toEqual([]);
+    expect(emptyWorkspace.assigned_mcp_servers).toEqual([]);
+  });
+
   it("parses workspaceCapabilityPolicyListSchema with built-in and custom policies", () => {
     const parsed = parseWithFallback<WorkspaceCapabilityPolicyList>(
       {
@@ -145,7 +317,7 @@ describe("PR3 capability policy & MCP broker schemas", () => {
         assigned_mcp_servers: [
           {
             id: "srv-1",
-            name: "data-annotation",
+            name: "annotation",
             transport: "http",
             enabled: true,
             approved_tools: [{ tool_name: "annotation_get_spec", description: "获取规范", risk: "unknown_risk" }],

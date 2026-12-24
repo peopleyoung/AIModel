@@ -71,8 +71,8 @@ func NewServer(cfg Config) *Server {
 		mux:            http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
-	s.mux.HandleFunc("POST /mcp/annotation", s.handleSuite("data-annotation", AnnotationTools(), s.callAnnotationTool))
-	s.mux.HandleFunc("POST /mcp/assets", s.handleSuite("asset-catalog", AssetTools(), s.callAssetTool))
+	s.mux.HandleFunc("POST /mcp/annotation", s.handleSuite("annotation", AnnotationTools(), s.callAnnotationTool))
+	s.mux.HandleFunc("POST /mcp/assets", s.handleSuite("assets", AssetTools(), s.callAssetTool))
 	s.mux.HandleFunc("POST /mcp/data-processing", s.handleSuite("data-processing", DataProcessingTools(), s.callDataProcessingTool))
 	s.mux.HandleFunc("POST /mcp/training", s.handleSuite("training", TrainingTools(), s.callTrainingTool))
 	return s
@@ -87,7 +87,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-// AnnotationTools returns the 7 Chinese-described 2D data annotation tools.
+// AnnotationTools returns the 9 Chinese-described 2D data annotation tools.
 func AnnotationTools() []ToolDefinition {
 	strProp := func(desc string) map[string]any {
 		return map[string]any{"type": "string", "description": desc}

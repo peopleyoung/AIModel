@@ -112,6 +112,47 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 	}
 }
 
+func TestMCPTools_InitializeReturnsSharedServiceNames(t *testing.T) {
+	server := NewServer(Config{SharedSecret: "shared-secret"})
+	cases := []struct {
+		path string
+		name string
+	}{
+		{path: "/mcp/annotation", name: "annotation"},
+		{path: "/mcp/assets", name: "assets"},
+		{path: "/mcp/data-processing", name: "data-processing"},
+		{path: "/mcp/training", name: "training"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(
+				`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+			))
+			req.Header.Set("Authorization", "Bearer shared-secret")
+			response := httptest.NewRecorder()
+			server.ServeHTTP(response, req)
+			if response.Code != http.StatusOK {
+				t.Fatalf("initialize status = %d, want %d", response.Code, http.StatusOK)
+			}
+
+			var payload struct {
+				Result struct {
+					ServerInfo struct {
+						Name string `json:"name"`
+					} `json:"serverInfo"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode initialize response: %v", err)
+			}
+			if payload.Result.ServerInfo.Name != tc.name {
+				t.Fatalf("serverInfo.name = %q, want %q", payload.Result.ServerInfo.Name, tc.name)
+			}
+		})
+	}
+}
+
 func TestMCPTools_CallsProxyToBackend(t *testing.T) {
 	taskID := uuid.New().String()
 	wsID := uuid.New().String()

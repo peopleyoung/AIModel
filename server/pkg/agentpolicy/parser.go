@@ -397,11 +397,17 @@ func (v *astValidator) validateRoot(root *yaml.Node) Policy {
 		Scope: ScopeConstraints{
 			WorkspaceBound: true,
 			ProjectScope:   "all",
+			AssetKinds:     []string{},
 		},
+		AllowedTools:        []string{},
+		AllowedBuiltinTools: []ToolGrant{},
+		AllowedCustomTools:  []CustomServerGrant{},
 		StateGuards: StateGuards{
-			ForbidAssetDirectWrite:   true,
-			ForbidHumanMarkOverwrite: true,
-			ForbidReviewActions:      true,
+			ForbidAssetDirectWrite:    true,
+			ForbidHumanMarkOverwrite:  true,
+			ForbidReviewActions:       true,
+			AllowedGeometryTypes:      []string{},
+			RequireHumanConfirmations: []string{},
 		},
 	}
 
@@ -550,6 +556,7 @@ func (v *astValidator) validateScope(node *yaml.Node) ScopeConstraints {
 	sc := ScopeConstraints{
 		WorkspaceBound: true,
 		ProjectScope:   "all",
+		AssetKinds:     []string{},
 	}
 	if node.Kind != yaml.MappingNode {
 		v.addErr("scope", node, "invalid_type", "scope must be an object")
@@ -761,9 +768,11 @@ var stateGuardsAllowedFields = map[string]struct{}{
 
 func defaultStateGuardsForTools(builtinTools []string) StateGuards {
 	sg := StateGuards{
-		ForbidAssetDirectWrite:   true,
-		ForbidHumanMarkOverwrite: true,
-		ForbidReviewActions:      true,
+		ForbidAssetDirectWrite:    true,
+		ForbidHumanMarkOverwrite:  true,
+		ForbidReviewActions:       true,
+		AllowedGeometryTypes:      []string{},
+		RequireHumanConfirmations: []string{},
 	}
 	if hasAnyAnnotationTool(builtinTools) {
 		sg.AllowedGeometryTypes = []string{"bbox", "polygon", "mask"}
@@ -847,7 +856,7 @@ func (v *astValidator) validateStateGuards(node *yaml.Node, builtinTools []strin
 		if arr.Kind != yaml.SequenceNode {
 			v.addErr("state_guards.allowed_geometry_types", arr, "invalid_type", "allowed_geometry_types must be a list")
 		} else {
-			sg.AllowedGeometryTypes = nil
+			sg.AllowedGeometryTypes = make([]string, 0, len(arr.Content))
 			seen := make(map[string]struct{}, len(arr.Content))
 			for idx, item := range arr.Content {
 				itemPath := fmt.Sprintf("state_guards.allowed_geometry_types[%d]", idx)
@@ -875,7 +884,7 @@ func (v *astValidator) validateStateGuards(node *yaml.Node, builtinTools []strin
 		if arr.Kind != yaml.SequenceNode {
 			v.addErr("state_guards.require_human_confirmations", arr, "invalid_type", "require_human_confirmations must be a list")
 		} else {
-			sg.RequireHumanConfirmations = nil
+			sg.RequireHumanConfirmations = make([]string, 0, len(arr.Content))
 			seen := make(map[string]struct{}, len(arr.Content))
 			for idx, item := range arr.Content {
 				itemPath := fmt.Sprintf("state_guards.require_human_confirmations[%d]", idx)
@@ -944,7 +953,7 @@ func DeriveAllowedRoutes(tools []string) []RouteRule {
 }
 
 func canonicalizePolicy(p Policy) Policy {
-	c := clonePolicy(p)
+	c := p.Clone()
 	// Strip presentation/persistence metadata before canonical serialization.
 	c.ContentSHA256 = ""
 	c.RawSource = ""

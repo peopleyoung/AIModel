@@ -50,7 +50,7 @@ allowed_custom_tools:
         max_calls: 10
       - name: training_propose_cancel
         max_calls: 10
-  - server: asset-catalog
+  - server: assets
     tools:
       - name: asset_search
         max_calls: 30

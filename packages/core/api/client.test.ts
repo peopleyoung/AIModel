@@ -142,6 +142,43 @@ describe("ApiClient agent conversation-starter compatibility", () => {
   });
 });
 
+describe("ApiClient agent capability policy versions", () => {
+  it.each([null, []])("parses a created version with empty geometry arrays from %j", async (geometryTypes) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            version: {
+              id: "version-6",
+              version_num: 6,
+              source_format: "yaml",
+              compiled: {
+                policy_id: "agent-capability-policy",
+                state_guards: {
+                  allowed_geometry_types: geometryTypes,
+                  require_human_confirmations: null,
+                },
+              },
+            },
+            current: null,
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+
+    const result = await new ApiClient("https://api.example.test").createAgentCapabilityPolicyVersion("agent-1", {
+      selected_servers: [],
+    });
+
+    expect(result.version.version_num).toBe(6);
+    expect(result.version.compiled.state_guards.allowed_geometry_types).toEqual([]);
+    expect(result.version.compiled.state_guards.require_human_confirmations).toEqual([]);
+    expect(result.current).toBeNull();
+  });
+});
+
 describe("ApiClient edit guards", () => {
   it("serializes field baselines for issue and comment writes", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(

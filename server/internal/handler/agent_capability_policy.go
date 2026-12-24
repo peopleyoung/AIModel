@@ -52,6 +52,7 @@ type agentAssignedMCPServerResponse struct {
 func toAgentCapabilityPolicyVersionResponse(row db.AgentCapabilityPolicyVersion) agentCapabilityPolicyVersionResponse {
 	var compiled agentpolicy.Policy
 	_ = json.Unmarshal(row.CompiledPolicy, &compiled)
+	compiled = compiled.Clone()
 	compiled.ContentSHA256 = row.ContentSha256
 	compiled.SourceFormat = row.SourceFormat
 	return agentCapabilityPolicyVersionResponse{

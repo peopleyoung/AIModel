@@ -2,15 +2,19 @@
 
 import type { ReactNode } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
+import { ApiError } from "@multica/core/api";
 import enCommon from "../../../locales/en/common.json";
 import enSettings from "../../../locales/en/settings.json";
 import { AgentCapabilityPolicyTab } from "./capability-policy-tab";
 
 const TEST_RESOURCES = { en: { common: enCommon, settings: enSettings } };
+const mockToast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+
+vi.mock("sonner", () => ({ toast: mockToast }));
 
 const mockApi = vi.hoisted(() => ({
   getAgentCapabilityPolicyWorkspace: vi.fn(),
@@ -33,7 +37,36 @@ vi.mock("@multica/core/api", async (importOriginal) => {
   };
 });
 
-function renderTab(props?: { canEdit?: boolean; onNavigateToMcpConfig?: () => void }) {
+vi.mock("@multica/core/annotations", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/annotations")>();
+  return {
+    ...actual,
+    agentCapabilityPolicyWorkspaceOptions: (workspaceId: string, agentId: string) => ({
+      queryKey: actual.annotationKeys.agentPolicyWorkspace(workspaceId, agentId),
+      queryFn: () => mockApi.getAgentCapabilityPolicyWorkspace(agentId),
+      enabled: Boolean(workspaceId && agentId),
+    }),
+    agentCapabilityAuditOptions: (
+      workspaceId: string,
+      agentId: string,
+      filters?: { task_id?: string; status?: string; server_name?: string; tool_name?: string; limit?: number },
+    ) => ({
+      queryKey: actual.annotationKeys.agentCapabilityAudit(
+        workspaceId,
+        agentId,
+        Object.fromEntries(
+          Object.entries(filters ?? {})
+            .filter(([, value]) => value !== undefined && value !== "")
+            .map(([key, value]) => [key, String(value)]),
+        ),
+      ),
+      queryFn: () => mockApi.listAgentCapabilityAudit(agentId, filters),
+      enabled: Boolean(workspaceId && agentId),
+    }),
+  };
+});
+
+function renderTab(props?: { agentId?: string; canEdit?: boolean; onNavigateToMcpConfig?: () => void }) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -46,7 +79,7 @@ function renderTab(props?: { canEdit?: boolean; onNavigateToMcpConfig?: () => vo
   const view = render(
     <AgentCapabilityPolicyTab
       workspaceId="ws-1"
-      agentId="agent-1"
+      agentId={props?.agentId ?? "agent-1"}
       canEdit={props?.canEdit ?? true}
       onNavigateToMcpConfig={onNavigateToMcpConfig}
     />,
@@ -57,9 +90,105 @@ function renderTab(props?: { canEdit?: boolean; onNavigateToMcpConfig?: () => vo
 
 describe("AgentCapabilityPolicyTab", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mockApi.listProjects.mockResolvedValue([]);
     mockApi.listAgentCapabilityAudit.mockResolvedValue([]);
+  });
+
+  it("resets source and validation state when switching to an agent without policy versions", async () => {
+    mockApi.getAgentCapabilityPolicyWorkspace
+      .mockResolvedValueOnce({
+        current: { mode: "standard", policy_version_id: "", policy: null },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      })
+      .mockResolvedValueOnce({
+        current: { mode: "standard", policy_version_id: "", policy: null },
+        versions: [],
+        universal_tools: [],
+        assigned_mcp_servers: [],
+      });
+    mockApi.validateAgentCapabilityPolicy.mockResolvedValueOnce({
+      valid: false,
+      source_format: "json",
+      content_sha256: "",
+      policy: null,
+      errors: [{ path: "policy_id", line: 1, column: 1, code: "invalid", message: "Previous policy error" }],
+    });
+
+    const user = userEvent.setup();
+    const view = renderTab({ agentId: "agent-1" });
+    await user.click(await screen.findByRole("tab", { name: /Source/i }));
+    const initialSource = screen.getByRole("textbox", { name: /Policy source/i });
+    await waitFor(() => expect(mockApi.getAgentCapabilityPolicyWorkspace).toHaveBeenCalledWith("agent-1"));
+    fireEvent.change(initialSource, { target: { value: '{"policy_id":"previous-agent-policy"}' } });
+    await user.click(screen.getByRole("button", { name: /^Validate$/i }));
+    await waitFor(() => expect(mockApi.validateAgentCapabilityPolicy).toHaveBeenCalledOnce());
+    expect(await mockApi.validateAgentCapabilityPolicy.mock.results[0]?.value).toMatchObject({
+      errors: [{ message: "Previous policy error" }],
+    });
+    expect(await screen.findByText(/Previous policy error/)).toBeInTheDocument();
+
+    view.rerender(
+      <AgentCapabilityPolicyTab
+        workspaceId="ws-1"
+        agentId="agent-2"
+        canEdit
+        onNavigateToMcpConfig={vi.fn()}
+      />,
+    );
+
+    const source = await screen.findByRole("textbox", { name: /Policy source/i });
+    await waitFor(() => expect(source).toHaveDisplayValue(/read_attachment/));
+    expect(source).not.toHaveDisplayValue(/previous-agent-policy/);
+    expect(screen.queryByText("Previous policy error")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Policy format/i })).toHaveTextContent("YAML");
+  });
+
+  it("renders structured 422 policy errors returned by the publish API", async () => {
+    mockApi.getAgentCapabilityPolicyWorkspace.mockResolvedValue({
+      current: { mode: "standard", policy: null },
+      versions: [],
+      universal_tools: [],
+      assigned_mcp_servers: [],
+    });
+    mockApi.createAgentCapabilityPolicyVersion.mockRejectedValueOnce(
+      new ApiError("Invalid policy", 422, "Unprocessable Entity", {
+        errors: [{ path: "state_guards", line: 12, column: 3, code: "invalid", message: "Policy rejected by server" }],
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("tab", { name: /Source/i }));
+    await user.click(screen.getByRole("button", { name: /Publish & activate new version/i }));
+
+    await waitFor(() => expect(mockApi.createAgentCapabilityPolicyVersion).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Invalid policy"));
+    expect(await screen.findByText(/Policy rejected by server/)).toBeInTheDocument();
+  });
+
+  it("handles malformed policy error bodies without rendering invalid validation details", async () => {
+    mockApi.getAgentCapabilityPolicyWorkspace.mockResolvedValue({
+      current: { mode: "standard", policy: null },
+      versions: [],
+      universal_tools: [],
+      assigned_mcp_servers: [],
+    });
+    mockApi.createAgentCapabilityPolicyVersion.mockRejectedValueOnce(
+      new ApiError("Malformed policy response", 422, "Unprocessable Entity", {
+        error: "unexpected payload",
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("tab", { name: /Source/i }));
+    await user.click(screen.getByRole("button", { name: /Publish & activate new version/i }));
+
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Malformed policy response"));
+    expect(screen.queryByText(/validation error\(s\) found/i)).not.toBeInTheDocument();
   });
 
   it("renders universal tools, assigned MCP tools, and publishes visual strict policy", async () => {
@@ -77,7 +206,7 @@ describe("AgentCapabilityPolicyTab", () => {
           title: "数据标注策略",
           allowed_custom_tools: [
             {
-              server: "data-annotation",
+              server: "annotation",
               tools: [{ name: "annotation_get_spec" }],
             },
           ],
@@ -108,7 +237,7 @@ describe("AgentCapabilityPolicyTab", () => {
       assigned_mcp_servers: [
         {
           id: "srv-1",
-          name: "data-annotation",
+          name: "annotation",
           transport: "http",
           enabled: true,
           approved_tools: [
@@ -138,7 +267,7 @@ describe("AgentCapabilityPolicyTab", () => {
     const { onNavigateToMcpConfig } = renderTab();
 
     expect(await screen.findByText("read_attachment")).toBeInTheDocument();
-    expect(screen.getByText("data-annotation")).toBeInTheDocument();
+    expect(screen.getByText("annotation")).toBeInTheDocument();
     expect(screen.getByText("annotation_get_spec")).toBeInTheDocument();
     expect(screen.getByText("annotation_read_image")).toBeInTheDocument();
 
@@ -165,6 +294,68 @@ describe("AgentCapabilityPolicyTab", () => {
     });
   });
 
+  it("publishes assets and training selections through the shared role-neutral flow", async () => {
+    mockApi.getAgentCapabilityPolicyWorkspace.mockResolvedValue({
+      current: {
+        policy_id: "",
+        policy_version_id: "",
+        policy_version_num: 0,
+        mode: "strict_allowlist",
+        project_id: "",
+        policy: null,
+      },
+      versions: [],
+      universal_tools: [],
+      assigned_mcp_servers: [
+        {
+          id: "assets-server",
+          name: "assets",
+          transport: "http",
+          enabled: true,
+          approved_tools: [{ tool_name: "asset_search", description: "Search assets", risk: "read" }],
+        },
+        {
+          id: "training-server",
+          name: "training",
+          transport: "http",
+          enabled: true,
+          approved_tools: [{ tool_name: "training_list_jobs", description: "List jobs", risk: "read" }],
+        },
+      ],
+    });
+    mockApi.createAgentCapabilityPolicyVersion.mockResolvedValue({
+      version: { version_num: 1 },
+      current: null,
+    });
+
+    const user = userEvent.setup();
+    renderTab();
+
+    expect(await screen.findByText("asset_search")).toBeInTheDocument();
+    expect(screen.getByText("training_list_jobs")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /asset_search/i }));
+    await user.click(screen.getByRole("checkbox", { name: /training_list_jobs/i }));
+    await user.click(screen.getByRole("button", { name: /Publish & activate strict boundary/i }));
+
+    await waitFor(() => {
+      expect(mockApi.createAgentCapabilityPolicyVersion).toHaveBeenCalledWith(
+        "agent-1",
+        expect.objectContaining({
+          activate: true,
+          selected_servers: [
+            { server_id: "assets-server", tools: [{ name: "asset_search" }] },
+            { server_id: "training-server", tools: [{ name: "training_list_jobs" }] },
+          ],
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("tab", { name: /Source/i }));
+    const source = screen.getByRole("textbox", { name: /Policy source/i });
+    expect(source).toHaveDisplayValue(/read_attachment/);
+    expect(source).not.toHaveDisplayValue(/annotation_/);
+  });
+
   it("switches to source and audit sub-tabs and queries agent-scoped audit", async () => {
     mockApi.getAgentCapabilityPolicyWorkspace.mockResolvedValue({
       current: {
@@ -186,7 +377,7 @@ describe("AgentCapabilityPolicyTab", () => {
         agent_id: "agent-1",
         policy_id: "agent-capability-policy",
         policy_version_num: 1,
-        server_name: "data-annotation",
+        server_name: "annotation",
         tool_name: "annotation_get_spec",
         status: "allowed",
         error_code: "",

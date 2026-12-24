@@ -25,7 +25,7 @@ func TestModelTrainingBuiltinPolicyIsClosedAndReadOnly(t *testing.T) {
 	assetSearchGranted := false
 	for _, server := range p.AllowedCustomTools {
 		for _, tool := range server.Tools {
-			if server.Server == "asset-catalog" && tool.Name == "asset_search" {
+			if server.Server == "assets" && tool.Name == "asset_search" {
 				assetSearchGranted = true
 			}
 		}
@@ -51,7 +51,12 @@ func TestModelTrainingBuiltinPolicyIsClosedAndReadOnly(t *testing.T) {
 }
 
 func TestTrainingToolNamesFitHarnessLimit(t *testing.T) {
+	assetTools := []string{"asset_search", "asset_get", "asset_list_versions", "asset_get_lineage"}
 	expectedLengths := map[string]int{
+		"asset_search":              41,
+		"asset_get":                 38,
+		"asset_list_versions":       48,
+		"asset_get_lineage":         46,
 		"training_list_datasets":    53,
 		"training_get_dataset":      51,
 		"training_list_workers":     52,
@@ -64,10 +69,15 @@ func TestTrainingToolNamesFitHarnessLimit(t *testing.T) {
 		"training_propose_job":      51,
 		"training_propose_cancel":   54,
 	}
-	for _, tool := range trainingTools {
-		got := HarnessMCPToolName("custom_training_12345678", tool)
-		if len(got) != expectedLengths[tool] || len(got) > 64 {
-			t.Fatalf("%s length %d, want %d", tool, len(got), expectedLengths[tool])
+	for server, tools := range map[string][]string{
+		"custom_assets_12345678":   assetTools,
+		"custom_training_12345678": trainingTools,
+	} {
+		for _, tool := range tools {
+			got := HarnessMCPToolName(server, tool)
+			if len(got) != expectedLengths[tool] || len(got) > 64 {
+				t.Fatalf("%s/%s length %d, want %d", server, tool, len(got), expectedLengths[tool])
+			}
 		}
 	}
 	longTool := strings.Repeat("training_", 12) + "propose_job"

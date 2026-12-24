@@ -21,6 +21,7 @@ import {
   agentCapabilityAuditOptions,
   agentCapabilityPolicyWorkspaceOptions,
   annotationKeys,
+  capabilityPolicyValidationErrorResponseSchema,
   type AgentAssignedMcpServer,
   type AgentCapabilityPolicyVersion,
   type CapabilityPolicyMode,
@@ -28,7 +29,7 @@ import {
   type CapabilityPolicyValidationError,
   type SelectedCapabilityServer,
 } from "@multica/core/annotations";
-import { api, ApiError } from "@multica/core/api";
+import { api, ApiError, parseWithFallback } from "@multica/core/api";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -74,31 +75,14 @@ scope:
   asset_kinds:
     - dataset
     - model
-allowed_custom_tools:
-  - server: data-annotation
-    tools:
-      - name: annotation_get_spec
-      - name: annotation_list_tasks
-      - name: annotation_get_task
-      - name: annotation_read_image
-        max_calls: 200
-      - name: annotation_propose_asset_import
-        max_calls: 10
-      - name: annotation_propose_task
-        max_calls: 10
-      - name: annotation_save_ai_draft
-        max_calls: 200
+allowed_builtin_tools:
+  - name: read_attachment
 state_guards:
   forbid_asset_direct_write: true
   forbid_human_mark_overwrite: true
   forbid_review_actions: true
-  allowed_geometry_types:
-    - bbox
-    - polygon
-    - mask
-  require_human_confirmations:
-    - annotation_propose_asset_import
-    - annotation_propose_task
+  allowed_geometry_types: []
+  require_human_confirmations: []
 `;
 
 type PolicySubTab = "visual" | "source" | "audit";
@@ -106,11 +90,13 @@ type PolicySubTab = "visual" | "source" | "audit";
 type ToolSelectionMap = Record<string, { checked: boolean; maxCalls: string }>;
 
 function extractErrorDetails(err: unknown): CapabilityPolicyValidationError[] {
-  if (err instanceof ApiError && err.body && typeof err.body === "object") {
-    const raw = (err.body as { errors?: unknown }).errors;
-    if (Array.isArray(raw)) {
-      return raw.filter((e): e is CapabilityPolicyValidationError => Boolean(e && typeof e === "object"));
-    }
+  if (err instanceof ApiError) {
+    return parseWithFallback(
+      err.body,
+      capabilityPolicyValidationErrorResponseSchema,
+      { errors: [] },
+      { endpoint: "agent capability policy error" },
+    ).errors;
   }
   return [];
 }
@@ -202,6 +188,10 @@ export function AgentCapabilityPolicyTab({
   );
 
   useEffect(() => {
+    setValidation(null);
+  }, [agentId]);
+
+  useEffect(() => {
     if (!wsData) return;
     setMode(wsData.current.mode);
     setProjectId(wsData.current.project_id ?? "");
@@ -216,7 +206,11 @@ export function AgentCapabilityPolicyTab({
     if (activeVer && activeVer.raw_source) {
       setSourceFormat(activeVer.source_format);
       setRawSource(activeVer.raw_source);
+    } else {
+      setSourceFormat("yaml");
+      setRawSource(DEFAULT_AGENT_POLICY_YAML);
     }
+    setValidation(null);
   }, [wsData]);
 
   const invalidateAgentPolicy = () => {

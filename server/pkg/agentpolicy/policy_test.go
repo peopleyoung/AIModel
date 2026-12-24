@@ -75,14 +75,14 @@ func TestDataAnnotationPolicyEnforcement(t *testing.T) {
 func TestComposeAgentPolicyYAML_CustomOnlyDerivesRoutesAndGuards(t *testing.T) {
 	yamlSrc, err := ComposeAgentPolicyYAML("", "数据标注专员边界", "仅允许使用共享标注与资产目录工具", "", []CustomServerGrant{
 		{
-			Server: "data-annotation",
+			Server: "annotation",
 			Tools: []ToolGrant{
 				{Name: "annotation_get_spec"},
 				{Name: "annotation_propose_task", MaxCalls: 10},
 			},
 		},
 		{
-			Server: "asset-catalog",
+			Server: "assets",
 			Tools: []ToolGrant{
 				{Name: "asset_search"},
 			},

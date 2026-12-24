@@ -1,10 +1,98 @@
 package agentpolicy
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestCompiledPolicySerializesEmptyStateGuardSlicesAsArrays(t *testing.T) {
+	cases := []struct {
+		name   string
+		grants []CustomServerGrant
+	}{
+		{
+			name: "assets and training without annotation tools",
+			grants: []CustomServerGrant{
+				{Server: "assets", Tools: []ToolGrant{{Name: "asset_search"}}},
+				{Server: "training", Tools: []ToolGrant{{Name: "training_list_jobs"}}},
+			},
+		},
+		{
+			name: "read-only tools without human confirmation tools",
+			grants: []CustomServerGrant{
+				{Server: "training", Tools: []ToolGrant{{Name: "training_list_jobs"}}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := ComposeAgentPolicyYAML("", "Read-only policy", "", "", tc.grants)
+			if err != nil {
+				t.Fatalf("ComposeAgentPolicyYAML: %v", err)
+			}
+			compiled := CompileSource(source, "yaml", CompileOptions{})
+			if !compiled.Valid() {
+				t.Fatalf("CompileSource errors: %+v\nsource:\n%s", compiled.Errors, source)
+			}
+
+			encoded, err := json.Marshal(compiled.Policy)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &raw); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			var stateGuards map[string]json.RawMessage
+			if err := json.Unmarshal(raw["state_guards"], &stateGuards); err != nil {
+				t.Fatalf("decode state_guards: %v", err)
+			}
+			for _, field := range []string{"allowed_geometry_types", "require_human_confirmations"} {
+				if got := string(stateGuards[field]); got != "[]" {
+					t.Errorf("state_guards.%s = %s, want [] in %s", field, got, encoded)
+				}
+			}
+			for _, field := range []string{"allowed_tools", "allowed_builtin_tools", "allowed_custom_tools", "allowed_routes"} {
+				if got := string(raw[field]); len(got) == 0 || got[0] != '[' {
+					t.Errorf("%s = %s, want a JSON array in %s", field, got, encoded)
+				}
+			}
+			var scope map[string]json.RawMessage
+			if err := json.Unmarshal(raw["scope"], &scope); err != nil {
+				t.Fatalf("decode scope: %v", err)
+			}
+			if got := string(scope["asset_kinds"]); len(got) == 0 || got[0] != '[' {
+				t.Errorf("scope.asset_kinds = %s, want a JSON array in %s", got, encoded)
+			}
+			var customTools []json.RawMessage
+			if err := json.Unmarshal(raw["allowed_custom_tools"], &customTools); err != nil {
+				t.Fatalf("decode allowed_custom_tools: %v", err)
+			}
+			for _, customTool := range customTools {
+				var grant map[string]json.RawMessage
+				if err := json.Unmarshal(customTool, &grant); err != nil {
+					t.Fatalf("decode custom tool grant: %v", err)
+				}
+				if got := string(grant["tools"]); len(got) == 0 || got[0] != '[' {
+					t.Errorf("custom tools = %s, want a JSON array in %s", got, encoded)
+				}
+			}
+		})
+	}
+}
+
+func TestPolicyCloneInitializesNilSlicesForJSON(t *testing.T) {
+	policy := (Policy{AllowedCustomTools: []CustomServerGrant{{Server: "custom-server"}}}).Clone()
+	if policy.Scope.AssetKinds == nil || policy.AllowedTools == nil || policy.AllowedBuiltinTools == nil || policy.AllowedCustomTools == nil || policy.AllowedRoutes == nil {
+		t.Fatalf("policy clone left a top-level slice nil: %+v", policy)
+	}
+	if policy.AllowedCustomTools[0].Tools == nil || policy.StateGuards.AllowedGeometryTypes == nil || policy.StateGuards.RequireHumanConfirmations == nil {
+		t.Fatalf("policy clone left a nested slice nil: %+v", policy)
+	}
+}
 
 func TestEmbeddedDataAnnotationBuiltinIsSchemaV2(t *testing.T) {
 	p, ok := Lookup(PolicyDataAnnotationV1)

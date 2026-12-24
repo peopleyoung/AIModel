@@ -516,6 +516,7 @@ export function AgentOverviewPane({
                     runtime?.provider === "native" &&
                     agent.workspace_id && (
                       <AgentCapabilityPolicyTab
+                        key={agent.id}
                         workspaceId={agent.workspace_id}
                         agentId={agent.id}
                         canEdit={canEdit}

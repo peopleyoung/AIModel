@@ -52,6 +52,7 @@ type workspaceCapabilityPolicySourceRequest struct {
 func toWorkspaceCapabilityPolicyVersionResponse(row db.WorkspaceCapabilityPolicy) workspaceCapabilityPolicyVersionResponse {
 	var compiled agentpolicy.Policy
 	_ = json.Unmarshal(row.CompiledPolicy, &compiled)
+	compiled = compiled.Clone()
 	compiled.ContentSHA256 = row.ContentSha256
 	compiled.SourceFormat = row.SourceFormat
 	return workspaceCapabilityPolicyVersionResponse{
@@ -388,6 +389,7 @@ func (h *Handler) resolveBoundPolicy(ctx context.Context, workspaceID pgtype.UUI
 			if err := json.Unmarshal(agentVer.CompiledPolicy, &compiled); err != nil {
 				return agentpolicy.Policy{}, 0, "", errors.New("corrupt compiled capability policy")
 			}
+			compiled = compiled.Clone()
 			compiled.ContentSHA256 = agentVer.ContentSha256
 			compiled.SourceFormat = agentVer.SourceFormat
 			return compiled, agentVer.VersionNum, agentVer.Status, nil
@@ -403,6 +405,7 @@ func (h *Handler) resolveBoundPolicy(ctx context.Context, workspaceID pgtype.UUI
 		if err := json.Unmarshal(ver.CompiledPolicy, &compiled); err != nil {
 			return agentpolicy.Policy{}, 0, "", errors.New("corrupt compiled capability policy")
 		}
+		compiled = compiled.Clone()
 		compiled.ContentSHA256 = ver.ContentSha256
 		compiled.SourceFormat = ver.SourceFormat
 		return compiled, ver.VersionNum, ver.Status, nil
@@ -509,6 +512,7 @@ func (h *Handler) SaveAgentCapabilityPolicy(w http.ResponseWriter, r *http.Reque
 				writeError(w, http.StatusInternalServerError, "corrupt compiled capability policy")
 				return
 			}
+			policy = policy.Clone()
 			policy.ContentSHA256 = agentVer.ContentSha256
 			policy.SourceFormat = agentVer.SourceFormat
 			if req.ProjectID != "" {
@@ -542,6 +546,7 @@ func (h *Handler) SaveAgentCapabilityPolicy(w http.ResponseWriter, r *http.Reque
 				writeError(w, http.StatusInternalServerError, "corrupt compiled capability policy")
 				return
 			}
+			policy = policy.Clone()
 			policy.ContentSHA256 = verRow.ContentSha256
 			policy.SourceFormat = verRow.SourceFormat
 			if req.ProjectID != "" {

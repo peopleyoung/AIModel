@@ -407,4 +407,18 @@ allowed_custom_tools:
 	testutil.WithHeaders(credReq2, "X-User-ID", owner, "X-Workspace-ID", ws)
 	credReq2 = testutil.WithURLParams(credReq2, "taskId", taskID, "serverId", createdHTTP.ID)
 	testutil.Call(t, testHandler.ResolveCustomMCPCredentials, credReq2).Want(http.StatusForbidden)
+
+	legacyCompiledPolicy := `{"schema_version":2,"policy_id":"pcb-qc-annotation","domain":"data_annotation","mode":"strict_allowlist","title":"Legacy policy","sandbox":{},"scope":{"workspace_bound":true,"project_scope":"all","asset_kinds":null},"allowed_tools":null,"allowed_builtin_tools":null,"allowed_custom_tools":null,"allowed_routes":null,"state_guards":{"forbid_asset_direct_write":true,"forbid_human_mark_overwrite":true,"forbid_review_actions":true,"allowed_geometry_types":null,"require_human_confirmations":null}}`
+	dbfx.Exec(t, "UPDATE workspace_capability_policy SET compiled_policy=$2::jsonb WHERE id=$1", pubV2.Version.ID, legacyCompiledPolicy)
+	var legacyBound struct {
+		Policy json.RawMessage `json:"policy"`
+	}
+	testutil.Call(t, testHandler.SaveAgentCapabilityPolicy, agentReq("PUT", "/capability-policy", owner, map[string]any{
+		"mode":              agentpolicy.ModeStrictAllowlist,
+		"policy_version_id": pubV2.Version.ID,
+	})).Want(http.StatusOK).JSON(&legacyBound)
+	if len(legacyBound.Policy) == 0 || string(legacyBound.Policy) == "null" {
+		t.Fatal("expected the legacy workspace policy in the binding response")
+	}
+	assertPolicyArrayFields(t, legacyBound.Policy)
 }

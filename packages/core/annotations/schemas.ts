@@ -25,6 +25,9 @@ import type {
 } from "./types";
 
 const geometryTypeSchema = z.enum(["bbox", "polygon", "mask"]).catch("bbox");
+const nullableStringArray = () => z.array(z.string()).nullish().transform((value) => value ?? []);
+const nullableArray = <T extends z.ZodTypeAny>(item: T) =>
+  z.array(item).nullish().transform((value) => value ?? []);
 
 const capabilityToolGrantSchema = z.object({
   name: z.string(),
@@ -33,7 +36,7 @@ const capabilityToolGrantSchema = z.object({
 
 const capabilityCustomServerGrantSchema = z.object({
   server: z.string(),
-  tools: z.array(capabilityToolGrantSchema).default([]),
+  tools: nullableArray(capabilityToolGrantSchema),
 });
 
 export const capabilityPolicyTemplateSchema: z.ZodType<CapabilityPolicyTemplate> = z.object({
@@ -64,19 +67,23 @@ export const capabilityPolicyTemplateSchema: z.ZodType<CapabilityPolicyTemplate>
     .object({
       workspace_bound: z.boolean().default(true),
       project_scope: z.string().default("all"),
-      asset_kinds: z.array(z.string()).default([]),
+      asset_kinds: nullableStringArray(),
     })
     .default({ workspace_bound: true, project_scope: "all", asset_kinds: [] }),
-  allowed_tools: z.array(z.string()).default([]),
-  allowed_builtin_tools: z.array(capabilityToolGrantSchema).optional(),
-  allowed_custom_tools: z.array(capabilityCustomServerGrantSchema).optional(),
+  allowed_tools: nullableStringArray(),
+  allowed_builtin_tools: nullableArray(capabilityToolGrantSchema),
+  allowed_custom_tools: nullableArray(capabilityCustomServerGrantSchema),
   state_guards: z
     .object({
       forbid_asset_direct_write: z.boolean().default(true),
       forbid_human_mark_overwrite: z.boolean().default(true),
       forbid_review_actions: z.boolean().default(true),
-      allowed_geometry_types: z.array(z.string()).default(["bbox", "polygon", "mask"]),
-      require_human_confirmations: z.array(z.string()).default([]),
+      allowed_geometry_types: z
+        .array(z.string())
+        .nullable()
+        .transform((value) => value ?? [])
+        .default(["bbox", "polygon", "mask"]),
+      require_human_confirmations: nullableStringArray(),
     })
     .default({
       forbid_asset_direct_write: true,
@@ -113,16 +120,14 @@ export const agentAssignedMcpServerSchema: z.ZodType<AgentAssignedMcpServer> = z
   name: z.string(),
   transport: z.string().default("http"),
   enabled: z.boolean().default(true),
-  approved_tools: z
-    .array(
-      z.object({
-        tool_name: z.string(),
-        description: z.string().default(""),
-        risk: z.enum(["read", "write", "compute"]).catch("read"),
-        schema_digest: z.string().default(""),
-      }),
-    )
-    .default([]),
+  approved_tools: nullableArray(
+    z.object({
+      tool_name: z.string(),
+      description: z.string().default(""),
+      risk: z.enum(["read", "write", "compute"]).catch("read"),
+      schema_digest: z.string().default(""),
+    }),
+  ),
 });
 
 export const agentCapabilityPolicyVersionSchema: z.ZodType<AgentCapabilityPolicyVersion> = z.object({
@@ -144,9 +149,9 @@ export const agentCapabilityPolicyVersionSchema: z.ZodType<AgentCapabilityPolicy
 
 export const agentCapabilityPolicyWorkspaceSchema: z.ZodType<AgentCapabilityPolicyWorkspace> = z.object({
   current: agentCapabilityPolicySchema,
-  versions: z.array(agentCapabilityPolicyVersionSchema).default([]),
-  universal_tools: z.array(universalPlatformToolSchema).default([]),
-  assigned_mcp_servers: z.array(agentAssignedMcpServerSchema).default([]),
+  versions: nullableArray(agentCapabilityPolicyVersionSchema),
+  universal_tools: nullableArray(universalPlatformToolSchema),
+  assigned_mcp_servers: nullableArray(agentAssignedMcpServerSchema),
 });
 
 export const capabilityPolicyValidationErrorSchema: z.ZodType<CapabilityPolicyValidationError> =
@@ -158,13 +163,17 @@ export const capabilityPolicyValidationErrorSchema: z.ZodType<CapabilityPolicyVa
     message: z.string().default(""),
   });
 
+export const capabilityPolicyValidationErrorResponseSchema = z.object({
+  errors: nullableArray(capabilityPolicyValidationErrorSchema),
+});
+
 export const capabilityPolicyValidateResultSchema: z.ZodType<CapabilityPolicyValidateResult> =
   z.object({
     valid: z.boolean().default(false),
     source_format: z.string().default("yaml"),
     content_sha256: z.string().default(""),
     policy: capabilityPolicyTemplateSchema.nullable().default(null),
-    errors: z.array(capabilityPolicyValidationErrorSchema).default([]),
+    errors: nullableArray(capabilityPolicyValidationErrorSchema),
   });
 
 export const workspaceCapabilityPolicyVersionSchema: z.ZodType<WorkspaceCapabilityPolicyVersion> =
@@ -186,9 +195,8 @@ export const workspaceCapabilityPolicyVersionSchema: z.ZodType<WorkspaceCapabili
 
 export const workspaceCapabilityPolicyListSchema: z.ZodType<WorkspaceCapabilityPolicyList> =
   z.object({
-    builtins: z.array(capabilityPolicyTemplateSchema).default([]),
-    custom_policies: z
-      .array(
+    builtins: nullableArray(capabilityPolicyTemplateSchema),
+    custom_policies: nullableArray(
         z.object({
           policy_id: z.string(),
           title: z.string().default(""),
@@ -196,11 +204,10 @@ export const workspaceCapabilityPolicyListSchema: z.ZodType<WorkspaceCapabilityP
           domain: z.string().default(""),
           latest_version: z.number().default(1),
           active_version_id: z.string().default(""),
-          versions: z.array(workspaceCapabilityPolicyVersionSchema).default([]),
+          versions: nullableArray(workspaceCapabilityPolicyVersionSchema),
         }),
-      )
-      .default([]),
-    strict_builtin_tools: z.array(z.string()).default([]),
+      ),
+    strict_builtin_tools: nullableStringArray(),
   });
 
 const mcpToolRiskSchema = z.enum(["read", "write", "compute"]).catch("read");
@@ -223,21 +230,19 @@ export const discoverWorkspaceMcpResultSchema: z.ZodType<DiscoverWorkspaceMcpRes
   server_id: z.string(),
   server_name: z.string().default(""),
   protocol_version: z.string().default(""),
-  tools: z
-    .array(
-      z.object({
-        tool_name: z.string(),
-        description: z.string().default(""),
-        input_schema: z.record(z.string(), z.unknown()).default({}),
-        schema_digest: z.string().default(""),
-        status: z.enum(["new", "unchanged", "drifted"]).catch("new"),
-        previously_approved: z.boolean().default(false),
-        previous_schema_digest: z.string().optional(),
-        risk: mcpToolRiskSchema,
-      }),
-    )
-    .default([]),
-  removed_pins: z.array(workspaceMcpToolPinSchema).default([]),
+  tools: nullableArray(
+    z.object({
+      tool_name: z.string(),
+      description: z.string().default(""),
+      input_schema: z.record(z.string(), z.unknown()).default({}),
+      schema_digest: z.string().default(""),
+      status: z.enum(["new", "unchanged", "drifted"]).catch("new"),
+      previously_approved: z.boolean().default(false),
+      previous_schema_digest: z.string().optional(),
+      risk: mcpToolRiskSchema,
+    }),
+  ),
+  removed_pins: nullableArray(workspaceMcpToolPinSchema),
 });
 
 export const capabilityBrokerAuditItemSchema: z.ZodType<CapabilityBrokerAuditItem> = z.object({

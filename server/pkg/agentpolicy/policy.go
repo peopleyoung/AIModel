@@ -89,8 +89,8 @@ type Policy struct {
 	Sandbox             SandboxConstraints  `json:"sandbox"`
 	Scope               ScopeConstraints    `json:"scope"`
 	AllowedTools        []string            `json:"allowed_tools"`
-	AllowedBuiltinTools []ToolGrant         `json:"allowed_builtin_tools,omitempty"`
-	AllowedCustomTools  []CustomServerGrant `json:"allowed_custom_tools,omitempty"`
+	AllowedBuiltinTools []ToolGrant         `json:"allowed_builtin_tools"`
+	AllowedCustomTools  []CustomServerGrant `json:"allowed_custom_tools"`
 	AllowedRoutes       []RouteRule         `json:"allowed_routes"`
 	StateGuards         StateGuards         `json:"state_guards"`
 	ContentSHA256       string              `json:"content_sha256,omitempty"`
@@ -188,7 +188,7 @@ func init() {
 func Builtins() []Policy {
 	out := make([]Policy, 0, len(builtins))
 	for _, p := range builtins {
-		out = append(out, clonePolicy(p))
+		out = append(out, p.Clone())
 	}
 	slices.SortFunc(out, func(a, b Policy) int {
 		return strings.Compare(a.PolicyID, b.PolicyID)
@@ -202,27 +202,33 @@ func Lookup(id string) (Policy, bool) {
 	if !ok {
 		return Policy{}, false
 	}
-	return clonePolicy(p), true
+	return p.Clone(), true
 }
 
-func clonePolicy(p Policy) Policy {
-	p.Scope.AssetKinds = slices.Clone(p.Scope.AssetKinds)
-	p.AllowedTools = slices.Clone(p.AllowedTools)
-	p.AllowedBuiltinTools = slices.Clone(p.AllowedBuiltinTools)
-	if len(p.AllowedCustomTools) > 0 {
-		clonedCustom := make([]CustomServerGrant, len(p.AllowedCustomTools))
-		for i, sg := range p.AllowedCustomTools {
-			clonedCustom[i] = CustomServerGrant{
-				Server: sg.Server,
-				Tools:  slices.Clone(sg.Tools),
-			}
+// Clone returns a deep copy with all policy arrays initialized for JSON output.
+func (p Policy) Clone() Policy {
+	p.Scope.AssetKinds = cloneNonNil(p.Scope.AssetKinds)
+	p.AllowedTools = cloneNonNil(p.AllowedTools)
+	p.AllowedBuiltinTools = cloneNonNil(p.AllowedBuiltinTools)
+	clonedCustom := make([]CustomServerGrant, len(p.AllowedCustomTools))
+	for i, sg := range p.AllowedCustomTools {
+		clonedCustom[i] = CustomServerGrant{
+			Server: sg.Server,
+			Tools:  cloneNonNil(sg.Tools),
 		}
-		p.AllowedCustomTools = clonedCustom
 	}
-	p.AllowedRoutes = slices.Clone(p.AllowedRoutes)
-	p.StateGuards.AllowedGeometryTypes = slices.Clone(p.StateGuards.AllowedGeometryTypes)
-	p.StateGuards.RequireHumanConfirmations = slices.Clone(p.StateGuards.RequireHumanConfirmations)
+	p.AllowedCustomTools = clonedCustom
+	p.AllowedRoutes = cloneNonNil(p.AllowedRoutes)
+	p.StateGuards.AllowedGeometryTypes = cloneNonNil(p.StateGuards.AllowedGeometryTypes)
+	p.StateGuards.RequireHumanConfirmations = cloneNonNil(p.StateGuards.RequireHumanConfirmations)
 	return p
+}
+
+func cloneNonNil[T any](values []T) []T {
+	if values == nil {
+		return []T{}
+	}
+	return slices.Clone(values)
 }
 
 // ValidateConfig checks an agent capability policy configuration against built-in templates.
@@ -239,7 +245,19 @@ func ValidateConfig(cfg Config) (Policy, error) {
 		if cfg.PolicyID != "" || cfg.PolicyVersionID != "" {
 			return Policy{}, errors.New("standard mode cannot bind a strict policy_id")
 		}
-		return Policy{SchemaVersion: 2, Mode: ModeStandard}, nil
+		return Policy{
+			SchemaVersion:       2,
+			Mode:                ModeStandard,
+			Scope:               ScopeConstraints{AssetKinds: []string{}},
+			AllowedTools:        []string{},
+			AllowedBuiltinTools: []ToolGrant{},
+			AllowedCustomTools:  []CustomServerGrant{},
+			AllowedRoutes:       []RouteRule{},
+			StateGuards: StateGuards{
+				AllowedGeometryTypes:      []string{},
+				RequireHumanConfirmations: []string{},
+			},
+		}, nil
 	}
 	if !policyIDPattern.MatchString(cfg.PolicyID) {
 		return Policy{}, errors.New("invalid policy_id")
@@ -262,7 +280,7 @@ func BuildSnapshot(policy Policy, revision, projectID string) (Snapshot, error) 
 // BuildVersionedSnapshot constructs a pinned run-time snapshot referencing an optional
 // immutable workspace_capability_policy version ID.
 func BuildVersionedSnapshot(policy Policy, revision, policyVersionID, projectID string) (Snapshot, error) {
-	p := clonePolicy(policy)
+	p := policy.Clone()
 	// Strip RawSource from the pinned task snapshot to keep agent_task_queue compact.
 	p.RawSource = ""
 	if p.Mode == ModeStrictAllowlist && projectID != "" {

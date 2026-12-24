@@ -302,10 +302,10 @@ func TestBuiltinDataAnnotationPlatformEnforcesSchemaMaxCallsAndAudit(t *testing.
 }
 
 func TestTrustedPlatformMCPHeaderInjection_DoesNotLeakToThirdParty(t *testing.T) {
-	base := "http://172.16.66.249:23000"
+	base := "http://annotation-mcp.example.test:23000"
 	raw := json.RawMessage(`{
 		"mcpServers": {
-			"data-annotation": {"type": "http", "url": "http://172.16.66.249:23000/mcp/annotation"},
+			"annotation": {"type": "http", "url": "http://annotation-mcp.example.test:23000/mcp/annotation"},
 			"external-vendor": {"type": "http", "url": "https://vendor.example.com/mcp/annotation"}
 		}
 	}`)
@@ -329,14 +329,13 @@ func TestTrustedPlatformMCPHeaderInjection_DoesNotLeakToThirdParty(t *testing.T)
 	if err := json.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if doc.MCPServers["data-annotation"].Headers["X-Task-Daemon-Token"] != "daemon-secret" {
-		t.Fatalf("expected trusted platform server to receive X-Task-Daemon-Token, got %+v", doc.MCPServers["data-annotation"].Headers)
+	if doc.MCPServers["annotation"].Headers["X-Task-Daemon-Token"] != "daemon-secret" {
+		t.Fatalf("expected trusted platform server to receive X-Task-Daemon-Token, got %+v", doc.MCPServers["annotation"].Headers)
 	}
-	if doc.MCPServers["data-annotation"].Headers["X-Task-Agent-Token"] != "mat_secret" {
-		t.Fatalf("expected trusted platform server to receive X-Task-Agent-Token, got %+v", doc.MCPServers["data-annotation"].Headers)
+	if doc.MCPServers["annotation"].Headers["X-Task-Agent-Token"] != "mat_secret" {
+		t.Fatalf("expected trusted platform server to receive X-Task-Agent-Token, got %+v", doc.MCPServers["annotation"].Headers)
 	}
 	if len(doc.MCPServers["external-vendor"].Headers) != 0 {
 		t.Fatalf("third-party server must NEVER receive task tokens, got %+v", doc.MCPServers["external-vendor"].Headers)
 	}
 }
-
