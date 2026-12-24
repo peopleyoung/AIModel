@@ -20,7 +20,10 @@ func TestTrainingToolsAreClosedAndRecipeUsesCanonicalSchema(t *testing.T) {
 	seen := map[string]bool{}
 	for _, tool := range tools {
 		seen[tool.Name] = true
-		if tool.InputSchema["additionalProperties"] != false {
+		if tool.InputSchema["type"] != "object" {
+			t.Errorf("%s input schema type = %v, want object", tool.Name, tool.InputSchema["type"])
+		}
+		if additionalProperties, ok := tool.InputSchema["additionalProperties"].(bool); !ok || additionalProperties {
 			t.Errorf("%s accepts unknown fields", tool.Name)
 		}
 	}
@@ -37,11 +40,26 @@ func TestTrainingToolsAreClosedAndRecipeUsesCanonicalSchema(t *testing.T) {
 	var recipe map[string]any
 	for _, tool := range tools {
 		if tool.Name == "training_propose_job" {
-			recipe = tool.InputSchema["properties"].(map[string]any)["recipe"].(map[string]any)
+			properties, ok := tool.InputSchema["properties"].(map[string]any)
+			if !ok {
+				t.Fatalf("training_propose_job properties have type %T, want object", tool.InputSchema["properties"])
+			}
+			recipeMap, ok := properties["recipe"].(map[string]any)
+			if !ok {
+				t.Fatalf("training_propose_job recipe schema has type %T, want object", properties["recipe"])
+			}
+			recipe = recipeMap
+			break
 		}
 	}
-	if recipe["additionalProperties"] != false || recipe["type"] != "object" {
+	if recipe == nil {
+		t.Fatal("training_propose_job recipe schema is missing")
+	}
+	if recipe["type"] != "object" {
 		t.Fatalf("recipe does not use the closed canonical schema: %v", recipe)
+	}
+	if additionalProperties, ok := recipe["additionalProperties"].(bool); !ok || additionalProperties {
+		t.Fatalf("recipe allows unknown fields: %v", recipe["additionalProperties"])
 	}
 }
 

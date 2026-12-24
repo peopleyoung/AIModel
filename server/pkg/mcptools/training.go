@@ -17,6 +17,9 @@ import (
 var trainingToolNames = []string{"training_list_datasets", "training_get_dataset", "training_list_workers", "training_get_capabilities", "training_preview_recipe", "training_list_jobs", "training_get_job", "training_get_logs", "training_get_metrics", "training_propose_job", "training_propose_cancel"}
 
 func trainingObject(properties map[string]any, required ...string) map[string]any {
+	if len(required) == 0 {
+		required = []string{}
+	}
 	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
 }
 func trainingString(description string) map[string]any {
