@@ -10,6 +10,9 @@ export const trainingKeys = {
   all: (wsId: string) => ["training", wsId] as const,
   workers: (wsId: string) => ["training", wsId, "workers"] as const,
   worker: (wsId: string, id: string) => ["training", wsId, "workers", id] as const,
+  onboardings: (wsId: string) => ["training", wsId, "workers", "onboarding"] as const,
+  onboardingConfig: (wsId: string) => ["training", wsId, "workers", "onboarding", "config"] as const,
+  onboarding: (wsId: string, id: string) => ["training", wsId, "workers", "onboarding", id] as const,
   datasets: (wsId: string) => ["training", wsId, "datasets"] as const,
   jobs: (wsId: string) => ["training", wsId, "jobs"] as const,
   list: (wsId: string, filters: TrainingJobFilters = {}) => ["training", wsId, "jobs", "list", filters] as const,
@@ -18,6 +21,66 @@ export const trainingKeys = {
 };
 export function trainingWorkersOptions(wsId: string, active = true) {
   return queryOptions({ queryKey: trainingKeys.workers(wsId), queryFn: () => api.listTrainingWorkers(wsId), enabled: !!wsId, refetchInterval: active ? 15000 : false });
+}
+export function trainingWorkerOptions(wsId: string, workerId: string, active = true) {
+  return queryOptions({
+    queryKey: trainingKeys.worker(wsId, workerId),
+    queryFn: ({ signal }) => api.getTrainingWorker(wsId, workerId, signal),
+    enabled: !!wsId && !!workerId && active,
+    refetchInterval: query => {
+      if (!active) return false;
+      const worker = query.state.data;
+      const heartbeatAt = worker?.last_heartbeat_at ? Date.parse(worker.last_heartbeat_at) : Number.NaN;
+      const heartbeatAge = Date.now() - heartbeatAt;
+      return worker?.state === "active" && Number.isFinite(heartbeatAt) && heartbeatAge >= -60_000 && heartbeatAge < 60_000 ? 15_000 : 5000;
+    },
+    refetchIntervalInBackground: false,
+  });
+}
+export function trainingWorkerOnboardingsOptions(wsId: string, active = true) {
+  return queryOptions({
+    queryKey: trainingKeys.onboardings(wsId),
+    queryFn: ({ signal }) => api.listTrainingWorkerOnboardings(wsId, signal),
+    enabled: !!wsId && active,
+    refetchInterval: query => {
+      if (!active) return false;
+      const hasActiveOnboarding = query.state.data?.items.some(item => {
+        if (item.state === "running") return true;
+        if (item.state !== "pending") return false;
+        if (item.mode !== "command") return true;
+        const expiresAt = item.bootstrapCodeExpiresAt
+          ? Date.parse(item.bootstrapCodeExpiresAt)
+          : Date.parse(item.createdAt) + 15 * 60 * 1000;
+        return !Number.isFinite(expiresAt) || expiresAt > Date.now();
+      });
+      return hasActiveOnboarding ? 30_000 : false;
+    },
+    refetchIntervalInBackground: false,
+  });
+}
+export function trainingWorkerOnboardingConfigOptions(wsId: string, active = true) {
+  return queryOptions({ queryKey: trainingKeys.onboardingConfig(wsId), queryFn: ({ signal }) => api.trainingWorkerOnboardingConfig(wsId, signal), enabled: !!wsId && active });
+}
+export function trainingWorkerOnboardingOptions(wsId: string, id: string, active = true) {
+  return queryOptions({
+    queryKey: trainingKeys.onboarding(wsId, id),
+    queryFn: ({ signal }) => api.getTrainingWorkerOnboarding(wsId, id, signal),
+    enabled: !!wsId && !!id && active,
+    refetchInterval: query => {
+      if (!active || query.state.status === "error") return false;
+      const onboarding = query.state.data;
+      if (!onboarding) return 1800;
+      const state = onboarding.state;
+      if (state === "pending" && onboarding.mode === "command") {
+        const expiresAt = onboarding.bootstrapCodeExpiresAt
+          ? Date.parse(onboarding.bootstrapCodeExpiresAt)
+          : Date.parse(onboarding.createdAt) + 15 * 60 * 1000;
+        if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return false;
+      }
+      return state === "succeeded" || state === "failed" || state === "cancelled" ? false : 1800;
+    },
+    refetchIntervalInBackground: false,
+  });
 }
 export function trainingDatasetsOptions(wsId: string) {
   return infiniteQueryOptions({ queryKey: trainingKeys.datasets(wsId), queryFn: ({ pageParam }) => api.listTrainingDatasets(wsId, pageParam), initialPageParam: "", getNextPageParam: page => page.next_cursor || undefined, enabled: !!wsId });

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
@@ -44,6 +44,7 @@ function closeTokenDialog(dialog: HTMLElement) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("TrainingWorkersTab", () => {
@@ -51,7 +52,7 @@ describe("TrainingWorkersTab", () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "registration-secret" }));
     const rotateTrainingWorkerToken = vi.fn(async () => ({ worker, token: "rotated-secret" }));
-    setApiInstance({ listTrainingWorkers, registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
+    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
     mount();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Node name" }), { target: { value: "gpu-worker" } });
@@ -75,7 +76,7 @@ describe("TrainingWorkersTab", () => {
       current.state = action === "drain" ? "draining" : "active";
       return current;
     });
-    setApiInstance({ listTrainingWorkers, trainingWorkerAction } as unknown as ApiClient);
+    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
     mount();
 
     fireEvent.click(await screen.findByRole("button", { name: "Drain" }));
@@ -89,7 +90,7 @@ describe("TrainingWorkersTab", () => {
   it("requires confirmation before revocation", async () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const trainingWorkerAction = vi.fn(async () => worker);
-    setApiInstance({ listTrainingWorkers, trainingWorkerAction } as unknown as ApiClient);
+    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
     mount();
 
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
@@ -103,7 +104,7 @@ describe("TrainingWorkersTab", () => {
   it("copies a one-time token with the legacy copy command when the clipboard API is unavailable", async () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "fallback-secret" }));
-    setApiInstance({ listTrainingWorkers, registerTrainingWorker } as unknown as ApiClient);
+    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker } as unknown as ApiClient);
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const execCommandDescriptor = Object.getOwnPropertyDescriptor(document, "execCommand");
     const execCommand = vi.fn(() => true);
@@ -132,7 +133,7 @@ describe("TrainingWorkersTab", () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [{ ...worker, state: "revoked" as const }] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "unused-secret" }));
     const rotateTrainingWorkerToken = vi.fn(async () => ({ worker, token: "unused-rotation" }));
-    setApiInstance({ listTrainingWorkers, registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
+    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
     mount();
 
     expect(await screen.findByText("revoked")).toBeVisible();
@@ -143,5 +144,75 @@ describe("TrainingWorkersTab", () => {
     expect(screen.getByRole("button", { name: "Register worker" })).toBeDisabled();
     expect(registerTrainingWorker).not.toHaveBeenCalled();
     expect(rotateTrainingWorkerToken).not.toHaveBeenCalled();
+  });
+
+  it("renders expired onboarding history, opens its status, and refreshes history when closed", async () => {
+    const expired = {
+      id: "onboarding-expired",
+      workspaceId: "workspace-1",
+      workerId: null,
+      mode: "command",
+      state: "pending",
+      targetHost: "",
+      targetPort: 0,
+      nodeName: "edge-node",
+      labels: {},
+      maxParallelJobs: 1,
+      hostDataDir: "/srv/aimodel/training",
+      currentStep: "",
+      steps: [],
+      detectedHardware: { gpus: [], orderedIndices: [], availableIndices: [], p2pMatrix: [], hostMemoryBytes: 0, diskFreeBytes: 0, p2pSummary: "", pretrainedCache: [], recentError: "" },
+      errorCode: "",
+      errorMessage: "",
+      bootstrapCodeExpiresAt: "2026-12-25T00:00:00Z",
+      containerLogsTail: "",
+      createdAt: "2026-12-24T23:45:00Z",
+      updatedAt: "2026-12-24T23:45:00Z",
+      finishedAt: "",
+    };
+    const listOnboardings = vi.fn(async () => ({ items: [expired] }));
+    const getOnboarding = vi.fn(async () => expired);
+    setApiInstance({
+      listTrainingWorkers: vi.fn(async () => ({ items: [] })),
+      listTrainingWorkerOnboardings: listOnboardings,
+      getTrainingWorkerOnboarding: getOnboarding,
+    } as unknown as ApiClient);
+    mount();
+
+    const history = await screen.findByRole("region", { name: "Recent onboarding attempts" });
+    const viewStatus = await within(history).findByRole("button", { name: "View status" });
+    expect(within(history).getByText(/Expired/)).toBeVisible();
+    fireEvent.click(viewStatus);
+    expect(await screen.findByText("This one-time install command is shown only when created and cannot be viewed again in this session.")).toBeVisible();
+    expect(getOnboarding).toHaveBeenCalledWith("workspace-1", "onboarding-expired", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(listOnboardings).toHaveBeenCalledTimes(2));
+  });
+
+  it("updates a pending command to expired when its code reaches the expiry time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    const expiresAt = new Date(Date.now() + 1000).toISOString();
+    const pending = {
+      id: "onboarding-expiring",
+      mode: "command",
+      state: "pending",
+      bootstrapCodeExpiresAt: expiresAt,
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      nodeName: "edge-node",
+      targetHost: "",
+    };
+    setApiInstance({
+      listTrainingWorkers: vi.fn(async () => ({ items: [] })),
+      listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [pending] })),
+    } as unknown as ApiClient);
+    mount();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    const history = screen.getByRole("region", { name: "Recent onboarding attempts" });
+    expect(within(history).getByText(/Command line · Waiting for the target node/)).toBeVisible();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(within(history).getByText("Command line · Expired")).toBeVisible();
   });
 });
