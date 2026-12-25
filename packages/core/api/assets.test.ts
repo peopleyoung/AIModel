@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
-import { AssetRecordSchema } from "./asset-schemas";
-import { assetListOptions, assetQueryParams, assetVersionBody, emptyAssetMetadata } from "../assets";
+import { AssetRecordSchema, AssetWorkflowResponseSchema } from "./asset-schemas";
+import { assetListOptions, assetQueryParams, assetVersionBody, emptyAssetMetadata, isManagedIssueLocation } from "../assets";
 
 const timestamp = "2026-11-30T00:00:00Z";
 const asset = { id: "a", workspace_id: "ws", kind: "dataset", name: "Historical data", owner_id: "u", created_at: timestamp, updated_at: timestamp };
@@ -56,5 +56,65 @@ describe("asset API contract", () => {
     expect(assetListOptions("ws1").queryKey).not.toEqual(assetListOptions("ws2").queryKey);
     expect(assetQueryParams({ projectId: "p", taskType: "classify" }).get("project_id")).toBe("p");
     expect(assetVersionBody({ label: "v1", revision: 7, metadata: { ...emptyAssetMetadata, sampleCount: 0 }, sourceSummary: "source", files: [{ relativePath: "weights.bin", role: "weights", sizeBytes: null, sha256: "", contentType: "" }], locations: [], relations: [] })).toMatchObject({ revision: 7, source_summary: "source", metadata: { sample_count: 0 }, files: [{ relative_path: "weights.bin", size_bytes: null }] });
+  });
+  it("maps workflow filter params and custom limit in assetQueryParams", () => {
+    const params = assetQueryParams(
+      {
+        issueId: "YANG-31",
+        issueStatus: "blocked",
+        issueStatusCategory: "started",
+        assigneeId: "agent-1",
+        hasLinkedIssue: "true",
+      },
+      "cur-1",
+      60,
+    );
+    expect(Object.fromEntries(params)).toEqual({
+      issue_id: "YANG-31",
+      issue_status: "blocked",
+      issue_status_category: "started",
+      assignee_id: "agent-1",
+      has_linked_issue: "true",
+      cursor: "cur-1",
+      limit: "60",
+    });
+  });
+  it("identifies server-managed issue locations accurately", () => {
+    expect(isManagedIssueLocation({ kind: "issue", description: "input:train" })).toBe(true);
+    expect(isManagedIssueLocation({ kind: "issue", description: "output:annotation" })).toBe(true);
+    expect(isManagedIssueLocation({ kind: "issue", description: "manual note" })).toBe(false);
+    expect(isManagedIssueLocation({ kind: "external", description: "input:train" })).toBe(false);
+  });
+  it("parses workflow, issue assets, and collaboration issue responses with safe fallback", async () => {
+    const parsedWorkflow = AssetWorkflowResponseSchema.parse({
+      asset_id: "a",
+      version_id: "v",
+      lineage: {
+        max_depth: 3,
+        truncated_upstream: true,
+        truncated_downstream: false,
+        nodes: [{ asset_id: "a", version_id: "v", asset_name: "ds", version_label: "v1", kind: "future", node_kind: "future", readiness: "future", is_current: true, depth: 0 }],
+        edges: [{ source_version_id: "v0", target_version_id: "v", relation_kind: "future", action_kind: "future" }],
+      },
+      linked_issues: [],
+      activities: [{ id: "act-1", kind: "future_phase2", status: "succeeded", title: "Eval" }],
+      latest_evaluation: null,
+      evaluations: [],
+    });
+    expect(parsedWorkflow.lineage.truncatedUpstream).toBe(true);
+    expect(parsedWorkflow.lineage.nodes[0]?.kind).toBe("unknown");
+    expect(parsedWorkflow.lineage.edges[0]?.actionKind).toBe("unknown");
+    expect(parsedWorkflow.activities[0]?.kind).toBe("unknown");
+
+    response({ invalid: true });
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.getAssetWorkflow("ws", "a", "v")).toBeNull();
+    expect(await client.getIssueAssets("iss-1")).toBeNull();
+    expect(
+      await client.createAssetCollaborationIssue("ws", "a", {
+        flowTemplate: "train",
+        title: "Train model",
+      }),
+    ).toBeNull();
   });
 });

@@ -18,6 +18,8 @@ vi.mock("@multica/core/paths", async importOriginal => {
 });
 vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/api")>(), api: {
   getAssetTrainingCapabilities: vi.fn(async () => ({ enabled: false, runners: [] })), getAssetTrainingApproval: vi.fn(async () => ({ approval: null })), listAssetTrainingRuns: vi.fn(async () => ({ items: [], nextCursor: "" })), getAssetEvaluations: vi.fn(async () => ({ items: [] })),
+  getAssetWorkflow: vi.fn(async () => ({ assetId: "a", versionId: "v", lineage: { maxDepth: 3, truncatedUpstream: false, truncatedDownstream: false, nodes: [], edges: [] }, linkedIssues: [], activities: [], latestEvaluation: null, evaluations: [] })),
+  listAgents: vi.fn(async () => []), listSquads: vi.fn(async () => []), listIssueStatuses: vi.fn(async () => ({ statuses: [] })),
   getBaseUrl: () => "", listAssets: mocks.list, getAsset: mocks.detail, listMembers: mocks.members, listProjects: mocks.projects,
   listAssetFiles: mocks.files, getAssetFilesSummary: mocks.filesSummary, fetchAssetFileThumbnail: mocks.fetchThumb, listAssetVersions: mocks.versions, publishAssetVersion: mocks.publish,
   archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, commitAssetZipImport: mocks.commitZip, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, mintDatasetExportDownload: mocks.mintExport, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
@@ -55,9 +57,8 @@ describe("shared asset pages", () => {
     const { nav } = mount(<AssetsPage />, "kind=dataset&publication=draft&format=coco&cursor=before");
     const link = await screen.findByRole("link", { name: /Survey data/ });
     expect(link).toHaveAttribute("href", "/ml/assets/a?version=v");
-    expect(mocks.list).toHaveBeenCalledWith("ws", { kind: "dataset", publication: "draft", format: "coco" }, "before");
-    expect(within(link).getByText("Content verification: Pending verification")).toBeVisible();
-    expect(within(link).getByText("Human review: Unknown")).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledWith("ws", { kind: "dataset", publication: "draft", format: "coco" }, "before", 20);
+    expect(screen.getByTestId("asset-more-filters")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(nav.push).toHaveBeenCalledWith(expect.stringContaining("cursor=next"));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
@@ -78,14 +79,14 @@ describe("shared asset pages", () => {
     mocks.projects.mockResolvedValue({ projects: [{ id: "p", title: "Survey project" }] });
     mount(<AssetsPage />);
     const link = await screen.findByRole("link", { name: /Survey data/ });
-    expect(await within(link).findByText("Project: Survey project")).toBeVisible();
-    expect(within(link).getByText("Sample count: 4")).toBeVisible();
-    expect(link.querySelector("time")).toHaveAttribute("dateTime", "2026-11-30");
+    const row = link.closest("tr")!;
+    expect(within(row).getByText("Sample count: 4")).toBeVisible();
+    expect(row.querySelector("time")).toHaveAttribute("dateTime", "2026-11-30");
   });
   it("hides publish/archive for members and retains draft editing", async () => {
     mocks.members.mockResolvedValue([{ user_id: "u", name: "Member", role: "member" }]);
     mount(<AssetDetail assetId="a" />);
-    expect(await screen.findByRole("button", { name: "Edit draft" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "More actions" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
@@ -93,7 +94,8 @@ describe("shared asset pages", () => {
     const file = { id: "f1", relativePath: "one.json", role: "data", sizeBytes: null, sha256: null, contentType: "", verificationStatus: "pending" };
     mocks.files.mockImplementation(async (_ws: string, _id: string, _v: string, cursor: string) => cursor ? { items: [{ ...file, id: "f2", relativePath: "two.json" }], nextCursor: "" } : { items: [file], nextCursor: "second" });
     mocks.save.mockResolvedValue(detail.version);
-    mount(<AssetDetail assetId="a" />);
+    const { AssetFormDialog } = await import("./asset-form");
+    mount(<AssetFormDialog detail={detail} />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit draft" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByDisplayValue("two.json")).toBeVisible();
@@ -202,8 +204,11 @@ it("imports a dataset ZIP in one step and auto-publishes for workspace admins", 
  mocks.publish.mockResolvedValue({ ...detail.version, id: "v-zip", publicationStatus: "published" });
 
  const { nav } = mount(<AssetsPage />);
- fireEvent.click(await screen.findByRole("button", { name: /导入资产/ }));
- const dialog = await screen.findByRole("dialog");
+ fireEvent.click(await screen.findByRole("button", { name: "Import asset" }));
+ const unifiedDialog = await screen.findByRole("dialog");
+ fireEvent.click(within(unifiedDialog).getByRole("button", { name: /导入资产/ }));
+ const dialogs = await screen.findAllByRole("dialog");
+ const dialog = dialogs[dialogs.length - 1]!;
  const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
  const zip = new File([new Uint8Array([0x50, 0x4b])], "135.zip", { type: "application/zip" });
  fireEvent.change(fileInput, { target: { files: [zip] } });
@@ -229,6 +234,7 @@ describe("dataset ZIP export panel", () => {
   it("mints a dataset export grant with selected format and includeImages toggle and triggers download", async () => {
     mocks.detail.mockResolvedValue({
       ...detail,
+      version: { ...detail.version, publicationStatus: "published" },
       datasetExport: { available: true, formats: ["coco", "voc", "yolo", "yolo_seg"] },
     });
     mocks.mintExport.mockResolvedValue({
@@ -254,6 +260,7 @@ describe("dataset ZIP export panel", () => {
   it("surfaces server error details (e.g. stem collision 409) inline", async () => {
     mocks.detail.mockResolvedValue({
       ...detail,
+      version: { ...detail.version, publicationStatus: "published" },
       datasetExport: { available: true, formats: ["coco", "voc", "yolo"] },
     });
     mocks.mintExport.mockRejectedValue(new ApiError("image stem collision prevents voc export", 409, "Conflict"));
@@ -276,6 +283,7 @@ describe("version summary, filtered file browser, and image preview drawer", () 
       byContentType: [{ key: "image/jpeg", count: 35, totalBytes: 1_900_000 }],
     });
     mount(<AssetDetail assetId="a" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Technical details" }));
     const summarySection = await screen.findByRole("region", { name: "Version summary" });
     expect(within(summarySection).getByText("38")).toBeVisible();
     expect(within(summarySection).getByText("35")).toBeVisible();

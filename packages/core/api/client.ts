@@ -1,9 +1,9 @@
 import * as training from "./training-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetDatasetExportDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload, type AssetDatasetExportDownload } from "./asset-transfer-schemas";
-import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, AssetWorkflowResponseSchema, IssueAssetsResponseSchema, CreateAssetCollaborationIssueResponseSchema, assetPageSchema } from "./asset-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
-import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat } from "../assets/types";
+import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat, AssetWorkflowResponse, IssueAssetsResponse, CreateAssetCollaborationIssueInput, CreateAssetCollaborationIssueResponse } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
 import {
   agentCapabilityPolicySchema,
@@ -3185,13 +3185,64 @@ export class ApiClient {
    * transport only — the stored entries are write-only server-side, so there
    * is nothing here to redact.
    */
-  async listAssets(wsId: string, filters: AssetFilters = {}, cursor = ""): Promise<AssetList> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor)}`);
+  async listAssets(wsId: string, filters: AssetFilters = {}, cursor = "", limit = 20): Promise<AssetList> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor, limit)}`);
     return parseWithFallback<AssetList>(raw, AssetListSchema, { items: [], nextCursor: "", appliedFilters: {} }, { endpoint: "GET assets" });
   }
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async getAssetWorkflow(
+    wsId: string,
+    id: string,
+    versionId = "",
+    opts?: { lineageDepth?: number; activityLimit?: number },
+  ): Promise<AssetWorkflowResponse | null> {
+    const params = new URLSearchParams();
+    if (versionId) params.set("version_id", versionId);
+    if (opts?.lineageDepth !== undefined) params.set("lineage_depth", String(opts.lineageDepth));
+    if (opts?.activityLimit !== undefined) params.set("activity_limit", String(opts.activityLimit));
+    const qs = params.size ? `?${params}` : "";
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/workflow${qs}`);
+    return parseWithFallback<AssetWorkflowResponse | null>(raw, AssetWorkflowResponseSchema, null, { endpoint: "GET asset workflow" });
+  }
+  async createAssetCollaborationIssue(
+    wsId: string,
+    assetId: string,
+    input: CreateAssetCollaborationIssueInput,
+  ): Promise<CreateAssetCollaborationIssueResponse | null> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/collaboration-issues`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          version_id: input.versionId ?? "",
+          flow_template: input.flowTemplate,
+          title: input.title,
+          description: input.description ?? null,
+          status: input.status ?? "todo",
+          priority: input.priority ?? "none",
+          assignee_type: input.assigneeType ?? null,
+          assignee_id: input.assigneeId ?? null,
+          parent_issue_id: input.parentIssueId ?? null,
+          project_id: input.projectId ?? null,
+          stage: input.stage ?? null,
+          label_ids: input.labelIds ?? [],
+          allow_duplicate: input.allowDuplicate ?? false,
+        }),
+      },
+    );
+    return parseWithFallback<CreateAssetCollaborationIssueResponse | null>(
+      raw,
+      CreateAssetCollaborationIssueResponseSchema,
+      null,
+      { endpoint: "POST asset collaboration issue" },
+    );
+  }
+  async getIssueAssets(issueId: string): Promise<IssueAssetsResponse | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/assets`);
+    return parseWithFallback<IssueAssetsResponse | null>(raw, IssueAssetsResponseSchema, null, { endpoint: "GET issue assets" });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({
