@@ -121,6 +121,114 @@ export const TrainingMetricsSchema = z.object({ items: safeItems(TrainingMetricS
 export const TrainingLogsSchema = z.object({ items: safeItems(TrainingLogSchema).default([]), next_seq: count });
 export const TrainingCapabilitiesSchema = z.object({ frameworks: strings, task_types: strings, models: strings, recipe_schema: z.record(z.string(), z.unknown()).catch({}), limits: z.record(z.string(), finite).catch({}) });
 
+export type TrainingWorkerOnboardingMode = "ssh" | "command";
+export interface TrainingWorkerOnboardingInput {
+  mode: TrainingWorkerOnboardingMode;
+  targetHost?: string;
+  targetPort?: number;
+  nodeName?: string;
+  labels?: Record<string, string>;
+  maxParallelJobs?: number;
+  sshUser?: string;
+  sshPassword?: string;
+  sshPrivateKey?: string;
+  sshPrivateKeyPassphrase?: string;
+}
+
+const TrainingOnboardingHardwareSchema = TrainingHardwareSchema.transform(hardware => ({
+  orderedIndices: hardware.ordered_indices,
+  availableIndices: hardware.available_indices,
+  gpus: hardware.gpus.map(gpu => ({ index: gpu.index, model: gpu.model, memoryBytes: gpu.memory_bytes, freeMemoryBytes: gpu.free_memory_bytes })),
+  p2pMatrix: hardware.p2p_matrix,
+  hostMemoryBytes: hardware.host_memory_bytes,
+  diskFreeBytes: hardware.disk_free_bytes,
+  p2pSummary: hardware.p2p_summary,
+  pretrainedCache: hardware.pretrained_cache,
+  recentError: hardware.recent_error,
+}));
+
+const TrainingOnboardingStepSchema = z.object({
+  name: text,
+  state: text,
+  started_at: text.optional(),
+  finished_at: text.optional(),
+  error_code: text.optional(),
+  metadata: z.record(z.string(), z.unknown()).catch({}),
+}).transform(step => ({
+  name: step.name,
+  state: step.state,
+  startedAt: step.started_at,
+  finishedAt: step.finished_at,
+  errorCode: step.error_code,
+  metadata: step.metadata,
+}));
+
+const TrainingWorkerOnboardingWireSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: text,
+  worker_id: nullableText,
+  mode: text,
+  state: text,
+  target_host: text,
+  target_port: count,
+  node_name: text,
+  labels,
+  max_parallel_jobs: count,
+  host_data_dir: text,
+  current_step: text,
+  steps: safeItems(TrainingOnboardingStepSchema),
+  detected_hardware: TrainingOnboardingHardwareSchema,
+  error_code: text,
+  error_message: text,
+  bootstrap_code_expires_at: nullableText,
+  container_logs_tail: text,
+  created_at: text,
+  updated_at: text,
+  finished_at: text,
+  install_command: text.optional(),
+});
+
+export const TrainingWorkerOnboardingSchema = TrainingWorkerOnboardingWireSchema.transform(onboarding => ({
+  id: onboarding.id,
+  workspaceId: onboarding.workspace_id,
+  workerId: onboarding.worker_id,
+  mode: onboarding.mode,
+  state: onboarding.state,
+  targetHost: onboarding.target_host,
+  targetPort: onboarding.target_port,
+  nodeName: onboarding.node_name,
+  labels: onboarding.labels,
+  maxParallelJobs: onboarding.max_parallel_jobs,
+  hostDataDir: onboarding.host_data_dir,
+  currentStep: onboarding.current_step,
+  steps: onboarding.steps,
+  detectedHardware: onboarding.detected_hardware,
+  errorCode: onboarding.error_code,
+  errorMessage: onboarding.error_message,
+  bootstrapCodeExpiresAt: onboarding.bootstrap_code_expires_at,
+  containerLogsTail: onboarding.container_logs_tail,
+  createdAt: onboarding.created_at,
+  updatedAt: onboarding.updated_at,
+  finishedAt: onboarding.finished_at,
+  installCommand: onboarding.install_command,
+}));
+export type TrainingWorkerOnboarding = z.infer<typeof TrainingWorkerOnboardingSchema>;
+export const TrainingWorkerOnboardingsSchema = z.object({ items: safeItems(TrainingWorkerOnboardingSchema).default([]) });
+export const TrainingWorkerOnboardingConfigSchema = z.object({
+  platform_public_url: text,
+  worker_image: text,
+  runtime_image: text,
+  offline_bundles_available: z.boolean().catch(false),
+  pretrained_weights_available: z.boolean().catch(false),
+}).transform(config => ({
+  platformPublicUrl: config.platform_public_url,
+  workerImage: config.worker_image,
+  runtimeImage: config.runtime_image,
+  offlineBundlesAvailable: config.offline_bundles_available,
+  pretrainedWeightsAvailable: config.pretrained_weights_available,
+}));
+export type TrainingWorkerOnboardingConfig = z.infer<typeof TrainingWorkerOnboardingConfigSchema>;
+
 export interface TrainingJobFilters { status?: string; project_id?: string; dataset_version_id?: string; chat_session_id?: string; issue_id?: string; cursor?: string; limit?: number }
 export interface TrainingProposalInput { recipe: TrainingRecipe; operation_id: string; title: string; auto_queue?: boolean; chat_session_id?: string; issue_id?: string }
 export interface TrainingConfirmInput { version: number; recipe_digest?: string; recipe?: TrainingRecipe; reason?: string }

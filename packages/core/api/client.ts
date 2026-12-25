@@ -1057,8 +1057,35 @@ export class ApiClient {
   async listTrainingWorkers(wsId: string) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers`, training.TrainingWorkersSchema);
   }
-  async getTrainingWorker(wsId: string, workerId: string) {
-    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}`, training.TrainingWorkerSchema);
+  async getTrainingWorker(wsId: string, workerId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}`, training.TrainingWorkerSchema, signal ? { signal } : undefined);
+  }
+  async trainingWorkerOnboardingConfig(wsId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/config`, training.TrainingWorkerOnboardingConfigSchema, signal ? { signal } : undefined);
+  }
+  async listTrainingWorkerOnboardings(wsId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding`, training.TrainingWorkerOnboardingsSchema, signal ? { signal } : undefined);
+  }
+  async createTrainingWorkerOnboarding(wsId: string, input: training.TrainingWorkerOnboardingInput, signal?: AbortSignal) {
+    const body = {
+      mode: input.mode,
+      ...(input.targetHost !== undefined ? { target_host: input.targetHost } : {}),
+      ...(input.targetPort !== undefined ? { target_port: input.targetPort } : {}),
+      ...(input.nodeName !== undefined ? { node_name: input.nodeName } : {}),
+      ...(input.labels !== undefined ? { labels: input.labels } : {}),
+      ...(input.maxParallelJobs !== undefined ? { max_parallel_jobs: input.maxParallelJobs } : {}),
+      ...(input.sshUser !== undefined ? { ssh_user: input.sshUser } : {}),
+      ...(input.sshPassword !== undefined ? { ssh_password: input.sshPassword } : {}),
+      ...(input.sshPrivateKey !== undefined ? { ssh_private_key: input.sshPrivateKey } : {}),
+      ...(input.sshPrivateKeyPassphrase !== undefined ? { ssh_private_key_passphrase: input.sshPrivateKeyPassphrase } : {}),
+    };
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding`, training.TrainingWorkerOnboardingSchema, { method: "POST", body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+  }
+  async getTrainingWorkerOnboarding(wsId: string, onboardingId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}`, training.TrainingWorkerOnboardingSchema, signal ? { signal } : undefined);
+  }
+  async cancelTrainingWorkerOnboarding(wsId: string, onboardingId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}/cancel`, training.TrainingWorkerOnboardingSchema, { method: "POST" });
   }
   private async trainingCredential(path: string, body?: training.TrainingWorkerRegistration) {
     const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify(body ?? {}) });

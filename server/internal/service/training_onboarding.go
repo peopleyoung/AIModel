@@ -1768,6 +1768,7 @@ func TrainingWorkerOnboardingView(row db.TrainingWorkerOnboarding) map[string]an
 		"target_host": row.TargetHost, "target_port": row.TargetPort, "node_name": row.NodeName, "labels": json.RawMessage(row.Labels),
 		"max_parallel_jobs": row.MaxParallelJobs, "host_data_dir": row.HostDataDir, "current_step": row.CurrentStep,
 		"steps": steps, "detected_hardware": hardware, "error_code": row.ErrorCode, "error_message": row.ErrorMessage,
-		"container_logs_tail": row.ContainerLogsTail, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt, "finished_at": row.FinishedAt,
+		"bootstrap_code_expires_at": row.BootstrapCodeExpiresAt,
+		"container_logs_tail":       row.ContainerLogsTail, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt, "finished_at": row.FinishedAt,
 	}
 }

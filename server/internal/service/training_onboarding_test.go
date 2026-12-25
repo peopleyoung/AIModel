@@ -53,6 +53,59 @@ func TestValidateTrainingOnboardingTargetUsesConfiguredCIDRs(t *testing.T) {
 	}
 }
 
+func TestTrainingWorkerOnboardingViewIncludesBootstrapExpiryWithoutCredential(t *testing.T) {
+	expiresAt := time.Date(2026, time.December, 25, 12, 30, 0, 0, time.UTC)
+	view := TrainingWorkerOnboardingView(db.TrainingWorkerOnboarding{
+		BootstrapCodeHash:      pgtype.Text{String: "hashed-bootstrap-code", Valid: true},
+		BootstrapCodeExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Labels:                 []byte(`{}`),
+		Steps:                  []byte(`[]`),
+		DetectedHardware:       []byte(`{}`),
+	})
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := json.Unmarshal(encoded, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response["bootstrap_code_expires_at"] != expiresAt.Format(time.RFC3339Nano) {
+		t.Fatalf("bootstrap expiry = %#v, want %q", response["bootstrap_code_expires_at"], expiresAt.Format(time.RFC3339Nano))
+	}
+	if _, ok := response["bootstrap_code_hash"]; ok {
+		t.Fatal("bootstrap code hash must not be exposed in onboarding view")
+	}
+	for _, credentialField := range []string{"bootstrap_code", "install_command"} {
+		if _, ok := response[credentialField]; ok {
+			t.Fatalf("onboarding view must not expose %s", credentialField)
+		}
+	}
+
+	viewWithoutExpiry := TrainingWorkerOnboardingView(db.TrainingWorkerOnboarding{
+		BootstrapCodeExpiresAt: pgtype.Timestamptz{Valid: false},
+		Labels:                 []byte(`{}`),
+		Steps:                  []byte(`[]`),
+		DetectedHardware:       []byte(`{}`),
+	})
+	encodedWithoutExpiry, err := json.Marshal(viewWithoutExpiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var responseWithoutExpiry map[string]any
+	if err := json.Unmarshal(encodedWithoutExpiry, &responseWithoutExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if value, exists := responseWithoutExpiry["bootstrap_code_expires_at"]; !exists || value != nil {
+		t.Fatalf("invalid bootstrap expiry = %#v (exists %v), want null", value, exists)
+	}
+	for _, credentialField := range []string{"bootstrap_code", "install_command"} {
+		if _, ok := responseWithoutExpiry[credentialField]; ok {
+			t.Fatalf("onboarding view without expiry must not expose %s", credentialField)
+		}
+	}
+}
+
 func TestTrainingShellQuoteDoesNotAllowCommandInjection(t *testing.T) {
 	quoted := trainingShellQuote("/srv/aimodel/training; touch /tmp/should-not-exist")
 	if quoted != "'/srv/aimodel/training; touch /tmp/should-not-exist'" {

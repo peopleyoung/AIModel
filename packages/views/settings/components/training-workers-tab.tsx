@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useTrainingWorkerAction, useTrainingWorkerCredential } from "@multica/core/api/training-mutations";
-import { trainingWorkersOptions } from "@multica/core/api/training-queries";
-import type { TrainingWorker } from "@multica/core/api/training-schemas";
+import { trainingWorkerOnboardingsOptions, trainingWorkersOptions } from "@multica/core/api/training-queries";
+import type { TrainingWorker, TrainingWorkerOnboarding } from "@multica/core/api/training-schemas";
 import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
+import { TrainingWorkerOnboardingDialog } from "../../training/training-worker-onboarding-dialog";
 import { useT } from "../../i18n";
 
 function formatBytes(value: number) {
@@ -28,12 +29,28 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Request failed";
 }
 
+function getCommandExpiry(onboarding: TrainingWorkerOnboarding) {
+  if (onboarding.mode !== "command") return undefined;
+  const expiresAt = onboarding.bootstrapCodeExpiresAt
+    ? Date.parse(onboarding.bootstrapCodeExpiresAt)
+    : Date.parse(onboarding.createdAt) + 15 * 60 * 1000;
+  return Number.isFinite(expiresAt) ? expiresAt : undefined;
+}
+
+function isExpiredPendingCommand(onboarding: TrainingWorkerOnboarding, now = Date.now()) {
+  if (onboarding.mode !== "command" || onboarding.state !== "pending") return false;
+  const expiresAt = getCommandExpiry(onboarding);
+  return expiresAt !== undefined && expiresAt <= now;
+}
+
 export function TrainingWorkersTab() {
   const { t } = useT("training");
   const wsId = useWorkspaceId();
   const { role } = useCurrentMember(wsId);
   const administrator = role === "owner" || role === "admin";
   const workers = useQuery(trainingWorkersOptions(wsId));
+  const onboardings = useQuery(trainingWorkerOnboardingsOptions(wsId, administrator));
+  const [historyClockNow, setHistoryClockNow] = useState(() => Date.now());
   const [name, setName] = useState("");
   const [labelText, setLabelText] = useState("");
   const [maxParallelJobs, setMaxParallelJobs] = useState("1");
@@ -42,6 +59,21 @@ export function TrainingWorkersTab() {
   const [tokenOpen, setTokenOpen] = useState(false);
   const [details, setDetails] = useState<TrainingWorker | null>(null);
   const [revoke, setRevoke] = useState<string | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [selectedOnboardingId, setSelectedOnboardingId] = useState<string | undefined>();
+
+  useEffect(() => {
+    const nearestExpiry = onboardings.data?.items.reduce<number | undefined>((nearest, onboarding) => {
+      if (onboarding.mode !== "command" || onboarding.state !== "pending") return nearest;
+      const expiresAt = getCommandExpiry(onboarding);
+      if (expiresAt === undefined || expiresAt <= Date.now()) return nearest;
+      return nearest === undefined || expiresAt < nearest ? expiresAt : nearest;
+    }, undefined);
+    if (nearestExpiry === undefined) return;
+    const timer = setTimeout(() => setHistoryClockNow(Date.now()), Math.max(0, nearestExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [historyClockNow, onboardings.data?.items]);
+
   const create = useTrainingWorkerCredential(wsId, token => { setCredential(token); setTokenOpen(true); });
   const action = useTrainingWorkerAction(wsId);
   const slots = Number(maxParallelJobs);
@@ -81,11 +113,24 @@ export function TrainingWorkersTab() {
     }
     if (copiedSuccessfully) setCopied(true);
   };
+  const onboardingStateLabel = (onboarding: TrainingWorkerOnboarding) => {
+    if (isExpiredPendingCommand(onboarding, Math.max(historyClockNow, Date.now()))) return t($ => $.onboarding_history_expired);
+    const state = onboarding.state;
+    switch (state) {
+      case "pending": return t($ => $.onboarding_state_pending);
+      case "running": return t($ => $.onboarding_state_running);
+      case "succeeded": return t($ => $.onboarding_state_succeeded);
+      case "failed": return t($ => $.onboarding_state_failed);
+      case "cancelled": return t($ => $.onboarding_state_cancelled);
+      default: return t($ => $.onboarding_state_unknown, { state });
+    }
+  };
 
   return <section className="space-y-4" aria-label={t($ => $.workers_title)}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-title-sm font-medium">{t($ => $.workers_title)}</h2>
-      {administrator && <div className="flex gap-2">
+      {administrator && <div className="flex flex-wrap gap-2">
+        <Button onClick={() => { setSelectedOnboardingId(undefined); setOnboardingOpen(true); }}>{t($ => $.onboarding_title)}</Button>
         <Input aria-label={t($ => $.node_name)} value={name} onChange={event => setName(event.target.value)} className="max-w-44" />
         <Input aria-label={t($ => $.labels)} value={labelText} onChange={event => setLabelText(event.target.value)} placeholder={t($ => $.register_placeholder)} className="max-w-44" />
         <Input aria-label={t($ => $.slots)} type="number" min={1} max={64} value={maxParallelJobs} onChange={event => setMaxParallelJobs(event.target.value)} className="max-w-20" />
@@ -114,6 +159,21 @@ export function TrainingWorkersTab() {
         </tr>)}</tbody>
       </table>
     </div>}
+    {administrator && <section className="space-y-2" aria-label={t($ => $.onboarding_history_title)}>
+      <h3 className="text-body font-medium">{t($ => $.onboarding_history_title)}</h3>
+      {onboardings.isPending && <p role="status">{t($ => $.onboarding_loading)}</p>}
+      {onboardings.isError && <p role="alert" className="text-destructive">{t($ => $.onboarding_status_load_failed)}</p>}
+      {onboardings.data?.items.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_empty)}</p>}
+      {!!onboardings.data?.items.length && <ul className="space-y-2">
+        {onboardings.data.items.slice(0, 5).map(onboarding => <li key={onboarding.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="min-w-0">
+            <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || t($ => $.onboarding_pending_target)}</p>
+            <p className="text-caption text-muted-foreground">{onboarding.mode === "command" ? t($ => $.onboarding_mode_command) : t($ => $.onboarding_mode_ssh)} · {onboardingStateLabel(onboarding)}</p>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => { setSelectedOnboardingId(onboarding.id); setOnboardingOpen(true); }}>{t($ => $.onboarding_view_status)}</Button>
+        </li>)}
+      </ul>}
+    </section>}
     {action.isError && <p role="alert" className="text-destructive">{errorMessage(action.error)}</p>}
     {create.isError && <p role="alert" className="text-destructive">{errorMessage(create.error)}</p>}
     <Dialog open={tokenOpen} onOpenChange={open => { setTokenOpen(open); if (!open) { setCredential(""); setCopied(false); } }}>
@@ -136,5 +196,11 @@ export function TrainingWorkersTab() {
         <DialogFooter><Button variant="outline" onClick={() => setRevoke(null)}>{t($ => $.close)}</Button><Button variant="destructive" disabled={action.isPending} onClick={() => revoke && runAction(revoke, "revoke")}>{t($ => $.revoke)}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+    <TrainingWorkerOnboardingDialog
+      wsId={wsId}
+      open={onboardingOpen}
+      initialOnboardingId={selectedOnboardingId}
+      onOpenChange={open => { setOnboardingOpen(open); if (!open) setSelectedOnboardingId(undefined); }}
+    />
   </section>;
 }
