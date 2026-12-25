@@ -46,6 +46,7 @@ type Worker struct {
 	Cache        *CacheManager
 	DataRoot     string
 	mu           sync.Mutex
+	pretrainedMu sync.Mutex
 	active       int
 	claims       map[string]struct{}
 	unauthorized bool
@@ -252,6 +253,15 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 			finishCancellation()
 		} else if !isLeaseLost(err) {
 			finish("failed", "training_progress_failed", "training progress update failed")
+		}
+		return
+	}
+	job = claim.jobSnapshot()
+	if err := w.ensurePretrained(workCtx, claim, job.Recipe); err != nil {
+		if workCtx.Err() == nil {
+			finish("failed", "pretrained_sync_failed", "pretrained weights could not be synchronized")
+		} else {
+			finishCancellation()
 		}
 		return
 	}

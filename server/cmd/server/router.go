@@ -1585,8 +1585,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	// Daemon API routes (require daemon token or valid user token)
 	r.Route("/api/training-workers/v1", func(r chi.Router) {
+		r.Get("/install.sh", h.TrainingWorkerInstallScript)
+		r.Post("/bootstrap/exchange", h.TrainingWorkerBootstrapExchange)
 		r.Group(func(r chi.Router) {
 			r.Use(h.TrainingWorkerAuth)
+			r.Get("/bundles/images/manifest", h.TrainingImageBundleManifest)
+			r.Get("/bundles/images/{name}", h.TrainingImageBundle)
+			r.Get("/pretrained/manifest", h.TrainingPretrainedManifest)
+			r.Get("/pretrained/files/{filename}", h.TrainingPretrainedFile)
 			r.Post("/register", h.TrainingWorkerHeartbeat)
 			r.Post("/heartbeat", h.TrainingWorkerHeartbeat)
 			r.Post("/claim", h.TrainingWorkerClaim)
@@ -1878,6 +1884,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// Admin-level access
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireWorkspaceRoleFromURL(queries, "id", "owner", "admin"))
+					r.Get("/training/workers/onboarding/config", h.TrainingWorkerOnboardingConfig)
+					r.Post("/training/workers/onboarding", h.TrainingWorkerOnboardingCreate)
+					r.Get("/training/workers/onboarding", h.TrainingWorkerOnboardingList)
+					r.Get("/training/workers/onboarding/{onboardingId}", h.TrainingWorkerOnboardingGet)
+					r.Post("/training/workers/onboarding/{onboardingId}/cancel", h.TrainingWorkerOnboardingCancel)
 					r.Put("/", h.UpdateWorkspace)
 					r.Patch("/", h.UpdateWorkspace)
 					r.Post("/members", h.CreateInvitation)

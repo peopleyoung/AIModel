@@ -60,6 +60,54 @@ func TestTrainingConcurrentIndexCleanupRegistration(t *testing.T) {
 	}
 }
 
+func TestTrainingWorkerOnboardingConcurrentIndexCleanupRegistration(t *testing.T) {
+	expected := map[string]string{
+		"747_training_worker_onboarding_id_idx":         "training_worker_onboarding_id_idx",
+		"748_training_worker_onboarding_ws_created_idx": "training_worker_onboarding_ws_created_idx",
+		"749_training_worker_onboarding_code_idx":       "training_worker_onboarding_code_idx",
+	}
+	for version, index := range expected {
+		if got := concurrentIndexCleanups[version]; got != index {
+			t.Errorf("up cleanup for %s = %q, want %q", version, got, index)
+		}
+		if _, ok := concurrentDownIndexCleanups[version]; ok {
+			t.Errorf("down cleanup must not contain %s", version)
+		}
+	}
+}
+
+func TestTrainingWorkerOnboardingMigrationsUpDownUpInIsolatedSchema(t *testing.T) {
+	base := openTestPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	schema := createScratchSchema(t, ctx, base, "training_onboarding_migrations_")
+	pool := openTestPoolWithSearchPath(t, schema)
+	versions := []string{"746_training_worker_onboarding", "747_training_worker_onboarding_id_idx", "748_training_worker_onboarding_ws_created_idx", "749_training_worker_onboarding_code_idx"}
+	for _, direction := range []string{"up", "down", "up"} {
+		ordered := slices.Clone(versions)
+		if direction == "down" {
+			slices.Reverse(ordered)
+		}
+		if err := runMigrations(ctx, pool, runOptions{Direction: direction, Files: realMigrationFiles(t, ordered, direction), SchemaMigrationsTable: schema + ".schema_migrations", AdvisoryLockKey: int64(rand.Uint64()&0x7fffffffffffffff) | 1, Hooks: hooksForDirection(direction)}); err != nil {
+			t.Fatalf("training onboarding migrate %s: %v", direction, err)
+		}
+		var tables, indexes int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname=$1 AND tablename='training_worker_onboarding'`, schema).Scan(&tables); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname IN ('training_worker_onboarding_id_idx','training_worker_onboarding_ws_created_idx','training_worker_onboarding_code_idx') AND i.indisready AND i.indisvalid`, schema).Scan(&indexes); err != nil {
+			t.Fatal(err)
+		}
+		wantTables, wantIndexes := 1, 3
+		if direction == "down" {
+			wantTables, wantIndexes = 0, 0
+		}
+		if tables != wantTables || indexes != wantIndexes {
+			t.Fatalf("after %s tables=%d indexes=%d, want %d/%d", direction, tables, indexes, wantTables, wantIndexes)
+		}
+	}
+}
+
 func TestTrainingMigrationsUpDownUpInIsolatedSchema(t *testing.T) {
 	base := openTestPool(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

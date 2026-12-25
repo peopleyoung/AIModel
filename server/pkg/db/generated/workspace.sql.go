@@ -73,6 +73,8 @@ WITH queued_training_cleanup AS (
  DELETE FROM training_cancel_proposal WHERE workspace_id=$1
 ), cleared_training_jobs AS (
  DELETE FROM training_job WHERE workspace_id=$1
+), cleared_training_worker_onboardings AS (
+ DELETE FROM training_worker_onboarding WHERE workspace_id=$1
 ), cleared_training_workers AS (
  DELETE FROM training_worker WHERE workspace_id=$1
 ), queued_asset_cleanup AS (

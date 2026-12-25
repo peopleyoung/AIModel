@@ -12,6 +12,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,13 +38,27 @@ var (
 const trainingLeaseDuration = 60 * time.Second
 const trainingExecutionDuration = 15 * time.Minute
 const trainingOfflineAfter = 45 * time.Second
+const trainingLeaseReclaimInterval = 15 * time.Second
 
 type TrainingService struct {
-	Queries   *db.Queries
-	TxStarter TxStarter
-	Store     *assetstore.Store
-	Bus       *events.Bus
-	Now       func() time.Time
+	Queries                          *db.Queries
+	TxStarter                        TxStarter
+	Store                            *assetstore.Store
+	Bus                              *events.Bus
+	Now                              func() time.Time
+	Onboarding                       TrainingOnboardingConfig
+	onboardingMu                     sync.Mutex
+	onboardingReconcileMu            sync.Mutex
+	onboardingStops                  map[string]context.CancelFunc
+	onboardingDone                   map[string]chan struct{}
+	onboardingAfterRegister          func(TrainingWorkerCredential)
+	onboardingAfterCancelCommit      func()
+	onboardingAfterCleanupStatusRead func(db.TrainingWorkerOnboarding)
+	onboardingRevokeAttempt          func(context.Context, pgtype.UUID, pgtype.UUID) error
+	onboardingRevokeFlightsMu        sync.Mutex
+	onboardingRevokeFlights          map[string]*trainingOnboardingRevokeFlight
+	onboardingRemoteRuns             map[string]*trainingOnboardingRemoteRun
+	onboardingRevokePolicy           trainingOnboardingRevokePolicy
 }
 
 func (s *TrainingService) now() time.Time {
@@ -826,25 +841,69 @@ func (s *TrainingService) CompleteJob(ctx context.Context, ws pgtype.UUID, c Tra
 
 // Start runs only control-plane reclamation. It never starts training processes.
 func (s *TrainingService) Start(ctx context.Context) {
+	_ = s.startTrainingServiceMaintenance(ctx, trainingLeaseReclaimInterval, trainingOnboardingPendingReconcileInterval)
+}
+
+func (s *TrainingService) startTrainingServiceMaintenance(ctx context.Context, leaseInterval, revocationInterval time.Duration) <-chan struct{} {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if leaseInterval <= 0 {
+		leaseInterval = trainingLeaseReclaimInterval
+	}
+	if revocationInterval <= 0 {
+		revocationInterval = trainingOnboardingPendingReconcileInterval
+	}
+	var maintenance sync.WaitGroup
+	maintenance.Add(2)
 	go func() {
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
+		defer maintenance.Done()
+		leaseTicker := time.NewTicker(leaseInterval)
+		defer leaseTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-leaseTicker.C:
 				func() {
 					defer func() {
 						if recovered := recover(); recovered != nil {
 							slog.Warn("training lease reclamation panicked", "panic", recovered)
 						}
 					}()
-					if err := s.ReclaimExpired(ctx); err != nil {
+					if err := s.ReclaimExpired(ctx); err != nil && !errors.Is(err, context.Canceled) {
 						slog.Warn("training lease reclamation failed", "error", err)
 					}
 				}()
 			}
 		}
 	}()
+	go func() {
+		defer maintenance.Done()
+		revocationTicker := time.NewTicker(revocationInterval)
+		defer revocationTicker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-revocationTicker.C:
+				func() {
+					defer func() {
+						if recovered := recover(); recovered != nil {
+							slog.Warn("training onboarding revocation reconciliation panicked", "panic", recovered)
+						}
+					}()
+					if _, err := s.reconcileTrainingOnboardingPendingRevocations(ctx); err != nil && !errors.Is(err, context.Canceled) {
+						slog.Warn("training onboarding revocation reconciliation failed", "error", err)
+					}
+				}()
+			}
+		}
+	}()
+	done := make(chan struct{})
+	go func() {
+		maintenance.Wait()
+		close(done)
+	}()
+	return done
 }

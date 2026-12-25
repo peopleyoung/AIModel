@@ -2181,6 +2181,33 @@ type TrainingWorker struct {
 	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type TrainingWorkerOnboarding struct {
+	ID                     pgtype.UUID        `json:"id"`
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	WorkerID               pgtype.UUID        `json:"worker_id"`
+	CreatedBy              pgtype.UUID        `json:"created_by"`
+	Mode                   string             `json:"mode"`
+	State                  string             `json:"state"`
+	TargetHost             string             `json:"target_host"`
+	TargetPort             int32              `json:"target_port"`
+	NodeName               string             `json:"node_name"`
+	Labels                 []byte             `json:"labels"`
+	MaxParallelJobs        int32              `json:"max_parallel_jobs"`
+	HostDataDir            string             `json:"host_data_dir"`
+	CurrentStep            string             `json:"current_step"`
+	Steps                  []byte             `json:"steps"`
+	BootstrapCodeHash      pgtype.Text        `json:"bootstrap_code_hash"`
+	BootstrapCodeExpiresAt pgtype.Timestamptz `json:"bootstrap_code_expires_at"`
+	BootstrapCodeUsedAt    pgtype.Timestamptz `json:"bootstrap_code_used_at"`
+	DetectedHardware       []byte             `json:"detected_hardware"`
+	ErrorCode              string             `json:"error_code"`
+	ErrorMessage           string             `json:"error_message"`
+	ContainerLogsTail      string             `json:"container_logs_tail"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	FinishedAt             pgtype.Timestamptz `json:"finished_at"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `json:"id"`
 	Name                    string             `json:"name"`

@@ -1,0 +1,28 @@
+CREATE TABLE IF NOT EXISTS training_worker_onboarding (
+    id UUID NOT NULL,
+    workspace_id UUID NOT NULL,
+    worker_id UUID DEFAULT NULL,
+    created_by UUID NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('ssh', 'command')),
+    state TEXT NOT NULL DEFAULT 'pending'
+        CHECK (state IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')),
+    target_host TEXT NOT NULL DEFAULT '',
+    target_port INTEGER NOT NULL DEFAULT 22 CHECK (target_port BETWEEN 1 AND 65535),
+    node_name TEXT NOT NULL DEFAULT '',
+    labels JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(labels) = 'object'),
+    max_parallel_jobs INTEGER NOT NULL DEFAULT 1 CHECK (max_parallel_jobs BETWEEN 1 AND 16),
+    host_data_dir TEXT NOT NULL DEFAULT '/srv/aimodel/training',
+    current_step TEXT NOT NULL DEFAULT '',
+    steps JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(steps) = 'array'),
+    bootstrap_code_hash TEXT DEFAULT NULL,
+    bootstrap_code_expires_at TIMESTAMPTZ DEFAULT NULL,
+    bootstrap_code_used_at TIMESTAMPTZ DEFAULT NULL,
+    detected_hardware JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(detected_hardware) = 'object'),
+    error_code TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    container_logs_tail TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ DEFAULT NULL,
+    CHECK (bootstrap_code_hash IS NULL OR (mode = 'command' AND bootstrap_code_hash ~ '^[a-f0-9]{64}$'))
+);

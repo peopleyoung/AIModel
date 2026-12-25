@@ -95,20 +95,10 @@ func (s *TrainingService) RegisterWorker(ctx context.Context, ws, actor pgtype.U
 	if e != nil {
 		return out, e
 	}
-	labels, _ := json.Marshal(in.Labels)
-	hardware, _ := json.Marshal(in.Hardware)
 	e = s.transaction(ctx, ws, func(q *db.Queries) error {
-		row, e := q.CreateTrainingWorker(ctx, db.CreateTrainingWorkerParams{ID: dbid.NewV7(), WorkspaceID: ws, NodeName: strings.TrimSpace(in.NodeName), TokenHash: trainingTokenHash(token), TokenPrefix: token[:8], Labels: labels, MaxParallelJobs: in.MaxParallelJobs})
-		if e != nil {
-			return e
-		}
-		row.Hostname = RedactTrainingText(in.Hostname)
-		row.Hardware = hardware
-		row.GpuCount = int32(len(in.Hardware.GPUs))
-		row.WorkerVersion = in.WorkerVersion
-		row.UpdatedAt = trainingTime(s.now())
-		out.Worker, e = q.SaveTrainingWorker(ctx, db.SaveTrainingWorkerParams{WorkspaceID: ws, ID: row.ID, State: "pending", Hostname: row.Hostname, TokenHash: row.TokenHash, TokenPrefix: row.TokenPrefix, TokenGeneration: row.TokenGeneration, WorkerVersion: row.WorkerVersion, Labels: labels, Hardware: hardware, GpuCount: row.GpuCount, MaxParallelJobs: row.MaxParallelJobs})
-		return e
+		var err error
+		out, err = s.registerWorkerWithQueries(ctx, q, ws, in, token)
+		return err
 	})
 	if e != nil {
 		return TrainingWorkerCredential{}, e
@@ -117,6 +107,27 @@ func (s *TrainingService) RegisterWorker(ctx context.Context, ws, actor pgtype.U
 	out.Worker.TokenPrefix = ""
 	out.Token = token
 	return out, nil
+}
+
+func (s *TrainingService) registerWorkerWithQueries(ctx context.Context, q *db.Queries, ws pgtype.UUID, in TrainingWorkerRegistration, token string) (TrainingWorkerCredential, error) {
+	labels, _ := json.Marshal(in.Labels)
+	hardware, _ := json.Marshal(in.Hardware)
+	row, err := q.CreateTrainingWorker(ctx, db.CreateTrainingWorkerParams{ID: dbid.NewV7(), WorkspaceID: ws, NodeName: strings.TrimSpace(in.NodeName), TokenHash: trainingTokenHash(token), TokenPrefix: token[:8], Labels: labels, MaxParallelJobs: in.MaxParallelJobs})
+	if err != nil {
+		return TrainingWorkerCredential{}, err
+	}
+	row.Hostname = RedactTrainingText(in.Hostname)
+	row.Hardware = hardware
+	row.GpuCount = int32(len(in.Hardware.GPUs))
+	row.WorkerVersion = in.WorkerVersion
+	row.UpdatedAt = trainingTime(s.now())
+	worker, err := q.SaveTrainingWorker(ctx, db.SaveTrainingWorkerParams{WorkspaceID: ws, ID: row.ID, State: "pending", Hostname: row.Hostname, TokenHash: row.TokenHash, TokenPrefix: row.TokenPrefix, TokenGeneration: row.TokenGeneration, WorkerVersion: row.WorkerVersion, Labels: labels, Hardware: hardware, GpuCount: row.GpuCount, MaxParallelJobs: row.MaxParallelJobs})
+	if err != nil {
+		return TrainingWorkerCredential{}, err
+	}
+	worker.TokenHash = ""
+	worker.TokenPrefix = ""
+	return TrainingWorkerCredential{Worker: worker, Token: token}, nil
 }
 
 type TrainingWorkerListItem struct {

@@ -737,7 +737,18 @@ func main() {
 		inferExec = httpExec
 	}
 	h.DataProcessing = service.NewDataProcessingService(h.Queries, pool, h.AssetTransfers, h.Storage, inferExec, h.Bus)
-	h.Training = &service.TrainingService{Queries: h.Queries, TxStarter: pool, Store: assetStore, Bus: h.Bus}
+	h.Training = &service.TrainingService{
+		Queries: h.Queries, TxStarter: pool, Store: assetStore, Bus: h.Bus,
+		Onboarding: service.TrainingOnboardingConfig{
+			PlatformPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("TRAINING_PLATFORM_PUBLIC_URL")), "/"),
+			WorkerImage:       strings.TrimSpace(os.Getenv("TRAINING_WORKER_DEFAULT_IMAGE")),
+			RuntimeImage:      strings.TrimSpace(os.Getenv("TRAINING_RUNTIME_DEFAULT_IMAGE")),
+			ImageBundlesDir:   strings.TrimSpace(os.Getenv("TRAINING_IMAGE_BUNDLES_DIR")),
+			PretrainedDir:     strings.TrimSpace(os.Getenv("TRAINING_PRETRAINED_DIR")),
+			AllowedCIDRs:      service.NewTrainingOnboardingAllowedCIDRs(os.Getenv("TRAINING_ONBOARDING_ALLOWED_CIDRS")),
+			HeartbeatTimeout:  envDuration("TRAINING_ONBOARDING_HEARTBEAT_TIMEOUT", 90*time.Second),
+		},
+	}
 	var replicaQueries *db.Queries
 	if replicaPool != nil {
 		replicaQueries = db.New(replicaPool)
