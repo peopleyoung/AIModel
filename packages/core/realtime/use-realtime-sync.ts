@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { z } from "zod";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import { useQueryClient, type InfiniteData, type QueryClient, type QueryFilters } from "@tanstack/react-query";
 import type { WSClient } from "../api/ws-client";
@@ -172,8 +173,163 @@ export function refetchPendingChatAggregate(
   qc.invalidateQueries({ queryKey: chatKeys.pendingTasks(wsId) });
 }
 
+export const MAX_TRAINING_JOB_STATUS_CACHE_SIZE = 500;
+const trainingJobStatusCache = new Map<string, string>();
+
+function setTrainingJobStatusCache(jobId: string, status: string): void {
+  if (trainingJobStatusCache.has(jobId)) {
+    trainingJobStatusCache.delete(jobId);
+  } else if (trainingJobStatusCache.size >= MAX_TRAINING_JOB_STATUS_CACHE_SIZE) {
+    const oldestKey = trainingJobStatusCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      trainingJobStatusCache.delete(oldestKey);
+    }
+  }
+  trainingJobStatusCache.set(jobId, status);
+}
+
+export function getTrainingJobStatusCacheSize(): number {
+  return trainingJobStatusCache.size;
+}
+
+export function clearTrainingJobStatusCache(): void {
+  trainingJobStatusCache.clear();
+}
+
+const AssetChangedEventSchema = z.object({
+  asset_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  version_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  issue_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  action: z.string().nullable().optional().transform((v) => v ?? undefined),
+});
+
+const DataJobUpdatedEventSchema = z.object({
+  id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  job_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  status: z.string().nullable().optional().transform((v) => v ?? undefined),
+  status_changed: z.boolean().optional(),
+  asset_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  target_asset_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  result_asset_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+  issue_id: z.string().nullable().optional().transform((v) => v ?? undefined),
+});
+
+const TERMINAL_JOB_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+
+export function invalidateActiveAssetWorkflowQueries(
+  qc: QueryClient,
+  wsId: string,
+  options?: { assetId?: string; issueId?: string; includeAllIssueAssets?: boolean },
+): void {
+  void qc.invalidateQueries({ queryKey: assetKeys.lists(wsId), refetchType: "active" });
+  if (options?.assetId) {
+    void qc.invalidateQueries({
+      queryKey: ["assets", wsId, "detail", options.assetId],
+      refetchType: "active",
+    });
+  } else {
+    void qc.invalidateQueries({
+      queryKey: assetKeys.workflows(wsId),
+      predicate: (query) => query.queryKey[5] === "workflow",
+      refetchType: "active",
+    });
+  }
+  if (options?.issueId) {
+    void qc.invalidateQueries({
+      queryKey: issueKeys.assets(wsId, options.issueId),
+      refetchType: "active",
+    });
+  } else if (options?.includeAllIssueAssets) {
+    void qc.invalidateQueries({
+      queryKey: issueKeys.all(wsId),
+      predicate: (query) => query.queryKey[2] === "detail" && query.queryKey[4] === "assets",
+      refetchType: "active",
+    });
+  }
+}
+
+export function onAssetChanged(
+  qc: QueryClient,
+  wsId: string,
+  raw: unknown,
+  schedule?: (key: string, fn: () => void) => void,
+): void {
+  const parsed = AssetChangedEventSchema.safeParse(raw ?? {});
+  const payload: Partial<z.infer<typeof AssetChangedEventSchema>> = parsed.success ? parsed.data : {};
+  const run = () => {
+    invalidateActiveAssetWorkflowQueries(qc, wsId, {
+      assetId: payload.asset_id,
+      issueId: payload.issue_id,
+      includeAllIssueAssets: !payload.issue_id,
+    });
+  };
+  if (schedule) {
+    schedule(`asset:changed:${wsId}:${payload.asset_id ?? "*"}:${payload.issue_id ?? "*"}`, run);
+  } else {
+    run();
+  }
+}
+
+export function onDataJobUpdated(
+  qc: QueryClient,
+  wsId: string,
+  raw: unknown,
+  schedule?: (key: string, fn: () => void) => void,
+): void {
+  const parsed = DataJobUpdatedEventSchema.safeParse(raw ?? {});
+  const payload: Partial<z.infer<typeof DataJobUpdatedEventSchema>> = parsed.success ? parsed.data : {};
+  const assetIds = Array.from(
+    new Set(
+      [payload.result_asset_id, payload.target_asset_id, payload.asset_id].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  );
+  const isTerminal = Boolean(payload.status && TERMINAL_JOB_STATUSES.has(payload.status));
+  const shouldRefreshAssets =
+    isTerminal ||
+    payload.status_changed === true ||
+    (!payload.status && (assetIds.length > 0 || Boolean(payload.issue_id)));
+
+  const run = () => {
+    void qc.invalidateQueries({ queryKey: dataProcessingKeys.all(wsId), refetchType: "active" });
+    void qc.invalidateQueries({ queryKey: annotationKeys.all(wsId), refetchType: "active" });
+    if (shouldRefreshAssets) {
+      if (assetIds.length === 0) {
+        invalidateActiveAssetWorkflowQueries(qc, wsId, {
+          issueId: payload.issue_id,
+        });
+      } else {
+        void qc.invalidateQueries({ queryKey: assetKeys.lists(wsId), refetchType: "active" });
+        for (const assetId of assetIds) {
+          void qc.invalidateQueries({
+            queryKey: ["assets", wsId, "detail", assetId],
+            refetchType: "active",
+          });
+        }
+        if (payload.issue_id) {
+          void qc.invalidateQueries({
+            queryKey: issueKeys.assets(wsId, payload.issue_id),
+            refetchType: "active",
+          });
+        }
+      }
+    }
+  };
+  if (schedule) {
+    schedule(`data_job:updated:${wsId}:${shouldRefreshAssets ? "assets" : "progress"}`, run);
+  } else {
+    run();
+  }
+}
+
 /** Merge the event summary, then fetch only metric/log rows past each cursor. */
-export function onTrainingJobUpdated(qc: QueryClient, wsId: string, raw: unknown): void {
+export function onTrainingJobUpdated(
+  qc: QueryClient,
+  wsId: string,
+  raw: unknown,
+  schedule?: (key: string, fn: () => void) => void,
+): void {
   const parsed = TrainingJobUpdatedSchema.safeParse(raw);
   if (!parsed.success) return;
   const payload = parsed.data;
@@ -187,9 +343,24 @@ export function onTrainingJobUpdated(qc: QueryClient, wsId: string, raw: unknown
   const isCurrentVersion = (job: TrainingJob) =>
     payload.version === undefined || job.version === 0 || payload.version >= job.version;
   const staleForAllCaches = payload.version !== undefined && knownJobs.length > 0 && knownJobs.every(job => !isCurrentVersion(job));
-  const terminalStatuses = new Set(["succeeded", "failed", "cancelled"]);
-  const statusChanged = Boolean(payload.status && knownJobs.some(job => isCurrentVersion(job) && payload.status !== job.status));
-  const terminal = Boolean(payload.status && terminalStatuses.has(payload.status) && !staleForAllCaches);
+  const previousColdStatus = trainingJobStatusCache.get(payload.job_id);
+  if (payload.status && !staleForAllCaches) {
+    setTrainingJobStatusCache(payload.job_id, payload.status);
+  }
+  const cacheStatusChanged = Boolean(payload.status && knownJobs.some(job => isCurrentVersion(job) && payload.status !== job.status));
+  const coldStatusChanged = Boolean(
+    knownJobs.length === 0 && payload.status && previousColdStatus !== undefined && previousColdStatus !== payload.status,
+  );
+  const firstColdObservation = Boolean(payload.status && knownJobs.length === 0 && previousColdStatus === undefined);
+  const terminal = Boolean(payload.status && TERMINAL_JOB_STATUSES.has(payload.status) && !staleForAllCaches);
+  const statusChanged =
+    payload.status_changed === false
+      ? false
+      : payload.status_changed === true || cacheStatusChanged || coldStatusChanged;
+  const shouldRefreshAssetWorkflow =
+    payload.status_changed === false
+      ? false
+      : !staleForAllCaches && (statusChanged || terminal || firstColdObservation);
   const patchJob = (current: TrainingJob) => isCurrentVersion(current) ? {
     ...current,
     ...(payload.status ? { status: payload.status } : {}),
@@ -213,6 +384,17 @@ export function onTrainingJobUpdated(qc: QueryClient, wsId: string, raw: unknown
       predicate: listPredicate,
       refetchType: "active",
     });
+  }
+  if (shouldRefreshAssetWorkflow) {
+    const issueId = payload.issue_id ?? undefined;
+    const run = () => {
+      invalidateActiveAssetWorkflowQueries(qc, wsId, { issueId });
+    };
+    if (schedule) {
+      schedule(`training_job:assets:${wsId}:${issueId ?? "*"}`, run);
+    } else {
+      run();
+    }
   }
   if (!staleForAllCaches && payload.last_metric_seq !== undefined) {
     const key = trainingKeys.sequence(wsId, payload.job_id, "metrics");
@@ -883,18 +1065,6 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
       },
-      asset: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: assetKeys.all(wsId) });
-      },
-      data_job: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) {
-          qc.invalidateQueries({ queryKey: dataProcessingKeys.all(wsId) });
-          qc.invalidateQueries({ queryKey: assetKeys.all(wsId) });
-          qc.invalidateQueries({ queryKey: annotationKeys.all(wsId) });
-        }
-      },
       project: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
@@ -952,6 +1122,7 @@ export function useRealtimeSync(
               return !!group && typeof group === "object" && "kind" in group && group.kind === "status";
             },
           });
+          invalidateActiveAssetWorkflowQueries(qc, wsId);
         }
       },
       pin: () => {
@@ -1122,6 +1293,8 @@ export function useRealtimeSync(
       // every message would flood the network. Specific chat handlers below
       // still receive it via ws.on() (a separate subscription channel).
       "task:message",
+      "asset:changed",
+      "data_job:updated",
       "training_job:updated",
       // task:completed / task:failed deliberately NOT here. They go through
       // both the task-prefix invalidate (refreshes the agent-task-snapshot
@@ -1141,9 +1314,19 @@ export function useRealtimeSync(
       if (refresh) debouncedRefresh(prefix, refresh);
     });
 
+    const unsubAssetChanged = ws.on("asset:changed", (payload) => {
+      const wsId = getCurrentWsId();
+      if (wsId) onAssetChanged(qc, wsId, payload, debouncedRefresh);
+    });
+
+    const unsubDataJobUpdated = ws.on("data_job:updated", (payload) => {
+      const wsId = getCurrentWsId();
+      if (wsId) onDataJobUpdated(qc, wsId, payload, debouncedRefresh);
+    });
+
     const unsubTrainingJobUpdated = ws.on("training_job:updated", (payload) => {
       const wsId = getCurrentWsId();
-      if (wsId) onTrainingJobUpdated(qc, wsId, payload);
+      if (wsId) onTrainingJobUpdated(qc, wsId, payload, debouncedRefresh);
     });
 
     // --- Specific event handlers (granular cache updates) ---
@@ -1172,6 +1355,9 @@ export function useRealtimeSync(
         if (issue.status) {
           onInboxIssueStatusChanged(qc, wsId, issue.id, issue.status);
         }
+        debouncedRefresh(`issue:assets:${wsId}`, () => {
+          invalidateActiveAssetWorkflowQueries(qc, wsId);
+        });
       }
     });
 
@@ -1179,7 +1365,12 @@ export function useRealtimeSync(
       const { issue } = p as IssueCreatedPayload;
       if (!issue) return;
       const wsId = getCurrentWsId();
-      if (wsId) onIssueCreated(qc, wsId, issue);
+      if (wsId) {
+        onIssueCreated(qc, wsId, issue);
+        debouncedRefresh(`issue:assets:${wsId}`, () => {
+          invalidateActiveAssetWorkflowQueries(qc, wsId);
+        });
+      }
     });
 
     const unsubIssueDeleted = ws.on("issue:deleted", (p) => {
@@ -1189,6 +1380,9 @@ export function useRealtimeSync(
       if (wsId) {
         onIssueDeleted(qc, wsId, issue_id);
         void onInboxIssueDeleted(qc, wsId, issue_id);
+        debouncedRefresh(`issue:assets:${wsId}`, () => {
+          invalidateActiveAssetWorkflowQueries(qc, wsId);
+        });
       }
     });
 
@@ -1888,7 +2082,10 @@ export function useRealtimeSync(
 
     return () => {
       unsubAny();
+      unsubAssetChanged();
+      unsubDataJobUpdated();
       unsubTrainingJobUpdated();
+      clearTrainingJobStatusCache();
       unsubIssueUpdated();
       unsubIssueCreated();
       unsubIssueDeleted();

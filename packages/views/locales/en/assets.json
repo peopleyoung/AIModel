@@ -356,5 +356,6 @@
   "collab_error_bad_request": "Invalid parameters or unsupported initial status. Please check your input.",
   "collab_error_quota_limit": "Workspace issue quota limit reached. Please upgrade or archive old issues.",
   "collab_error_archived": "This asset is archived and cannot create new collaboration issues.",
-  "collab_error_duplicate": "An active collaboration issue already exists for this asset version."
+  "collab_error_duplicate": "An active collaboration issue already exists for this asset version.",
+  "status_collaboration_issue_created": "Collaboration issue created"
 }

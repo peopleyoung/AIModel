@@ -356,5 +356,6 @@
   "collab_error_bad_request": "Paramètres invalides ou statut initial non pris en charge.",
   "collab_error_quota_limit": "Quota de tickets de l’espace de travail atteint.",
   "collab_error_archived": "Cet actif est archivé et ne peut pas créer de ticket collaboratif.",
-  "collab_error_duplicate": "Un ticket collaboratif actif existe déjà pour cette version."
+  "collab_error_duplicate": "Un ticket collaboratif actif existe déjà pour cette version.",
+  "status_collaboration_issue_created": "Ticket de collaboration créé"
 }

@@ -1441,5 +1441,28 @@
     "overview_close": "Close",
     "overview_empty": "No deliverables of this type.",
     "group_comment_by": "Comment by {{name}}"
+  },
+  "linked_assets": {
+    "title": "Linked assets",
+    "inputs": "Inputs",
+    "outputs": "Outputs",
+    "empty": "No linked assets",
+    "loading": "Loading linked assets…",
+    "load_error": "Failed to load linked assets",
+    "view_asset": "Open asset",
+    "kinds": {
+      "dataset": "Dataset",
+      "model": "Model",
+      "unknown": "Asset"
+    },
+    "sources": {
+      "asset_location": "Linked",
+      "asset_import_proposal": "Import",
+      "annotation_task": "Annotation",
+      "dataset_processing_job": "Data processing",
+      "training_job": "Training",
+      "evaluation_job": "Evaluation",
+      "conversion_job": "Conversion"
+    }
   }
 }

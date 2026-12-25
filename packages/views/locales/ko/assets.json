@@ -356,5 +356,6 @@
   "collab_error_bad_request": "매개변수가 잘못되었거나 지원되지 않는 초기 상태입니다.",
   "collab_error_quota_limit": "워크스페이스 이슈 한도에 도달했습니다.",
   "collab_error_archived": "보관된 자산에서는 새 협업 이슈를 생성할 수 없습니다.",
-  "collab_error_duplicate": "이 자산 버전에 이미 활성 협업 이슈가 존재합니다."
+  "collab_error_duplicate": "이 자산 버전에 이미 활성 협업 이슈가 존재합니다.",
+  "status_collaboration_issue_created": "협업 이슈 생성됨"
 }

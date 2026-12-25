@@ -128,6 +128,8 @@ export const issueKeys = {
     ] as const,
   detail: (wsId: string, id: string) =>
     [...issueKeys.all(wsId), "detail", id] as const,
+  assets: (wsId: string, issueId: string) =>
+    [...issueKeys.all(wsId), "detail", issueId, "assets"] as const,
   /** Resolve a bare issue identifier (e.g. "MUL-123") to an issue. */
   identifier: (wsId: string, identifier: string) =>
     [...issueKeys.all(wsId), "identifier", identifier] as const,
@@ -196,6 +198,15 @@ export const issueKeys = {
   sourceContextPreview: (wsId: string, anchorCommentId: string) =>
     ["source-context", "preview", wsId, anchorCommentId] as const,
 };
+
+export function issueAssetsOptions(wsId: string, issueId: string) {
+  return queryOptions({
+    queryKey: issueKeys.assets(wsId, issueId),
+    queryFn: () => api.getIssueAssets(issueId),
+    enabled: !!wsId && !!issueId,
+    staleTime: 30_000,
+  });
+}
 
 export function sourceContextPreviewOptions(
   wsId: string,

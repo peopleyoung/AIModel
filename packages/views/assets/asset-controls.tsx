@@ -45,6 +45,7 @@ export function useAssetLabels() {
     running: t($ => $.status_running),
     queued: t($ => $.status_queued),
     confirmed: t($ => $.status_confirmed),
+    collaboration_issue_created: t($ => $.status_collaboration_issue_created),
   };
   return (value: string, dimension?: "review") => dimension === "review" && value === "pending" ? t($ => $.review_pending) : labels[value] ?? t($ => $.unknown);
 }

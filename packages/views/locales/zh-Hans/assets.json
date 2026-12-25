@@ -310,7 +310,7 @@
   "collab_attach_parent": "挂载为父工单子任务",
   "collab_parent_issue": "父工单",
   "collab_parent_search_placeholder": "搜索父工单编号或标题...",
-  "collab_stage_label": "阶段序号 (Stage >= 1)",
+  "collab_stage_label": "阶段序号（从 1 开始）",
   "collab_stage_help": "子工单按阶段分组推进，当前阶段全部完成后将自动通知父工单负责人。",
   "collab_title_required": "请填写工单标题。",
   "collab_stage_invalid": "阶段序号必须为大于等于 1 的整数。",
@@ -356,5 +356,6 @@
   "collab_error_bad_request": "参数无效或初始工单状态不支持，请检查输入。",
   "collab_error_quota_limit": "工作区工单配额已达上限，请升级套餐或清理历史工单。",
   "collab_error_archived": "该资产已归档，无法发起新的协作工单。",
-  "collab_error_duplicate": "该资产版本已存在活跃协作工单，请勿重复创建。"
+  "collab_error_duplicate": "该资产版本已存在活跃协作工单，请勿重复创建。",
+  "status_collaboration_issue_created": "已发起协作工单"
 }

@@ -1394,5 +1394,28 @@
     "overview_close": "关闭",
     "overview_empty": "没有这类产物。",
     "group_comment_by": "{{name}} 的评论"
+  },
+  "linked_assets": {
+    "title": "关联资产",
+    "inputs": "输入资产",
+    "outputs": "产出资产",
+    "empty": "暂无关联资产",
+    "loading": "正在加载关联资产…",
+    "load_error": "关联资产加载失败",
+    "view_asset": "查看资产",
+    "kinds": {
+      "dataset": "数据集",
+      "model": "模型",
+      "unknown": "资产"
+    },
+    "sources": {
+      "asset_location": "发起绑定",
+      "asset_import_proposal": "导入产出",
+      "annotation_task": "标注任务",
+      "dataset_processing_job": "数据处理",
+      "training_job": "模型训练",
+      "evaluation_job": "模型评估",
+      "conversion_job": "模型转换"
+    }
   }
 }

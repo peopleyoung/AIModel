@@ -113,6 +113,7 @@ import { WakeupsSection } from "./wakeups-section";
 import { QuickActionsSection } from "./quick-actions-section";
 import { PluginPanelSection } from "../../plugins";
 import { PullRequestsSection } from "./pull-requests-section";
+import { IssueLinkedAssetsCard } from "./issue-linked-assets-card";
 import { useGitHubSettings } from "@multica/core/github";
 import { DeliverablesSection } from "./deliverables/deliverables-section";
 import { ChatProposals } from "../../chat/components/chat-proposals";
@@ -2933,6 +2934,9 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
         />
       )}
 
+      {/* Linked assets — stable input/output asset index for this issue. */}
+      {wsId && <IssueLinkedAssetsCard workspaceId={wsId} issueId={id} />}
+
       {/* Deliverables — the files this issue's comments delivered. Hidden
           while there are none. */}
       <DeliverablesSection files={deliverableFiles} onOpenOverview={openOverview} />
@@ -3533,6 +3537,10 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
               running={(commentTasks ?? []).some((task) => task.status === "running" || task.status === "dispatched")}
               className="mt-4 space-y-2 rounded-lg border bg-muted/30 p-3"
             />
+          )}
+
+          {isPeek && wsId && (
+            <IssueLinkedAssetsCard workspaceId={wsId} issueId={issue.id} compact />
           )}
 
           {/* Sub-issues — Linear-style */}

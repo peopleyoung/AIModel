@@ -1394,5 +1394,28 @@
     "overview_close": "닫기",
     "overview_empty": "이 유형의 산출물이 없습니다.",
     "group_comment_by": "{{name}}의 댓글"
+  },
+  "linked_assets": {
+    "title": "연결된 에셋",
+    "inputs": "입력 에셋",
+    "outputs": "출력 에셋",
+    "empty": "연결된 에셋이 없습니다",
+    "loading": "연결된 에셋 불러오는 중…",
+    "load_error": "연결된 에셋을 불러오지 못했습니다",
+    "view_asset": "에셋 열기",
+    "kinds": {
+      "dataset": "데이터셋",
+      "model": "모델",
+      "unknown": "에셋"
+    },
+    "sources": {
+      "asset_location": "연결됨",
+      "asset_import_proposal": "가져오기",
+      "annotation_task": "어노테이션",
+      "dataset_processing_job": "데이터 처리",
+      "training_job": "학습",
+      "evaluation_job": "평가",
+      "conversion_job": "변환"
+    }
   }
 }

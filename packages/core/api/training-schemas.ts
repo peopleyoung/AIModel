@@ -128,6 +128,7 @@ export interface TrainingWorkerRegistration { node_name: string; hostname?: stri
 
 export const TrainingJobUpdatedSchema = z.object({
   job_id: z.string().min(1), status: TrainingJobStatusSchema.optional(), version: count.optional(),
+  issue_id: nullableText.optional(), status_changed: z.boolean().optional(),
   progress_current: count.optional(), progress_total: count.optional(), progress_stage: text.optional(),
   current_epoch: count.optional(), total_epochs: count.optional(), last_metric_seq: count.optional(), last_log_seq: count.optional(), updated_at: text.optional(),
 });

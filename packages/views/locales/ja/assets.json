@@ -356,5 +356,6 @@
   "collab_error_bad_request": "パラメータが無効か、初期ステータスがサポートされていません。",
   "collab_error_quota_limit": "ワークスペースの課題上限に達しました。",
   "collab_error_archived": "このアセットはアーカイブ済みのため、新しい課題を作成できません。",
-  "collab_error_duplicate": "このアセットバージョンには既に進行中のコラボレーション課題があります。"
+  "collab_error_duplicate": "このアセットバージョンには既に進行中のコラボレーション課題があります。",
+  "status_collaboration_issue_created": "コラボイシュー作成済み"
 }

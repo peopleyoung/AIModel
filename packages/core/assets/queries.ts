@@ -3,8 +3,10 @@ import { api } from "../api";
 import type { AssetFileFilters, AssetFilters } from "./types";
 export const assetKeys = {
   all: (wsId: string) => ["assets", wsId] as const,
+  lists: (wsId: string) => ["assets", wsId, "list"] as const,
   list: (wsId: string, filters: AssetFilters, cursor: string, limit = 20) => ["assets", wsId, "list", filters, cursor, limit] as const,
   detail: (wsId: string, id: string, versionId = "") => ["assets", wsId, "detail", id, versionId] as const,
+  workflows: (wsId: string) => ["assets", wsId, "detail"] as const,
   workflow: (wsId: string, id: string, versionId = "", lineageDepth = 3, activityLimit = 50) =>
     ["assets", wsId, "detail", id, versionId, "workflow", lineageDepth, activityLimit] as const,
   filesSummary: (wsId: string, id: string, versionId: string) => ["assets", wsId, "detail", id, versionId, "files-summary"] as const,

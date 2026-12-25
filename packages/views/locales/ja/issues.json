@@ -1394,5 +1394,28 @@
     "overview_close": "閉じる",
     "overview_empty": "この種類の成果物はありません。",
     "group_comment_by": "{{name}} のコメント"
+  },
+  "linked_assets": {
+    "title": "関連アセット",
+    "inputs": "入力アセット",
+    "outputs": "出力アセット",
+    "empty": "関連アセットはありません",
+    "loading": "関連アセットを読み込み中…",
+    "load_error": "関連アセットの読み込みに失敗しました",
+    "view_asset": "アセットを開く",
+    "kinds": {
+      "dataset": "データセット",
+      "model": "モデル",
+      "unknown": "アセット"
+    },
+    "sources": {
+      "asset_location": "リンク済み",
+      "asset_import_proposal": "インポート",
+      "annotation_task": "アノテーション",
+      "dataset_processing_job": "データ処理",
+      "training_job": "学習",
+      "evaluation_job": "評価",
+      "conversion_job": "変換"
+    }
   }
 }
