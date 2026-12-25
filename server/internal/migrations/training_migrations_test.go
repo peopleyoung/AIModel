@@ -56,3 +56,46 @@ func TestTrainingMigrations(t *testing.T) {
 		}
 	}
 }
+
+func TestTrainingWorkerOnboardingMigrations(t *testing.T) {
+	versions := []int{746, 747, 748, 749}
+	createIndex := regexp.MustCompile(`(?is)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z0-9_]+)\s+ON\b.*;\s*$`)
+	for _, version := range versions {
+		files, err := filepath.Glob(filepath.Join(realMigrationsDir(t), fmt.Sprintf("%d_*.up.sql", version)))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("migration %d must have one up file, got %v (%v)", version, files, err)
+		}
+		up, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		down, err := os.ReadFile(strings.TrimSuffix(files[0], ".up.sql") + ".down.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		upper := strings.ToUpper(string(up))
+		if strings.Contains(upper, "REFERENCES") || strings.Contains(upper, "CASCADE") || strings.Contains(strings.ToUpper(string(down)), "CASCADE") {
+			t.Fatalf("migration %d introduces a foreign key or cascade", version)
+		}
+		if version == 746 {
+			for _, fragment := range []string{
+				"CREATE TABLE IF NOT EXISTS TRAINING_WORKER_ONBOARDING",
+				"ID UUID NOT NULL", "WORKSPACE_ID UUID NOT NULL", "MODE TEXT NOT NULL",
+				"STATE TEXT NOT NULL DEFAULT 'PENDING'", "TARGET_PORT INTEGER NOT NULL DEFAULT 22",
+				"STEPS JSONB NOT NULL DEFAULT '[]'::JSONB", "TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+			} {
+				if !strings.Contains(upper, fragment) {
+					t.Errorf("migration 746 missing %q", fragment)
+				}
+			}
+			if strings.Contains(upper, "CREATE INDEX") || strings.Contains(upper, "PRIMARY KEY") || strings.Contains(upper, "TIMESTAMP ") {
+				t.Error("migration 746 violates the table migration contract")
+			}
+			continue
+		}
+		match := createIndex.FindStringSubmatch(string(up))
+		if len(match) != 2 || strings.TrimSpace(strings.ToUpper(string(down))) != "DROP INDEX CONCURRENTLY IF EXISTS "+strings.ToUpper(match[1])+";" {
+			t.Fatalf("migration %d violates the concurrent index contract", version)
+		}
+	}
+}

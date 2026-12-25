@@ -22,6 +22,7 @@ const (
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"dataset_processing_job":             workspaceDelete,
 	"training_worker":                    workspaceDelete,
+	"training_worker_onboarding":         workspaceDelete,
 	"training_job":                       workspaceDelete,
 	"training_job_metric":                workspaceDelete,
 	"training_job_log":                   workspaceDelete,

@@ -17,6 +17,7 @@ services:
     ports: !reset []
     volumes:
       - backend_assets:/app/data/assets
+      - backend_training:/app/data/training
     environment:
       ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-}
       ASSET_STORAGE_LOCAL_DIR: ${ASSET_STORAGE_LOCAL_DIR:-/app/data/assets}
@@ -26,6 +27,12 @@ services:
       MODEL_INFERENCE_RUNNER_URL: ${MODEL_INFERENCE_RUNNER_URL:-http://infer-runner:8099}
       MODEL_INFERENCE_EXTERNAL_URL: ${MODEL_INFERENCE_EXTERNAL_URL:-}
       MODEL_INFERENCE_API_TOKEN: ${MODEL_INFERENCE_API_TOKEN:-}
+      TRAINING_PLATFORM_PUBLIC_URL: ${TRAINING_PLATFORM_PUBLIC_URL:-http://localhost:23000}
+      TRAINING_WORKER_DEFAULT_IMAGE: ${TRAINING_WORKER_DEFAULT_IMAGE:-multica/training-worker:latest}
+      TRAINING_RUNTIME_DEFAULT_IMAGE: ${TRAINING_RUNTIME_DEFAULT_IMAGE:-multica/yolo-training:latest}
+      TRAINING_IMAGE_BUNDLES_DIR: ${TRAINING_IMAGE_BUNDLES_DIR:-/app/data/training/images}
+      TRAINING_PRETRAINED_DIR: ${TRAINING_PRETRAINED_DIR:-/app/data/training/pretrained}
+      TRAINING_ONBOARDING_ALLOWED_CIDRS: ${TRAINING_ONBOARDING_ALLOWED_CIDRS:-}
     mem_limit: 2g
     cpus: 2
     healthcheck:
@@ -127,4 +134,5 @@ services:
 
 volumes:
   backend_assets:
+  backend_training:
   backend_nuwa:
