@@ -1020,9 +1020,15 @@ func (h *Handler) requireWorkspaceMember(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return db.Member{}, false
 	}
+	if r.Context().Err() != nil {
+		return db.Member{}, false
+	}
 
 	member, err := h.getWorkspaceMember(r.Context(), userID, workspaceID)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return db.Member{}, false
+		}
 		writeError(w, http.StatusNotFound, notFoundMsg)
 		return db.Member{}, false
 	}

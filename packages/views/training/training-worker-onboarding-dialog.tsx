@@ -484,7 +484,12 @@ export function TrainingWorkerOnboardingDialog({
       setCommandCopied(false);
       setReplaceConfirmation(false);
       setActiveId(null);
-      await submitOnboarding({ mode: "command", nodeName: nodeName.trim(), labels: {}, maxParallelJobs: 1 });
+      await submitOnboarding({
+        mode: "command",
+        nodeName: onboarding?.nodeName ?? nodeName.trim(),
+        labels: onboarding?.labels ?? {},
+        maxParallelJobs: onboarding?.maxParallelJobs ?? 1,
+      });
     } catch (error) {
       if (mountedRef.current && openRef.current && sessionGeneration.current === generation) setStatusError(describeOnboardingError(errorCode(error) ?? ""));
     } finally {
@@ -612,19 +617,19 @@ export function TrainingWorkerOnboardingDialog({
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <div className="space-y-1.5">
                 <label htmlFor="training-onboarding-host" className="text-caption font-medium">{t($ => $.onboarding_host_label)}</label>
-                <Input ref={targetHostRef} id="training-onboarding-host" name="targetHost" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="10.0.0.42" value={targetHost} onChange={event => setTargetHost(event.target.value)} aria-invalid={!!formErrors.targetHost} aria-describedby={formErrors.targetHost ? "training-onboarding-host-error" : undefined} disabled={busy} />
+                <Input ref={targetHostRef} id="training-onboarding-host" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="10.0.0.42" value={targetHost} onChange={event => setTargetHost(event.target.value)} aria-invalid={!!formErrors.targetHost} aria-describedby={formErrors.targetHost ? "training-onboarding-host-error" : undefined} disabled={busy} />
                 {formErrors.targetHost && <p id="training-onboarding-host-error" role="alert" aria-live="polite" className="text-caption text-destructive">{formErrors.targetHost === "required" ? t($ => $.onboarding_host_required) : t($ => $.onboarding_host_private_only)}</p>}
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="training-onboarding-port" className="text-caption font-medium">{t($ => $.onboarding_port_label)}</label>
-                <Input ref={targetPortRef} id="training-onboarding-port" name="targetPort" type="number" inputMode="numeric" min={1} max={65535} step={1} autoComplete="off" value={targetPort} onChange={event => setTargetPort(event.target.value)} aria-invalid={!!formErrors.targetPort} aria-describedby={formErrors.targetPort ? "training-onboarding-port-error" : undefined} disabled={busy} />
+                <Input ref={targetPortRef} id="training-onboarding-port" type="number" inputMode="numeric" min={1} max={65535} step={1} autoComplete="off" value={targetPort} onChange={event => setTargetPort(event.target.value)} aria-invalid={!!formErrors.targetPort} aria-describedby={formErrors.targetPort ? "training-onboarding-port-error" : undefined} disabled={busy} />
                 {formErrors.targetPort && <p id="training-onboarding-port-error" role="alert" aria-live="polite" className="text-caption text-destructive">{t($ => $.onboarding_port_invalid)}</p>}
               </div>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="training-onboarding-user" className="text-caption font-medium">{t($ => $.onboarding_ssh_user)}</label>
-              <Input ref={sshUserRef} id="training-onboarding-user" name="sshUser" type="text" autoComplete="off" spellCheck={false} value={sshUser} onChange={event => setSshUser(event.target.value)} aria-invalid={!!formErrors.sshUser} aria-describedby={formErrors.sshUser ? "training-onboarding-user-error" : undefined} disabled={busy} />
+              <Input ref={sshUserRef} id="training-onboarding-user" type="text" autoComplete="off" spellCheck={false} value={sshUser} onChange={event => setSshUser(event.target.value)} aria-invalid={!!formErrors.sshUser} aria-describedby={formErrors.sshUser ? "training-onboarding-user-error" : undefined} disabled={busy} />
               {formErrors.sshUser && <p id="training-onboarding-user-error" role="alert" aria-live="polite" className="text-caption text-destructive">{t($ => $.onboarding_ssh_user_required)}</p>}
             </div>
 
@@ -639,7 +644,7 @@ export function TrainingWorkerOnboardingDialog({
             {authMode === "password" ? <div className="space-y-1.5">
               <label htmlFor="training-onboarding-password" className="text-caption font-medium">{t($ => $.onboarding_ssh_password)}</label>
               <div className="flex gap-2">
-                <Input ref={passwordRef} id="training-onboarding-password" name="sshPassword" type={passwordVisible ? "text" : "password"} autoComplete="off" value={password} onChange={event => setPassword(event.target.value)} aria-invalid={!!formErrors.sshCredential} aria-describedby={formErrors.sshCredential ? "training-onboarding-credential-error" : undefined} disabled={busy} />
+                <Input ref={passwordRef} id="training-onboarding-password" type={passwordVisible ? "text" : "password"} autoComplete="off" value={password} onChange={event => setPassword(event.target.value)} aria-invalid={!!formErrors.sshCredential} aria-describedby={formErrors.sshCredential ? "training-onboarding-credential-error" : undefined} disabled={busy} />
                 <Button type="button" variant="outline" size="icon-sm" aria-label={passwordVisible ? t($ => $.onboarding_hide_secret) : t($ => $.onboarding_show_secret)} aria-pressed={passwordVisible} onClick={() => setPasswordVisible(visible => !visible)} disabled={busy}>
                   {passwordVisible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                 </Button>
@@ -648,9 +653,9 @@ export function TrainingWorkerOnboardingDialog({
             </div> : <div className="space-y-3">
               <div className="space-y-1.5">
                 <label htmlFor="training-onboarding-private-key" className="text-caption font-medium">{t($ => $.onboarding_private_key)}</label>
-                <Textarea ref={privateKeyRef} id="training-onboarding-private-key" name="sshPrivateKey" autoComplete="off" spellCheck={false} rows={5} value={privateKey} onChange={event => setPrivateKey(event.target.value)} aria-invalid={!!formErrors.sshCredential} aria-describedby={formErrors.sshCredential ? "training-onboarding-credential-error" : undefined} disabled={busy} className="font-mono text-caption" />
+                <Textarea ref={privateKeyRef} id="training-onboarding-private-key" autoComplete="off" spellCheck={false} rows={5} value={privateKey} onChange={event => setPrivateKey(event.target.value)} aria-invalid={!!formErrors.sshCredential} aria-describedby={formErrors.sshCredential ? "training-onboarding-credential-error" : undefined} disabled={busy} className="font-mono text-caption" />
                 <label htmlFor="training-onboarding-key-file" className="text-caption text-muted-foreground">{t($ => $.onboarding_private_key_file)}</label>
-                <Input id="training-onboarding-key-file" name="sshPrivateKeyFile" type="file" accept=".pem,.key,text/plain" autoComplete="off" disabled={busy} onChange={event => {
+                <Input id="training-onboarding-key-file" type="file" accept=".pem,.key,text/plain" autoComplete="off" disabled={busy} onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   if (!file) return;
                   void file.text().then(content => { setPrivateKey(content); setFormErrors(current => ({ ...current, sshCredential: undefined })); }).catch(() => setSubmissionError(t($ => $.onboarding_key_file_read_failed)));
@@ -660,7 +665,7 @@ export function TrainingWorkerOnboardingDialog({
               <div className="space-y-1.5">
                 <label htmlFor="training-onboarding-passphrase" className="text-caption font-medium">{t($ => $.onboarding_private_key_passphrase)}</label>
                 <div className="flex gap-2">
-                  <Input id="training-onboarding-passphrase" name="sshPrivateKeyPassphrase" type={passphraseVisible ? "text" : "password"} autoComplete="off" value={privateKeyPassphrase} onChange={event => setPrivateKeyPassphrase(event.target.value)} disabled={busy} />
+                  <Input id="training-onboarding-passphrase" type={passphraseVisible ? "text" : "password"} autoComplete="off" value={privateKeyPassphrase} onChange={event => setPrivateKeyPassphrase(event.target.value)} disabled={busy} />
                   <Button type="button" variant="outline" size="icon-sm" aria-label={passphraseVisible ? t($ => $.onboarding_hide_secret) : t($ => $.onboarding_show_secret)} aria-pressed={passphraseVisible} onClick={() => setPassphraseVisible(visible => !visible)} disabled={busy}>
                     {passphraseVisible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                   </Button>
@@ -670,7 +675,7 @@ export function TrainingWorkerOnboardingDialog({
 
             <div className="space-y-1.5">
               <label htmlFor="training-onboarding-node-name" className="text-caption font-medium">{t($ => $.onboarding_node_name_optional)}</label>
-              <Input ref={nodeNameRef} id="training-onboarding-node-name" name="nodeName" type="text" autoComplete="off" value={nodeName} onChange={event => setNodeName(event.target.value)} aria-invalid={!!formErrors.nodeName} aria-describedby={formErrors.nodeName ? "training-onboarding-node-name-error" : undefined} disabled={busy} />
+              <Input ref={nodeNameRef} id="training-onboarding-node-name" type="text" autoComplete="off" value={nodeName} onChange={event => setNodeName(event.target.value)} aria-invalid={!!formErrors.nodeName} aria-describedby={formErrors.nodeName ? "training-onboarding-node-name-error" : undefined} disabled={busy} />
               {formErrors.nodeName && <p id="training-onboarding-node-name-error" role="alert" aria-live="polite" className="text-caption text-destructive">{t($ => $.onboarding_node_name_too_long)}</p>}
             </div>
 
@@ -687,7 +692,7 @@ export function TrainingWorkerOnboardingDialog({
             <p className="rounded-lg bg-muted/30 p-3 text-caption text-muted-foreground">{t($ => $.onboarding_command_safety)}</p>
             <div className="space-y-1.5">
               <label htmlFor="training-onboarding-command-node-name" className="text-caption font-medium">{t($ => $.onboarding_node_name_optional)}</label>
-              <Input id="training-onboarding-command-node-name" name="nodeName" type="text" autoComplete="off" value={nodeName} onChange={event => setNodeName(event.target.value)} disabled={busy} />
+              <Input id="training-onboarding-command-node-name" type="text" autoComplete="off" value={nodeName} onChange={event => setNodeName(event.target.value)} disabled={busy} />
             </div>
             {submissionError && <p role="alert" aria-live="polite" className="text-caption text-destructive">{submissionError}</p>}
             <DialogFooter className="-mx-0 -mb-0 rounded-lg border p-3">
@@ -704,7 +709,7 @@ export function TrainingWorkerOnboardingDialog({
             <header className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3">
               <div className="min-w-0 space-y-1">
                 <p className="font-medium">{commandExpired ? t($ => $.onboarding_code_expired) : displayStateLabel}</p>
-                <p className="break-words text-caption text-muted-foreground">{onboarding.nodeName || onboarding.targetHost || t($ => $.onboarding_pending_target)}</p>
+                <p className="break-words text-caption text-muted-foreground">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
                 {onboarding.workerId && <p className="break-all text-caption text-muted-foreground"><span>{t($ => $.onboarding_worker_id)} </span><code translate="no">{onboarding.workerId}</code></p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && !workerOnline && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_exchange_success)}</p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && workerOnline && <p className="text-caption">{workerGpuCount === undefined ? t($ => $.onboarding_worker_online_status) : t($ => $.onboarding_worker_online_gpu_count, { count: workerGpuCount })}</p>}

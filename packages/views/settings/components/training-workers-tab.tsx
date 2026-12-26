@@ -167,7 +167,7 @@ export function TrainingWorkersTab() {
       {!!onboardings.data?.items.length && <ul className="space-y-2">
         {onboardings.data.items.slice(0, 5).map(onboarding => <li key={onboarding.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
           <div className="min-w-0">
-            <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || t($ => $.onboarding_pending_target)}</p>
+            <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
             <p className="text-caption text-muted-foreground">{onboarding.mode === "command" ? t($ => $.onboarding_mode_command) : t($ => $.onboarding_mode_ssh)} · {onboardingStateLabel(onboarding)}</p>
           </div>
           <Button type="button" size="sm" variant="outline" onClick={() => { setSelectedOnboardingId(onboarding.id); setOnboardingOpen(true); }}>{t($ => $.onboarding_view_status)}</Button>

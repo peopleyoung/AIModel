@@ -189,6 +189,42 @@ describe("TrainingWorkersTab", () => {
     await waitFor(() => expect(listOnboardings).toHaveBeenCalledTimes(2));
   });
 
+  it("distinguishes command history entries that have no node name or target host", async () => {
+    const unnamed = (id: string) => ({
+      id,
+      workspaceId: "workspace-1",
+      workerId: null,
+      mode: "command",
+      state: "pending",
+      targetHost: "",
+      targetPort: 0,
+      nodeName: "",
+      labels: {},
+      maxParallelJobs: 1,
+      hostDataDir: "/srv/aimodel/training",
+      currentStep: "",
+      steps: [],
+      detectedHardware: { gpus: [], orderedIndices: [], availableIndices: [], p2pMatrix: [], hostMemoryBytes: 0, diskFreeBytes: 0, p2pSummary: "", pretrainedCache: [], recentError: "" },
+      errorCode: "",
+      errorMessage: "",
+      bootstrapCodeExpiresAt: null,
+      containerLogsTail: "",
+      createdAt: "2026-12-24T23:45:00Z",
+      updatedAt: "2026-12-24T23:45:00Z",
+      finishedAt: "",
+    });
+    setApiInstance({
+      listTrainingWorkers: vi.fn(async () => ({ items: [] })),
+      listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [unnamed("worker-a-1111"), unnamed("worker-b-2222")] })),
+    } as unknown as ApiClient);
+    mount();
+
+    const history = await screen.findByRole("region", { name: "Recent onboarding attempts" });
+    expect(await within(history).findByText("Waiting for target node · worker-a")).toBeVisible();
+    expect(within(history).getByText("Waiting for target node · worker-b")).toBeVisible();
+    expect(within(history).getAllByText(/Waiting for target node ·/)).toHaveLength(2);
+  });
+
   it("updates a pending command to expired when its code reaches the expiry time", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
