@@ -15,10 +15,12 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -174,8 +176,9 @@ func (r *trainingOnboardingRemoteRun) cleanupRemote(cleanupContext context.Conte
 	downBudget := cleanupBudget * 4 / 5
 	rmBudget := cleanupBudget - downBudget
 	composePath := filepath.Join(r.hostDataDir, "deploy", "docker-compose.worker.yml")
+	envPath := filepath.Join(r.hostDataDir, "deploy", ".env.worker")
 	downContext, cancelDown := context.WithTimeout(cleanupContext, downBudget)
-	_, downErr := runTrainingRemote(downContext, r.client, "docker compose -f "+trainingShellQuote(composePath)+" down --remove-orphans")
+	_, downErr := runTrainingRemote(downContext, r.client, "docker compose -f "+trainingShellQuote(composePath)+" --env-file "+trainingShellQuote(envPath)+" down --remove-orphans")
 	cancelDown()
 	if downErr != nil {
 		slog.Warn("training onboarding remote compose cleanup failed", "workspace_id", r.workspaceID.String(), "onboarding_id", r.onboardingID.String(), "error", RedactTrainingText(downErr.Error()))
@@ -1106,7 +1109,7 @@ func (s *TrainingService) runTrainingWorkerOnboarding(ctx context.Context, row d
 		row.MaxParallelJobs = maxJobs
 	}
 	if row.NodeName == "" {
-		row.NodeName = RedactTrainingText(hostname)
+		row.NodeName = sanitizeTrainingOnboardingText(hostname, 120)
 	}
 	if err := s.updateOnboardingStep(ctx, &row, "register", "running", nil, nil); err != nil {
 		return err
@@ -1231,7 +1234,7 @@ func runTrainingRemote(ctx context.Context, client TrainingSSHClient, command st
 	select {
 	case result := <-sessionReady:
 		if result.err != nil {
-			return "", result.err
+			return "", redactTrainingRemoteError(result.err)
 		}
 		session = result.session
 	case <-ctx.Done():
@@ -1255,15 +1258,48 @@ func runTrainingRemote(ctx context.Context, client TrainingSSHClient, command st
 	select {
 	case result := <-done:
 		go func() { _ = session.Close() }()
-		return RedactTrainingText(string(result.output)), result.err
+		if result.err != nil {
+			return RedactTrainingText(string(result.output)), redactTrainingRemoteError(result.err)
+		}
+		return string(result.output), nil
 	case <-ctx.Done():
 		go func() { _ = session.Close() }()
 		return "", ctx.Err()
 	}
 }
 
+func redactTrainingRemoteError(err error) error {
+	if err == nil {
+		return err
+	}
+	message := RedactTrainingText(err.Error())
+	if message == "" {
+		message = "remote command failed"
+	}
+	return redactedTrainingRemoteError{cause: err, message: message}
+}
+
+type redactedTrainingRemoteError struct {
+	cause   error
+	message string
+}
+
+func (e redactedTrainingRemoteError) Error() string { return e.message }
+
+func (e redactedTrainingRemoteError) Unwrap() error { return e.cause }
+
 func trainingShellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func trainingComposeEnvValue(value string) (string, error) {
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return "", ErrTrainingOnboardingInvalidInput
+	}
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	value = strings.ReplaceAll(value, `$`, `$$`)
+	return `"` + value + `"`, nil
 }
 
 func writeTrainingRemoteFile(ctx context.Context, client TrainingSSHClient, filename string, content []byte) error {
@@ -1305,7 +1341,7 @@ func (s *TrainingService) trainingOnboardingPreflight(ctx context.Context, clien
 		return TrainingHardware{}, "", "", onboardingError("docker_unavailable", trainingOnboardingPreflightFailure("docker info", err))
 	}
 	runtimes, err := runTrainingRemote(ctx, client, "docker info --format '{{json .Runtimes}}'")
-	if err != nil || !strings.Contains(strings.ToLower(runtimes), "nvidia") {
+	if err != nil || !hasTrainingNVIDIARuntime(runtimes) {
 		return TrainingHardware{}, "", "", onboardingError("nvidia_container_toolkit_unavailable", trainingOnboardingPreflightFailure("nvidia runtime", err))
 	}
 	gpuOutput, err := runTrainingRemote(ctx, client, "nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free --format=csv,noheader,nounits")
@@ -1320,7 +1356,7 @@ func (s *TrainingService) trainingOnboardingPreflight(ctx context.Context, clien
 	if err != nil {
 		return TrainingHardware{}, "", "", onboardingError("hostname_failed", err)
 	}
-	hostname = strings.TrimSpace(hostname)
+	hostname = sanitizeTrainingOnboardingText(hostname, 255)
 	dockerGID, err := runTrainingRemote(ctx, client, "stat -c '%g' /var/run/docker.sock")
 	if err != nil {
 		return TrainingHardware{}, "", "", onboardingError("docker_socket_failed", err)
@@ -1341,12 +1377,27 @@ func (s *TrainingService) trainingOnboardingPreflight(ctx context.Context, clien
 	return hardware, hostname, dockerGID, nil
 }
 
+func hasTrainingNVIDIARuntime(output string) bool {
+	var runtimes map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(output), &runtimes); err != nil || runtimes == nil {
+		return false
+	}
+	for name := range runtimes {
+		if strings.EqualFold(name, "nvidia") {
+			return true
+		}
+	}
+	return false
+}
+
 func trainingOnboardingPreflightFailure(reason string, err error) error {
 	if err == nil {
 		return fmt.Errorf("%w: %s", ErrTrainingOnboardingPreflight, reason)
 	}
 	return errors.Join(ErrTrainingOnboardingPreflight, fmt.Errorf("%s: %w", reason, err))
 }
+
+const maxTrainingOnboardingGPUDevices = 16
 
 func parseTrainingSMI(raw string) TrainingHardware {
 	hardware := TrainingHardware{OrderedIndices: []int32{}, GPUs: []TrainingGPU{}, P2PMatrix: [][]bool{}}
@@ -1358,11 +1409,19 @@ func parseTrainingSMI(raw string) TrainingHardware {
 		index, indexErr := strconv.Atoi(strings.TrimSpace(parts[0]))
 		total, totalErr := strconv.ParseInt(strings.TrimSpace(parts[3]), 10, 64)
 		free, freeErr := strconv.ParseInt(strings.TrimSpace(parts[4]), 10, 64)
-		if indexErr != nil || totalErr != nil || freeErr != nil || strings.TrimSpace(parts[1]) == "" {
+		if indexErr != nil || totalErr != nil || freeErr != nil {
 			continue
 		}
+		uuid := sanitizeTrainingOnboardingText(parts[1], 128)
+		model := sanitizeTrainingOnboardingText(parts[2], 256)
+		if uuid == "" {
+			continue
+		}
+		if len(hardware.GPUs) >= maxTrainingOnboardingGPUDevices {
+			break
+		}
 		hardware.OrderedIndices = append(hardware.OrderedIndices, int32(index))
-		hardware.GPUs = append(hardware.GPUs, TrainingGPU{Index: int32(index), UUID: strings.TrimSpace(parts[1]), Model: strings.TrimSpace(parts[2]), MemoryBytes: total * 1024 * 1024, FreeMemoryBytes: free * 1024 * 1024})
+		hardware.GPUs = append(hardware.GPUs, TrainingGPU{Index: int32(index), UUID: uuid, Model: model, MemoryBytes: total * 1024 * 1024, FreeMemoryBytes: free * 1024 * 1024})
 	}
 	hardware.P2PMatrix = make([][]bool, len(hardware.GPUs))
 	for index := range hardware.P2PMatrix {
@@ -1370,6 +1429,29 @@ func parseTrainingSMI(raw string) TrainingHardware {
 		hardware.P2PMatrix[index][index] = true
 	}
 	return hardware
+}
+
+func sanitizeTrainingOnboardingText(value string, maxBytes int) string {
+	return truncateTrainingOnboardingText(strings.TrimSpace(RedactTrainingText(strings.TrimSpace(value))), maxBytes)
+}
+
+func truncateTrainingOnboardingText(value string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	value = strings.ToValidUTF8(value, "\uFFFD")
+	if len(value) <= maxBytes {
+		return value
+	}
+	end := 0
+	for end < len(value) {
+		_, size := utf8.DecodeRuneInString(value[end:])
+		if end+size > maxBytes {
+			break
+		}
+		end += size
+	}
+	return value[:end]
 }
 
 func availableTrainingDiskBytes(raw string) int64 {
@@ -1571,20 +1653,30 @@ func (s *TrainingService) startTrainingWorker(ctx context.Context, client Traini
 	for key, value := range labels {
 		labelParts = append(labelParts, key+"="+value)
 	}
-	envContent := strings.Join([]string{
-		"PLATFORM_BASE_URL=" + config.PlatformPublicURL,
-		"TRAINING_WORKER_IMAGE=" + config.WorkerImage,
-		"TRAINING_WORKER_ID=" + credential.Worker.ID.String(),
-		"TRAINING_WORKER_GENERATION=" + strconv.Itoa(int(credential.Worker.TokenGeneration)),
-		"TRAINING_WORKER_TOKEN=" + string(token),
-		"TRAINING_WORKER_NODE_NAME=" + row.NodeName,
-		"TRAINING_WORKER_LABELS=" + strings.Join(labelParts, ","),
-		"TRAINING_MAX_PARALLEL_JOBS=" + strconv.Itoa(int(row.MaxParallelJobs)),
-		"TRAINING_RUNTIME_IMAGE=" + config.RuntimeImage,
-		"TRAINING_HOST_DATA_DIR=" + row.HostDataDir,
-		"DOCKER_GID=" + dockerGID,
-		"TRAINING_ALLOW_NETWORK=false",
-	}, "\n") + "\n"
+	sort.Strings(labelParts)
+	envEntries := []struct{ key, value string }{
+		{key: "PLATFORM_BASE_URL", value: config.PlatformPublicURL},
+		{key: "TRAINING_WORKER_IMAGE", value: config.WorkerImage},
+		{key: "TRAINING_WORKER_ID", value: credential.Worker.ID.String()},
+		{key: "TRAINING_WORKER_GENERATION", value: strconv.Itoa(int(credential.Worker.TokenGeneration))},
+		{key: "TRAINING_WORKER_TOKEN", value: string(token)},
+		{key: "TRAINING_WORKER_NODE_NAME", value: row.NodeName},
+		{key: "TRAINING_WORKER_LABELS", value: strings.Join(labelParts, ",")},
+		{key: "TRAINING_MAX_PARALLEL_JOBS", value: strconv.Itoa(int(row.MaxParallelJobs))},
+		{key: "TRAINING_RUNTIME_IMAGE", value: config.RuntimeImage},
+		{key: "TRAINING_HOST_DATA_DIR", value: row.HostDataDir},
+		{key: "DOCKER_GID", value: dockerGID},
+		{key: "TRAINING_ALLOW_NETWORK", value: "false"},
+	}
+	envLines := make([]string, 0, len(envEntries))
+	for _, entry := range envEntries {
+		value, err := trainingComposeEnvValue(entry.value)
+		if err != nil {
+			return err
+		}
+		envLines = append(envLines, entry.key+"="+value)
+	}
+	envContent := strings.Join(envLines, "\n") + "\n"
 	if err := writeTrainingRemoteFile(ctx, client, composePath, []byte(standardTrainingWorkerCompose)); err != nil {
 		return err
 	}
@@ -1593,7 +1685,7 @@ func (s *TrainingService) startTrainingWorker(ctx context.Context, client Traini
 	if err := writeTrainingRemoteFile(ctx, client, envPath, envBytes); err != nil {
 		return err
 	}
-	_, err := runTrainingRemote(ctx, client, "docker compose -f "+trainingShellQuote(composePath)+" up -d")
+	_, err := runTrainingRemote(ctx, client, "docker compose -f "+trainingShellQuote(composePath)+" --env-file "+trainingShellQuote(envPath)+" up -d")
 	return err
 }
 
@@ -1630,7 +1722,8 @@ func (s *TrainingService) waitTrainingWorkerHeartbeat(ctx context.Context, clien
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline.C:
-			logs, _ := runTrainingRemote(context.Background(), client, "docker compose -f "+trainingShellQuote(filepath.Join(row.HostDataDir, "deploy", "docker-compose.worker.yml"))+" logs --tail=50 training-worker")
+			deployDir := filepath.Join(row.HostDataDir, "deploy")
+			logs, _ := runTrainingRemote(context.Background(), client, "docker compose -f "+trainingShellQuote(filepath.Join(deployDir, "docker-compose.worker.yml"))+" --env-file "+trainingShellQuote(filepath.Join(deployDir, ".env.worker"))+" logs --tail=50 training-worker")
 			row.ContainerLogsTail = RedactTrainingText(logs)
 			row.State = "failed"
 			row.ErrorCode = "heartbeat_timeout"

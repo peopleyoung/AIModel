@@ -114,7 +114,7 @@
   "onboarding_private_key_passphrase": "Private key passphrase (optional)",
   "onboarding_node_name_optional": "Node display name (optional)",
   "onboarding_node_name_too_long": "Use a display name of 120 bytes or fewer (about 40 Chinese characters).",
-  "onboarding_credential_safety": "Credentials are used only during this connection attempt. The platform does not save SSH passwords or private keys.",
+  "onboarding_credential_safety": "Credentials are used only during this connection attempt. The platform does not save SSH passwords or private keys. The first connection automatically trusts the target host key (TOFU).",
   "onboarding_start": "Start onboarding",
   "onboarding_starting": "Starting…",
   "onboarding_command_description": "Generate a single-use install command for the target node.",

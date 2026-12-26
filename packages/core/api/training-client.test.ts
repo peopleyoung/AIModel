@@ -124,10 +124,21 @@ describe("training client", () => {
       max_parallel_jobs: 1,
       ssh_user: "ubuntu",
       ssh_password: "ephemeral-secret",
+      trust_on_first_use: true,
     });
     expect(fetch.mock.calls[1]?.[1]?.signal).toBe(signal);
     expect(fetch.mock.calls[0]?.[1]?.signal).toBe(createController.signal);
     expect(fetch.mock.calls[3]?.[1]?.signal).toBe(signal);
+  });
+
+  it("omits trust_on_first_use from command-mode onboarding requests", async () => {
+    const fetch = respond({});
+    const client = new ApiClient("");
+    await ignoreMalformedResponse(client.createTrainingWorkerOnboarding(id, { mode: "command", nodeName: "GPU node" }));
+
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    expect(body.mode).toBe("command");
+    expect(body).not.toHaveProperty("trust_on_first_use");
   });
 
   it("uses exact /api routes, encoded path parameters, methods, and query parameters for training endpoints", async () => {

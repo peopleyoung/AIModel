@@ -715,12 +715,83 @@ func (s *TrainingService) AppendLogs(ctx context.Context, ws pgtype.UUID, c Trai
 var trainingSensitivePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(authorization|proxy-authorization)\s*:\s*(?:(?:bearer|basic)\s+)?[^\s,;]+`),
 	regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`),
-	regexp.MustCompile(`(?i)\b((?:[a-z0-9]+[_-])*(?:key|secret|password|passwd|pwd|token)["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`),
 	regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^/@\s:]+:)[^/@\s]+@`),
 	regexp.MustCompile(`(^|[\s"'=(])(?:/home/[^/\s]+|/root|/var/lib/[^/\s]+|/etc/[^/\s]+)(?:/[^\s"']*)?`),
 }
 
+var trainingSensitiveAssignmentPattern = regexp.MustCompile(`(?i)\b(((?:[a-z0-9]+[_-])*(?:key|secret|password|passwd|pwd|token))["']?\s*[=:]\s*)`)
+
+func redactTrainingSensitiveAssignments(text string) string {
+	var output strings.Builder
+	for {
+		lineEnd := strings.IndexByte(text, '\n')
+		line := text
+		if lineEnd >= 0 {
+			line = text[:lineEnd]
+		}
+		for len(line) > 0 {
+			match := trainingSensitiveAssignmentPattern.FindStringSubmatchIndex(line)
+			if match == nil {
+				output.WriteString(line)
+				break
+			}
+			output.WriteString(line[:match[1]])
+			isPassword := false
+			if len(match) >= 6 {
+				keyName := strings.ToLower(line[match[4]:match[5]])
+				isPassword = strings.HasSuffix(keyName, "password") || strings.HasSuffix(keyName, "passwd") || strings.HasSuffix(keyName, "pwd")
+			}
+			line = line[match[1]:]
+			if len(line) > 0 && (line[0] == '\'' || line[0] == '"') {
+				quote := line[0]
+				closingQuote := -1
+				for index := 1; index < len(line); index++ {
+					if line[index] == '\\' {
+						index++
+						continue
+					}
+					if line[index] == quote {
+						closingQuote = index
+						break
+					}
+				}
+				output.WriteString("[redacted]")
+				if closingQuote < 0 {
+					line = ""
+					continue
+				}
+				line = line[closingQuote+1:]
+				continue
+			}
+			output.WriteString("[redacted]")
+			if isPassword {
+				line = ""
+				continue
+			}
+			valueEnd := strings.IndexAny(line, " \t,;")
+			if valueEnd < 0 {
+				line = ""
+			} else if valueEnd == 0 {
+				output.WriteString(line)
+				line = ""
+			} else {
+				line = line[valueEnd:]
+			}
+		}
+		if lineEnd < 0 {
+			break
+		}
+		output.WriteByte('\n')
+		text = text[lineEnd+1:]
+		if text == "" {
+			break
+		}
+	}
+	return output.String()
+}
+
 func RedactTrainingText(text string) string {
+	text = redactTrainingSensitiveAssignments(text)
 	text = strings.Map(func(r rune) rune {
 		if r < 32 && r != '\n' && r != '\t' {
 			return -1
@@ -734,10 +805,8 @@ func RedactTrainingText(text string) string {
 		case 1:
 			text = pattern.ReplaceAllString(text, "Bearer [redacted]")
 		case 2:
-			text = pattern.ReplaceAllString(text, "${1}[redacted]")
-		case 3:
 			text = pattern.ReplaceAllString(text, "$1[redacted]@")
-		case 4:
+		case 3:
 			text = pattern.ReplaceAllString(text, "$1[redacted_path]")
 		}
 	}

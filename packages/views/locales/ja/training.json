@@ -114,7 +114,7 @@
   "onboarding_private_key_passphrase": "秘密鍵のパスフレーズ（任意）",
   "onboarding_node_name_optional": "ノード表示名（任意）",
   "onboarding_node_name_too_long": "表示名は 120 バイト以内（中国語で約 40 文字）にしてください。",
-  "onboarding_credential_safety": "認証情報は今回の接続処理だけに使用します。プラットフォームは SSH パスワードや秘密鍵を保存しません。",
+  "onboarding_credential_safety": "認証情報は今回の接続処理だけに使用します。プラットフォームは SSH パスワードや秘密鍵を保存しません。初回接続時に SSH ホストキーを自動的に信頼します（TOFU）。",
   "onboarding_start": "接続を開始",
   "onboarding_starting": "開始中…",
   "onboarding_command_description": "接続先ノード用の一度だけ使えるインストールコマンドを生成します。",

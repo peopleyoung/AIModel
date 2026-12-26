@@ -15,12 +15,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -106,10 +108,260 @@ func TestTrainingWorkerOnboardingViewIncludesBootstrapExpiryWithoutCredential(t 
 	}
 }
 
+func TestTrainingPlatformConfigKeepsPublicURLJSONFieldContract(t *testing.T) {
+	service := &TrainingService{Onboarding: TrainingOnboardingConfig{
+		PlatformPublicURL: "https://platform.test",
+		WorkerImage:       "registry.test/worker:stable",
+		RuntimeImage:      "registry.test/runtime:stable",
+	}}
+	config := service.TrainingPlatformConfig()
+	if config["platform_public_url"] != "https://platform.test" {
+		t.Fatalf("config platform_public_url = %#v", config["platform_public_url"])
+	}
+	if _, exists := config["platform_base_url"]; exists {
+		t.Fatal("config response contract must keep platform_public_url for the frontend schema")
+	}
+}
+
 func TestTrainingShellQuoteDoesNotAllowCommandInjection(t *testing.T) {
 	quoted := trainingShellQuote("/srv/aimodel/training; touch /tmp/should-not-exist")
 	if quoted != "'/srv/aimodel/training; touch /tmp/should-not-exist'" {
 		t.Fatalf("quoted path = %q", quoted)
+	}
+}
+
+func TestTrainingComposeEnvValueQuotesSpecialCharactersAndRejectsNewlines(t *testing.T) {
+	value, err := trainingComposeEnvValue(`node $HOME #1 'gpu' "quoted" \\data`)
+	if err != nil {
+		t.Fatalf("quote valid compose env value: %v", err)
+	}
+	if want := `"node $$HOME #1 'gpu' \"quoted\" \\\\data"`; value != want {
+		t.Fatalf("quoted compose env value = %q, want %q", value, want)
+	}
+	if _, err := trainingComposeEnvValue("node\nINJECTED=value"); !errors.Is(err, ErrTrainingOnboardingInvalidInput) {
+		t.Fatalf("newline env value returned %v, want ErrTrainingOnboardingInvalidInput", err)
+	}
+	if _, err := trainingComposeEnvValue("node\rINJECTED=value"); !errors.Is(err, ErrTrainingOnboardingInvalidInput) {
+		t.Fatalf("carriage return env value returned %v, want ErrTrainingOnboardingInvalidInput", err)
+	}
+}
+
+func TestTrainingComposeEnvValueMatchesPythonAndCompose(t *testing.T) {
+	values := []string{
+		`tail\`,
+		`abc\`,
+		`a\'b`,
+		`\\\\`,
+		`$HOME`,
+		`${VAR}`,
+		`a"b`,
+		`a'b`,
+		`two words # comment`,
+		"中文训练节点",
+	}
+
+	_, currentFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate service test source")
+	}
+	handlerSource, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "../handler/training_onboarding.go"))
+	if err != nil {
+		t.Fatalf("read Python bootstrap writer source: %v", err)
+	}
+	const helperStart = "def env_value(value):\n"
+	start := strings.Index(string(handlerSource), helperStart)
+	if start < 0 {
+		t.Fatal("Python env_value helper not found in bootstrap writer source")
+	}
+	endOffset := strings.Index(string(handlerSource[start:]), "\nworker_id = required_string")
+	if endOffset < 0 {
+		t.Fatal("Python env_value helper terminator not found in bootstrap writer source")
+	}
+	pythonScript := "import json, sys\n" + string(handlerSource[start:start+endOffset]) + "\nfor value in json.load(sys.stdin):\n    print(env_value(value))\n"
+	tempDir := t.TempDir()
+	pythonPath := filepath.Join(tempDir, "compose-env-check.py")
+	if err := os.WriteFile(pythonPath, []byte(pythonScript), 0600); err != nil {
+		t.Fatalf("write extracted Python env_value helper: %v", err)
+	}
+	inputJSON, err := json.Marshal(values)
+	if err != nil {
+		t.Fatalf("marshal test values for Python helper: %v", err)
+	}
+	pythonCommand := exec.Command("python3", pythonPath)
+	pythonCommand.Stdin = strings.NewReader(string(inputJSON))
+	pythonOutput, err := pythonCommand.CombinedOutput()
+	if err != nil {
+		t.Fatalf("execute extracted Python env_value helper: %v\n%s", err, pythonOutput)
+	}
+	pythonValues := strings.Split(strings.TrimSuffix(string(pythonOutput), "\n"), "\n")
+	if len(pythonValues) != len(values) {
+		t.Fatalf("Python helper returned %d values, want %d", len(pythonValues), len(values))
+	}
+	for _, invalid := range []string{"line\nINJECTED=value", "line\rINJECTED=value"} {
+		if _, err := trainingComposeEnvValue(invalid); !errors.Is(err, ErrTrainingOnboardingInvalidInput) {
+			t.Fatalf("Go helper accepted a newline value: %v", err)
+		}
+		invalidJSON, err := json.Marshal([]string{invalid})
+		if err != nil {
+			t.Fatalf("marshal invalid Python value: %v", err)
+		}
+		invalidCommand := exec.Command("python3", pythonPath)
+		invalidCommand.Stdin = strings.NewReader(string(invalidJSON))
+		if output, err := invalidCommand.CombinedOutput(); err == nil {
+			t.Fatalf("Python helper accepted a newline value and returned %q", output)
+		}
+	}
+
+	var envContent strings.Builder
+	var composeFile strings.Builder
+	composeFile.WriteString("services:\n  worker:\n    image: postgres:16-alpine\n    command: [\"sleep\", \"3600\"]\n    environment:\n")
+	for index, original := range values {
+		goValue, err := trainingComposeEnvValue(original)
+		if err != nil {
+			t.Fatalf("quote case %d: %v", index, err)
+		}
+		if pythonValues[index] != goValue {
+			t.Fatalf("Go/Python quote mismatch for case %d: Go %q, Python %q", index, goValue, pythonValues[index])
+		}
+		key := fmt.Sprintf("VALUE_%d", index)
+		envContent.WriteString(key + "=" + goValue + "\n")
+		fmt.Fprintf(&composeFile, "      %s: ${%s}\n", key, key)
+	}
+	envPath := filepath.Join(tempDir, ".env.worker")
+	composePath := filepath.Join(tempDir, "compose.yml")
+	if err := os.WriteFile(envPath, []byte(envContent.String()), 0600); err != nil {
+		t.Fatalf("write Compose env file: %v", err)
+	}
+	if err := os.WriteFile(composePath, []byte(composeFile.String()), 0600); err != nil {
+		t.Fatalf("write minimal Compose file: %v", err)
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker is unavailable")
+	}
+	if output, err := exec.Command("docker", "info", "--format", "{{.ServerVersion}}").CombinedOutput(); err != nil {
+		t.Skipf("Docker daemon is unavailable: %s", strings.TrimSpace(string(output)))
+	}
+	project := fmt.Sprintf("training-env-regression-%d-%d", os.Getpid(), time.Now().UnixNano())
+	composeArgs := []string{"compose", "--project-directory", tempDir, "--project-name", project, "--file", composePath, "--env-file", envPath}
+	composeOutput, err := exec.Command("docker", append(composeArgs, "config", "--format", "json")...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker compose config failed: %v\n%s", err, composeOutput)
+	}
+	var parsed struct {
+		Services map[string]struct {
+			Environment map[string]string `json:"environment"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(composeOutput, &parsed); err != nil {
+		t.Fatalf("decode docker compose config: %v\n%s", err, composeOutput)
+	}
+	if _, ok := parsed.Services["worker"]; !ok {
+		t.Fatalf("docker compose config omitted worker service: %s", composeOutput)
+	}
+	for index := range values {
+		key := fmt.Sprintf("VALUE_%d", index)
+		if _, ok := parsed.Services["worker"].Environment[key]; !ok {
+			t.Fatalf("docker compose config omitted %s", key)
+		}
+	}
+
+	defer func() {
+		cleanupOutput, cleanupErr := exec.Command("docker", append(composeArgs, "down", "--remove-orphans", "--volumes")...).CombinedOutput()
+		if cleanupErr != nil {
+			t.Errorf("clean up temporary Compose project: %v\n%s", cleanupErr, cleanupOutput)
+		}
+	}()
+	createOutput, err := exec.Command("docker", append(composeArgs, "create", "worker")...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("create temporary Compose container: %v\n%s", err, createOutput)
+	}
+	containerOutput, err := exec.Command("docker", append(composeArgs, "ps", "--all", "--quiet", "worker")...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("find temporary Compose container: %v\n%s", err, containerOutput)
+	}
+	containerID := strings.TrimSpace(string(containerOutput))
+	if containerID == "" {
+		t.Fatal("docker compose create returned no container ID")
+	}
+	inspectOutput, err := exec.Command("docker", "inspect", "--format", "{{json .Config.Env}}", containerID).CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect temporary Compose container environment: %v\n%s", err, inspectOutput)
+	}
+	var containerEnv []string
+	if err := json.Unmarshal(inspectOutput, &containerEnv); err != nil {
+		t.Fatalf("decode inspected container environment: %v\n%s", err, inspectOutput)
+	}
+	for index, original := range values {
+		key := fmt.Sprintf("VALUE_%d=", index)
+		found := false
+		for _, item := range containerEnv {
+			if strings.HasPrefix(item, key) {
+				if got := strings.TrimPrefix(item, key); got != original {
+					t.Fatalf("docker inspect %s = %q, want original bytes %q", strings.TrimSuffix(key, "="), got, original)
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("docker inspect environment is missing %s", strings.TrimSuffix(key, "="))
+		}
+	}
+}
+
+func TestTrainingOnboardingPreflightPreservesLongDockerRuntimeOutput(t *testing.T) {
+	var runtimeJSON strings.Builder
+	runtimeJSON.WriteByte('{')
+	for index := range 400 {
+		if index > 0 {
+			runtimeJSON.WriteByte(',')
+		}
+		fmt.Fprintf(&runtimeJSON, `"runtime_%03d":"%s"`, index, strings.Repeat("r", 20))
+	}
+	runtimeJSON.WriteString(`,"nvidia":{"path":"/usr/bin/nvidia-container-runtime"}}`)
+	longRuntimes := runtimeJSON.String()
+	if len(longRuntimes) <= 10_000 || strings.Index(longRuntimes, "nvidia") <= 3_000 {
+		t.Fatalf("fixture must exceed 10 KB and place nvidia after byte 3000, got len=%d index=%d", len(longRuntimes), strings.Index(longRuntimes, "nvidia"))
+	}
+	if !json.Valid([]byte(longRuntimes)) {
+		t.Fatal("runtime fixture is not valid JSON")
+	}
+
+	server := newMockTrainingSSHServer(t, "runtime-test-password", func(command string, _ []byte) (string, error) {
+		switch {
+		case command == "docker info":
+			return "docker ready", nil
+		case strings.Contains(command, ".Runtimes"):
+			return longRuntimes, nil
+		case strings.HasPrefix(command, "nvidia-smi "):
+			return "0, GPU-test, NVIDIA RTX 4090, 24576, 24000\n", nil
+		case command == "hostname":
+			return "gpu-node-e2e\n", nil
+		case strings.HasPrefix(command, "stat -c "):
+			return "999\n", nil
+		case strings.HasPrefix(command, "df -Pk "):
+			return "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda 2097152 0 2097152 0% /srv\n", nil
+		case strings.HasPrefix(command, "curl "):
+			return "ready", nil
+		default:
+			return "unexpected command", fmt.Errorf("unexpected SSH command %q", command)
+		}
+	})
+
+	config := &ssh.ClientConfig{User: "tester", Auth: []ssh.AuthMethod{ssh.Password("runtime-test-password")}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second}
+	client, err := server.dialer(context.Background(), server.address(), config)
+	if err != nil {
+		t.Fatalf("connect mock SSH server: %v", err)
+	}
+	defer client.Close()
+
+	service := &TrainingService{Onboarding: TrainingOnboardingConfig{PlatformPublicURL: "https://platform.test"}}
+	hardware, hostname, dockerGID, err := service.trainingOnboardingPreflight(context.Background(), client, "/srv/aimodel/training", "")
+	if err != nil {
+		t.Fatalf("preflight rejected nvidia runtime at byte %d of %d: %v", strings.Index(longRuntimes, "nvidia"), len(longRuntimes), err)
+	}
+	if hostname != "gpu-node-e2e" || dockerGID != "999" || len(hardware.GPUs) != 1 || hardware.GPUs[0].Model != "NVIDIA RTX 4090" {
+		t.Fatalf("preflight result = hostname %q, docker gid %q, hardware %#v", hostname, dockerGID, hardware)
 	}
 }
 
@@ -154,6 +406,16 @@ type trackingTrainingSSHClient struct {
 	once     sync.Once
 	sessions sync.WaitGroup
 }
+
+type newSessionFailureTrainingSSHClient struct {
+	err error
+}
+
+func (c newSessionFailureTrainingSSHClient) NewSession() (TrainingSSHSession, error) {
+	return nil, c.err
+}
+
+func (newSessionFailureTrainingSSHClient) Close() error { return nil }
 
 func (c *trackingTrainingSSHClient) NewSession() (TrainingSSHSession, error) {
 	session, err := c.inner.NewSession()
@@ -617,6 +879,43 @@ func defaultMockTrainingSSHHandler(command string, _ []byte) (string, error) {
 	}
 }
 
+func assertTrainingComposeCommandsUseEnvFile(t *testing.T, commands []string) {
+	t.Helper()
+	composeCount := 0
+	downIndex := -1
+	envRemovalIndex := -1
+	for index, command := range commands {
+		if !strings.Contains(command, "docker compose") {
+			if strings.Contains(command, "rm -f -- ") && strings.Contains(command, ".env.worker") && envRemovalIndex < 0 {
+				envRemovalIndex = index
+			}
+			continue
+		}
+		composeCount++
+		envFlagIndex := strings.Index(command, " --env-file '")
+		if envFlagIndex < 0 || !strings.Contains(command[envFlagIndex:], ".env.worker'") {
+			t.Errorf("docker compose command has no .env.worker: %q", command)
+			continue
+		}
+		for _, action := range []string{" up -d", " down --remove-orphans", " logs --tail=50"} {
+			if actionIndex := strings.Index(command, action); actionIndex >= 0 {
+				if envFlagIndex >= actionIndex {
+					t.Errorf("--env-file must precede compose action %q: %q", action, command)
+				}
+				if action == " down --remove-orphans" && downIndex < 0 {
+					downIndex = index
+				}
+			}
+		}
+	}
+	if composeCount == 0 {
+		t.Fatal("test did not exercise a docker compose command")
+	}
+	if downIndex >= 0 && envRemovalIndex >= 0 && downIndex >= envRemovalIndex {
+		t.Fatalf(".env.worker was removed before compose down: down=%d removal=%d", downIndex, envRemovalIndex)
+	}
+}
+
 func onboardingStepNames(t *testing.T, row db.TrainingWorkerOnboarding) map[string]string {
 	t.Helper()
 	var steps []TrainingOnboardingStep
@@ -659,6 +958,136 @@ func TestTrainingOnboardingMockSSHAllSixStepsSucceed(t *testing.T) {
 	}
 	if worker.State != "active" {
 		t.Fatalf("worker state = %s, want active", worker.State)
+	}
+	assertTrainingComposeCommandsUseEnvFile(t, mock.commandList())
+}
+
+func TestTrainingOnboardingPreflightSanitizesAndBoundsHostAndHardware(t *testing.T) {
+	service, pool, workspaceID := newTrainingOnboardingTestService(t)
+	var workerStateUpdated sync.Once
+	hostname := strings.Repeat("中", 30) + " password=hostname-secret " + strings.Repeat("H", 1400)
+	gpuModel := strings.Repeat("M", 500*1024) + " password=gpu-model-secret"
+	gpuUUID := "GPU secret=uuid-secret " + strings.Repeat("U", 180)
+	var gpuOutput strings.Builder
+	fmt.Fprintf(&gpuOutput, "0, %s, %s, 8192, 4096\n", gpuUUID, gpuModel)
+	for index := 1; index <= 65; index++ {
+		fmt.Fprintf(&gpuOutput, "%d, GPU-%d, Test GPU, 8192, 4096\n", index, index)
+	}
+	mock := newMockTrainingSSHServer(t, "ssh-password", func(command string, input []byte) (string, error) {
+		if strings.HasPrefix(command, "nvidia-smi --query-gpu") {
+			return gpuOutput.String(), nil
+		}
+		if command == "hostname" {
+			return hostname, nil
+		}
+		if strings.Contains(command, "docker compose") && strings.Contains(command, "up -d") {
+			workerStateUpdated.Do(func() {
+				_, _ = pool.Exec(context.Background(), "UPDATE training_worker SET state='active', last_heartbeat_at=now()")
+			})
+		}
+		return defaultMockTrainingSSHHandler(command, input)
+	})
+	service.Onboarding.SSHDialer = mock.dialer
+	actorID := pgtype.UUID{Bytes: [16]byte{61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76}, Valid: true}
+	row, _, err := service.CreateTrainingWorkerOnboarding(context.Background(), workspaceID, actorID, TrainingOnboardingRequest{
+		Mode: "ssh", TargetHost: "10.20.30.40", TargetPort: 22,
+		SSHUser: "tester", SSHPassword: "ssh-password", TrustOnFirstUse: true,
+		HostDataDir: "/srv/aimodel/mock", MaxParallelJobs: 1,
+	})
+	if err != nil {
+		t.Fatalf("create SSH onboarding: %v", err)
+	}
+	final := waitTrainingOnboardingTerminal(t, service, workspaceID, row.ID)
+	if final.State != "succeeded" {
+		t.Fatalf("onboarding state = %s, error=%s: %s", final.State, final.ErrorCode, final.ErrorMessage)
+	}
+	if len(hostname) < 1500 || len(final.NodeName) > 120 || !utf8.ValidString(final.NodeName) || strings.Contains(final.NodeName, "hostname-secret") {
+		t.Fatalf("fallback node name is unbounded or unsanitized: bytes=%d", len(final.NodeName))
+	}
+	var steps []TrainingOnboardingStep
+	if err := json.Unmarshal(final.Steps, &steps); err != nil {
+		t.Fatalf("decode onboarding steps: %v", err)
+	}
+	var preflightMetadata map[string]any
+	for _, step := range steps {
+		if step.Name == "preflight" {
+			preflightMetadata = step.Metadata
+			break
+		}
+	}
+	metadataHostname, ok := preflightMetadata["hostname"].(string)
+	if !ok || len(metadataHostname) > 255 || !utf8.ValidString(metadataHostname) || strings.Contains(metadataHostname, "hostname-secret") || !strings.Contains(metadataHostname, "[redacted]") {
+		t.Fatalf("preflight hostname metadata is unbounded or unsanitized: type=%T bytes=%d", preflightMetadata["hostname"], len(metadataHostname))
+	}
+
+	var hardware TrainingHardware
+	if err := json.Unmarshal(final.DetectedHardware, &hardware); err != nil {
+		t.Fatalf("decode detected hardware: %v", err)
+	}
+	if len(hardware.GPUs) != maxTrainingOnboardingGPUDevices {
+		t.Fatalf("detected %d GPUs, want the %d-device cap", len(hardware.GPUs), maxTrainingOnboardingGPUDevices)
+	}
+	if len(hardware.GPUs[0].Model) > 256 || !utf8.ValidString(hardware.GPUs[0].Model) || strings.Contains(hardware.GPUs[0].Model, "gpu-model-secret") {
+		t.Fatalf("GPU model is unbounded or unsanitized: bytes=%d", len(hardware.GPUs[0].Model))
+	}
+	if len(hardware.GPUs[0].UUID) > 128 || !utf8.ValidString(hardware.GPUs[0].UUID) || strings.Contains(hardware.GPUs[0].UUID, "uuid-secret") || !strings.Contains(hardware.GPUs[0].UUID, "[redacted]") {
+		t.Fatalf("GPU UUID is unbounded or unsanitized: bytes=%d", len(hardware.GPUs[0].UUID))
+	}
+}
+
+func TestStartTrainingWorkerWritesQuotedEnvFileAndPassesItToCompose(t *testing.T) {
+	var envMu sync.Mutex
+	var envContent string
+	mock := newMockTrainingSSHServer(t, "compose-env-password", func(command string, input []byte) (string, error) {
+		if strings.Contains(command, ".env.worker") && len(input) > 0 {
+			envMu.Lock()
+			envContent = string(input)
+			envMu.Unlock()
+		}
+		return defaultMockTrainingSSHHandler(command, input)
+	})
+	config := &ssh.ClientConfig{User: "tester", Auth: []ssh.AuthMethod{ssh.Password("compose-env-password")}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second}
+	client, err := mock.dialer(context.Background(), mock.address(), config)
+	if err != nil {
+		t.Fatalf("connect mock SSH server: %v", err)
+	}
+	defer client.Close()
+
+	workerID := pgtype.UUID{Bytes: [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, Valid: true}
+	service := &TrainingService{Onboarding: TrainingOnboardingConfig{
+		PlatformPublicURL: "https://platform.test/base $path",
+		WorkerImage:       "registry.test/worker:stable",
+		RuntimeImage:      "registry.test/runtime:stable",
+	}}
+	row := db.TrainingWorkerOnboarding{
+		HostDataDir:     "/srv/training data",
+		NodeName:        "gpu node #1 'quoted' \\ path",
+		Labels:          []byte(`{"zone":"e2e #1"}`),
+		MaxParallelJobs: 2,
+	}
+	credential := TrainingWorkerCredential{Worker: db.TrainingWorker{ID: workerID, TokenGeneration: 3}}
+	if err := service.startTrainingWorker(context.Background(), client, row, credential, []byte("worker-token-$HOME"), "998"); err != nil {
+		t.Fatalf("start worker over mock SSH: %v", err)
+	}
+	commands := mock.commandList()
+	assertTrainingComposeCommandsUseEnvFile(t, commands)
+	if !strings.Contains(strings.Join(commands, "\n"), "docker compose -f '/srv/training data/deploy/docker-compose.worker.yml' --env-file '/srv/training data/deploy/.env.worker' up -d") {
+		t.Fatalf("compose startup command did not use the quoted .env.worker path: %q", commands)
+	}
+
+	envMu.Lock()
+	gotEnv := envContent
+	envMu.Unlock()
+	for _, expected := range []string{
+		`PLATFORM_BASE_URL="https://platform.test/base $$path"`,
+		`TRAINING_WORKER_TOKEN="worker-token-$$HOME"`,
+		`TRAINING_WORKER_NODE_NAME="gpu node #1 'quoted' \\ path"`,
+		`TRAINING_WORKER_LABELS="zone=e2e #1"`,
+		`TRAINING_HOST_DATA_DIR="/srv/training data"`,
+	} {
+		if !strings.Contains(gotEnv, expected+"\n") {
+			t.Errorf("SSH .env.worker missing expected quoted value %s\n%s", expected, gotEnv)
+		}
 	}
 }
 
@@ -1527,6 +1956,28 @@ func TestTrainingOnboardingPreflightFailurePreservesContextCancellation(t *testi
 	}
 }
 
+func TestRunTrainingRemoteRedactsNewSessionErrorAndPreservesCause(t *testing.T) {
+	cause := errors.New("SSH session setup failed")
+	client := newSessionFailureTrainingSSHClient{err: fmt.Errorf("ssh_password=new-session-secret,secondpart: %w", cause)}
+	_, err := runTrainingRemote(context.Background(), client, "hostname")
+	if err == nil {
+		t.Fatal("runTrainingRemote succeeded after NewSession failed")
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("NewSession error cause was lost: %v", err)
+	}
+	for _, secret := range []string{"new-session-secret", "secondpart"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("NewSession error exposed %q: %v", secret, err)
+		}
+	}
+	cancelled := newSessionFailureTrainingSSHClient{err: fmt.Errorf("ssh_password=cancelled-session-secret: %w", context.Canceled)}
+	_, err = runTrainingRemote(context.Background(), cancelled, "hostname")
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "cancelled-session-secret") {
+		t.Fatalf("NewSession cancellation lost its cause or exposed its secret: %v", err)
+	}
+}
+
 func TestTrainingOnboardingMockSSHAuthenticationFailureDoesNotRegisterWorker(t *testing.T) {
 	service, pool, workspaceID := newTrainingOnboardingTestService(t)
 	mock := newMockTrainingSSHServer(t, "correct-password", defaultMockTrainingSSHHandler)
@@ -1594,6 +2045,7 @@ func TestTrainingOnboardingMockSSHHeartbeatTimeoutPersistsRedactedLogs(t *testin
 	if !strings.Contains(final.ContainerLogsTail, "Authorization: [redacted]") {
 		t.Fatalf("authorization header was not redacted: %q", final.ContainerLogsTail)
 	}
+	assertTrainingComposeCommandsUseEnvFile(t, mock.commandList())
 }
 
 func TestTrainingOnboardingCredentialsAreNeverPersistedAndByteSlicesClear(t *testing.T) {
@@ -1812,6 +2264,7 @@ func TestTrainingOnboardingCancelRevokesWorkerAndCleansRemoteCompose(t *testing.
 	if _, err := service.AuthenticateWorker(context.Background(), row.WorkerID, workerBefore.TokenGeneration, token); !errors.Is(err, ErrTrainingUnauthorized) {
 		t.Fatalf("old worker token authenticated after cancellation: %v", err)
 	}
+	assertTrainingComposeCommandsUseEnvFile(t, mock.commandList())
 }
 
 func TestTrainingOnboardingCancelRevokesBeforeBlockedRemoteDownTimesOut(t *testing.T) {
@@ -2264,6 +2717,12 @@ func TestTrainingOnboardingCommandExchangeRollsBackCodeOnValidationFailure(t *te
 	}
 	if !response.WorkerID.Valid || response.Token == "" {
 		t.Fatal("successful command exchange did not return worker credentials")
+	}
+	if response.PlatformBaseURL != service.Onboarding.PlatformPublicURL || response.WorkerImage != service.Onboarding.WorkerImage || response.RuntimeImage != service.Onboarding.RuntimeImage {
+		t.Fatalf("bootstrap response config fields = base %q, worker %q, runtime %q", response.PlatformBaseURL, response.WorkerImage, response.RuntimeImage)
+	}
+	if response.HostDataDir == "" || response.NodeName != "command-node" || response.Labels == nil || response.MaxParallelJobs < 1 || response.Generation < 1 {
+		t.Fatalf("bootstrap response is missing install-script fields: host=%q node=%q labels=%#v max_jobs=%d generation=%d", response.HostDataDir, response.NodeName, response.Labels, response.MaxParallelJobs, response.Generation)
 	}
 	current, err = service.Queries.GetTrainingWorkerOnboarding(context.Background(), db.GetTrainingWorkerOnboardingParams{WorkspaceID: workspaceID, ID: row.ID})
 	if err != nil {

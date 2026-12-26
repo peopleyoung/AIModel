@@ -114,7 +114,7 @@
   "onboarding_private_key_passphrase": "Phrase secrète de la clé privée (facultatif)",
   "onboarding_node_name_optional": "Nom d’affichage du nœud (facultatif)",
   "onboarding_node_name_too_long": "Le nom d’affichage ne peut pas dépasser 120 octets (environ 40 caractères chinois).",
-  "onboarding_credential_safety": "Les identifiants servent uniquement à cette connexion. La plateforme ne conserve pas les mots de passe SSH ni les clés privées.",
+  "onboarding_credential_safety": "Les identifiants servent uniquement à cette connexion. La plateforme ne conserve pas les mots de passe SSH ni les clés privées. Lors de la première connexion, la clé d’hôte SSH est automatiquement approuvée (TOFU).",
   "onboarding_start": "Démarrer la connexion",
   "onboarding_starting": "Démarrage…",
   "onboarding_command_description": "Générez une commande d’installation à usage unique pour le nœud cible.",

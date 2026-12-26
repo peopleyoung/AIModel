@@ -67,6 +67,72 @@ afterEach(() => {
 });
 
 describe("TrainingWorkerOnboardingDialog", () => {
+  async function fillValidSSHForm(user: ReturnType<typeof userEvent.setup>, targetHost = "10.0.0.42") {
+    await user.type(screen.getByRole("textbox", { name: "Target internal IP address" }), targetHost);
+    await user.type(screen.getByLabelText("SSH password"), "temporary-secret");
+    await user.type(screen.getByRole("textbox", { name: "Node display name (optional)" }), "gpu-node-e2e");
+  }
+
+  it.each(["click", "enter"] as const)("submits a valid SSH form through the browser %s flow without navigation", async submitMethod => {
+    const user = userEvent.setup();
+    const create = vi.fn(async () => onboarding());
+    installApi({ createTrainingWorkerOnboarding: create });
+    mount();
+    const initialURL = window.location.href;
+    const submitEvents: SubmitEvent[] = [];
+    const captureSubmit = (event: Event) => {
+      if (event.target instanceof HTMLFormElement) submitEvents.push(event as SubmitEvent);
+    };
+    document.addEventListener("submit", captureSubmit);
+    try {
+      await fillValidSSHForm(user);
+      const form = document.querySelector("form");
+      expect(form).not.toBeNull();
+      expect(form?.nodeName).toBe("FORM");
+      expect(form?.elements.namedItem("nodeName")).toBeNull();
+
+      if (submitMethod === "click") {
+        await user.click(screen.getByRole("button", { name: "Start onboarding" }));
+      } else {
+        await user.type(screen.getByLabelText("SSH password"), "{enter}");
+      }
+
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(submitEvents).toHaveLength(1);
+      expect(submitEvents[0]?.defaultPrevented).toBe(true);
+      expect(window.location.href).toBe(initialURL);
+      expect(create).toHaveBeenCalledWith("workspace-1", expect.objectContaining({ mode: "ssh", targetHost: "10.0.0.42", sshPassword: "temporary-secret", nodeName: "gpu-node-e2e" }), expect.any(AbortSignal));
+    } finally {
+      document.removeEventListener("submit", captureSubmit);
+    }
+  });
+
+  it.each([
+    { address: "8.8.8.8", label: "public IPv4" },
+    { address: "fc00::1", label: "IPv6" },
+    { address: "010.0.0.1", label: "IPv4 with a leading zero" },
+  ])("blocks $label addresses through both real form submit paths", async ({ address }) => {
+    for (const submitMethod of ["click", "enter"] as const) {
+      const user = userEvent.setup();
+      const create = vi.fn(async () => onboarding());
+      installApi({ createTrainingWorkerOnboarding: create });
+      mount();
+      const initialURL = window.location.href;
+      await fillValidSSHForm(user, address);
+
+      if (submitMethod === "click") {
+        await user.click(screen.getByRole("button", { name: "Start onboarding" }));
+      } else {
+        await user.type(screen.getByLabelText("SSH password"), "{enter}");
+      }
+
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(create).not.toHaveBeenCalled();
+      expect(window.location.href).toBe(initialURL);
+      cleanup();
+    }
+  });
+
   it("validates the selected credential, loads a local key file, and submits once", async () => {
     const user = userEvent.setup();
     let resolveCreate: () => void = () => {};
@@ -134,8 +200,8 @@ describe("TrainingWorkerOnboardingDialog", () => {
 
   it("shows, copies, expires, and replaces the one-time command", async () => {
     const user = userEvent.setup();
-    const first = onboarding({ mode: "command", state: "pending", bootstrapCodeExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), installCommand: "curl -fsSL 'https://platform.test/install.sh?code=one-time' | sudo bash" });
-    const second = onboarding({ id: "onboarding-2", mode: "command", state: "pending", bootstrapCodeExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), installCommand: "curl -fsSL 'https://platform.test/install.sh?code=second' | sudo bash" });
+    const first = onboarding({ mode: "command", state: "pending", nodeName: "gpu-node-command", labels: { zone: "e2e" }, maxParallelJobs: 3, bootstrapCodeExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), installCommand: "curl -fsSL 'https://platform.test/install.sh?code=one-time' | sudo bash" });
+    const second = onboarding({ id: "onboarding-2", mode: "command", state: "pending", nodeName: "gpu-node-command", labels: { zone: "e2e" }, maxParallelJobs: 3, bootstrapCodeExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), installCommand: "curl -fsSL 'https://platform.test/install.sh?code=second' | sudo bash" });
     const statusView = (value: ReturnType<typeof onboarding>) => {
       const status = { ...value };
       delete status.installCommand;
@@ -150,6 +216,7 @@ describe("TrainingWorkerOnboardingDialog", () => {
     try {
       const mounted = mount();
       await user.click(screen.getByRole("button", { name: "Command-line setup" }));
+      await user.type(screen.getByRole("textbox", { name: "Node display name (optional)" }), "gpu-node-command");
       await user.click(screen.getByRole("button", { name: "Generate install command" }));
       expect(await screen.findByText(/code=one-time/)).toBeVisible();
       expect(mounted.client.getQueryData<{ installCommand?: string }>(trainingKeys.onboarding("workspace-1", "onboarding-1"))?.installCommand).toBeUndefined();
@@ -166,6 +233,7 @@ describe("TrainingWorkerOnboardingDialog", () => {
       await waitFor(() => expect(cancel).toHaveBeenCalledWith("workspace-1", "onboarding-1"));
       expect(await screen.findByText(/code=second/)).toBeVisible();
       expect(create).toHaveBeenCalledTimes(2);
+      expect(create).toHaveBeenNthCalledWith(2, "workspace-1", expect.objectContaining({ mode: "command", nodeName: "gpu-node-command", labels: { zone: "e2e" }, maxParallelJobs: 3 }), expect.any(AbortSignal));
     } finally {
       if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
       else Reflect.deleteProperty(navigator, "clipboard");
@@ -372,7 +440,7 @@ describe("TrainingWorkerOnboardingDialog", () => {
     expect(screen.getByRole("textbox", { name: "SSH username" })).toHaveValue("root");
     expect(screen.getByLabelText("SSH password")).toHaveValue("temporary-secret");
     expect(screen.getByRole("textbox", { name: "Node display name (optional)" })).toHaveValue("gpu-node");
-    expect(screen.getByText("Credentials are used only during this connection attempt. The platform does not save SSH passwords or private keys.")).toBeVisible();
+    expect(screen.getByText("Credentials are used only during this connection attempt. The platform does not save SSH passwords or private keys. The first connection automatically trusts the target host key (TOFU).")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Start onboarding" }));
     await waitFor(() => expect(get).toHaveBeenCalledWith("workspace-1", "onboarding-retry", expect.anything()));
@@ -466,6 +534,6 @@ describe("TrainingWorkerOnboardingDialog", () => {
     mount(undefined, "zh-Hans");
     expect(screen.getByRole("heading", { name: "接入训练节点" })).toBeVisible();
     expect(screen.getByRole("button", { name: "SSH 自动接入" })).toBeVisible();
-    expect(screen.getByText("凭据仅用于本次接入过程。平台不会保存 SSH 密码或私钥。" )).toBeVisible();
+    expect(screen.getByText("凭据仅用于本次接入过程。平台不会保存 SSH 密码或私钥。首次连接会自动信任目标主机密钥（TOFU）。")).toBeVisible();
   });
 });

@@ -1078,6 +1078,7 @@ export class ApiClient {
       ...(input.sshPassword !== undefined ? { ssh_password: input.sshPassword } : {}),
       ...(input.sshPrivateKey !== undefined ? { ssh_private_key: input.sshPrivateKey } : {}),
       ...(input.sshPrivateKeyPassphrase !== undefined ? { ssh_private_key_passphrase: input.sshPrivateKeyPassphrase } : {}),
+      ...(input.mode === "ssh" ? { trust_on_first_use: true } : {}),
     };
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding`, training.TrainingWorkerOnboardingSchema, { method: "POST", body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   }

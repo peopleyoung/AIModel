@@ -114,7 +114,7 @@
   "onboarding_private_key_passphrase": "私钥口令（可选）",
   "onboarding_node_name_optional": "节点显示名称（可选）",
   "onboarding_node_name_too_long": "显示名称不能超过 120 字节（中文约 40 字）。",
-  "onboarding_credential_safety": "凭据仅用于本次接入过程。平台不会保存 SSH 密码或私钥。",
+  "onboarding_credential_safety": "凭据仅用于本次接入过程。平台不会保存 SSH 密码或私钥。首次连接会自动信任目标主机密钥（TOFU）。",
   "onboarding_start": "开始接入",
   "onboarding_starting": "正在启动…",
   "onboarding_command_description": "为目标节点生成仅可使用一次的安装命令。",

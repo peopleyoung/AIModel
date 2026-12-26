@@ -816,6 +816,62 @@ func trainingWorkerAuthStatus(h *Handler, id pgtype.UUID, generation int32, toke
 	return response.Code
 }
 
+func TestTrainingWorkerAuthRejectsMissingWorkerIdentityAsUnauthorized(t *testing.T) {
+	h := &Handler{Training: &service.TrainingService{}}
+	validID := uuid.NewString()
+	for _, testCase := range []struct {
+		name          string
+		id            string
+		gen           string
+		authorization string
+	}{
+		{name: "missing worker id"},
+		{name: "malformed worker id", id: "not-a-uuid"},
+		{name: "missing generation", id: validID, authorization: "Bearer token"},
+		{name: "missing bearer token", id: validID, gen: "1"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/api/training-workers/v1/pretrained/manifest", nil)
+			if testCase.id != "" {
+				request.Header.Set("X-Training-Worker-ID", testCase.id)
+			}
+			if testCase.gen != "" {
+				request.Header.Set("X-Training-Worker-Generation", testCase.gen)
+			}
+			if testCase.authorization != "" {
+				request.Header.Set("Authorization", testCase.authorization)
+			}
+			response := httptest.NewRecorder()
+			called := false
+			h.TrainingWorkerAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "training_unauthorized") {
+				t.Fatalf("auth response = %d %s, want 401 training_unauthorized", response.Code, response.Body.String())
+			}
+			if called {
+				t.Fatal("pretrained handler ran before worker authentication")
+			}
+		})
+	}
+}
+
+func TestTrainingWorkerAuthRejectsGenerationInt32Overflow(t *testing.T) {
+	h := &Handler{Training: &service.TrainingService{}}
+	request := httptest.NewRequest(http.MethodGet, "/api/training-workers/v1/pretrained/manifest", nil)
+	request.Header.Set("X-Training-Worker-ID", uuid.NewString())
+	request.Header.Set("X-Training-Worker-Generation", "4294967297")
+	request.Header.Set("Authorization", "Bearer token")
+	response := httptest.NewRecorder()
+	called := false
+	h.TrainingWorkerAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "training_unauthorized") {
+		t.Fatalf("overflow generation response = %d %s, want 401 training_unauthorized", response.Code, response.Body.String())
+	}
+	if called {
+		t.Fatal("pretrained handler ran with an overflowing token generation")
+	}
+}
+
 func trainingExecutionAuthStatus(h *Handler, jobID pgtype.UUID, token string) int {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	routeContext := chi.NewRouteContext()

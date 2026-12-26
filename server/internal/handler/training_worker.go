@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -151,12 +152,14 @@ func (h *Handler) TrainingWorkerAuth(next http.Handler) http.Handler {
 			writeError(w, 503, "training service unavailable")
 			return
 		}
-		id, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-Training-Worker-ID"), "worker_id")
-		if !ok {
+		parsedID, err := uuid.Parse(strings.TrimSpace(r.Header.Get("X-Training-Worker-ID")))
+		if err != nil {
+			writeErrorCode(w, http.StatusUnauthorized, "training_unauthorized", "worker credentials are invalid")
 			return
 		}
+		id := pgtype.UUID{Bytes: [16]byte(parsedID), Valid: true}
 		generation, e := strconv.Atoi(r.Header.Get("X-Training-Worker-Generation"))
-		if e != nil || generation < 1 {
+		if e != nil || generation < 1 || generation > math.MaxInt32 {
 			writeErrorCode(w, 401, "training_unauthorized", "worker credentials are invalid")
 			return
 		}
@@ -167,7 +170,7 @@ func (h *Handler) TrainingWorkerAuth(next http.Handler) http.Handler {
 		}
 		worker, e := h.Training.AuthenticateWorker(r.Context(), id, int32(generation), strings.TrimSpace(auth[7:]))
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), trainingWorkerContextKey{}, trainingWorkerIdentity{Worker: worker})))
@@ -191,7 +194,7 @@ func (h *Handler) TrainingExecutionAuth(next http.Handler) http.Handler {
 		token := strings.TrimSpace(r.Header.Get("X-Training-Execution-Token"))
 		job, err := h.Training.AuthenticateTrainingExecution(r.Context(), jobID, token)
 		if err != nil {
-			trainingHTTPError(w, err)
+			trainingHTTPError(w, err, r)
 			return
 		}
 		worker, err := h.Training.Queries.GetTrainingWorker(r.Context(), db.GetTrainingWorkerParams{WorkspaceID: job.WorkspaceID, ID: job.WorkerID})
@@ -243,7 +246,7 @@ func (h *Handler) TrainingWorkerHeartbeat(w http.ResponseWriter, r *http.Request
 	}
 	out, e := s.Heartbeat(r.Context(), worker.WorkspaceID, worker.ID, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, publicTrainingWorker(out))
@@ -264,7 +267,7 @@ func (h *Handler) TrainingWorkerClaim(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, publicTrainingClaim(out))
@@ -285,7 +288,7 @@ func (h *Handler) TrainingWorkerLease(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.RenewLease(r.Context(), claimWorkspace(r, claim), claim)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, safeWorkerJob(out))
@@ -312,7 +315,7 @@ func (h *Handler) TrainingWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.AppendProgress(r.Context(), claimWorkspace(r, claim), claim, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, safeWorkerJob(out))
@@ -339,7 +342,7 @@ func (h *Handler) TrainingWorkerMetrics(w http.ResponseWriter, r *http.Request) 
 	}
 	out, e := s.AppendMetrics(r.Context(), claimWorkspace(r, claim), claim, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, safeWorkerJob(out))
@@ -366,7 +369,7 @@ func (h *Handler) TrainingWorkerLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.AppendLogs(r.Context(), claimWorkspace(r, claim), claim, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, safeWorkerJob(out))
@@ -388,7 +391,7 @@ func (h *Handler) TrainingWorkerDatasetManifest(w http.ResponseWriter, r *http.R
 	token := strings.TrimSpace(r.Header.Get("X-Training-Execution-Token"))
 	out, e := s.DatasetManifest(r.Context(), worker.WorkspaceID, job, token)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	for i := range out.Files {
@@ -418,7 +421,7 @@ func (h *Handler) TrainingWorkerDatasetFile(w http.ResponseWriter, r *http.Reque
 	token := strings.TrimSpace(r.Header.Get("X-Training-Execution-Token"))
 	body, size, e := s.OpenDatasetFile(r.Context(), worker.WorkspaceID, job, file, token, nil)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	defer func() { _ = body.Close() }()
@@ -436,7 +439,7 @@ func (h *Handler) TrainingWorkerDatasetFile(w http.ResponseWriter, r *http.Reque
 		_ = body.Close()
 		body, _, e = s.OpenDatasetFile(r.Context(), worker.WorkspaceID, job, file, token, span)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		start = parsed.Offset
@@ -478,7 +481,7 @@ func (h *Handler) TrainingWorkerOutputSession(w http.ResponseWriter, r *http.Req
 	}
 	out, e := s.BeginArtifactUpload(r.Context(), worker.WorkspaceID, claim, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 201, out)
@@ -521,7 +524,7 @@ func (h *Handler) TrainingWorkerOutputPart(w http.ResponseWriter, r *http.Reques
 	digest := r.Header.Get("X-Training-Part-SHA256")
 	part, e := s.WriteArtifactPart(r.Context(), worker.WorkspaceID, claim, upload, int32(number), r.ContentLength, digest, r.Header.Get("Content-Range"), io.LimitReader(r.Body, (64<<20)+1))
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, part)
@@ -556,7 +559,7 @@ func (h *Handler) TrainingWorkerOutputComplete(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if _, e := s.CompleteArtifacts(r.Context(), worker.WorkspaceID, claim, id); e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"complete": true})
@@ -587,7 +590,7 @@ func (h *Handler) TrainingWorkerComplete(w http.ResponseWriter, r *http.Request)
 	}
 	out, e := s.CompleteJob(r.Context(), worker.WorkspaceID, claim, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, safeWorkerJob(out))
