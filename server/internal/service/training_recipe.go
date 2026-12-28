@@ -265,14 +265,19 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 				continue
 			}
 			used := make([]int32, 0, len(active))
+			usedCPU := int32(0)
 			for _, job := range active {
 				used = append(used, job.AllocatedGpuIndices...)
+				var activeRecipe trainingrecipe.Recipe
+				if json.Unmarshal(job.Recipe, &activeRecipe) == nil {
+					usedCPU += trainingRequestedCPU(activeRecipe)
+				}
 			}
 			var hw TrainingHardware
 			var labels map[string]string
 			_ = json.Unmarshal(worker.Hardware, &hw)
 			_ = json.Unmarshal(worker.Labels, &labels)
-			if _, _, ok := allocateTrainingGPUs(hw, used, r, labels); ok {
+			if _, _, ok := allocateTrainingResources(hw, used, usedCPU, r, labels); ok {
 				matching++
 			}
 		}
@@ -285,7 +290,11 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 	out.Manifest = manifest
 	out.DatasetManifestDigest = actual
 	out.SplitManifestDigest = manifest.SplitManifestDigest
-	out.Estimate = TrainingEstimate{GPUMemoryBytes: trainingMinMemory(r), CPUCount: 4 * r.Resources.GPUCount, DiskBytes: size*2 + (1 << 30), TimeoutSeconds: r.Resources.TimeoutSeconds, MatchingWorkers: matching}
+	cpuCount := r.Resources.CPUCount
+	if cpuCount == 0 {
+		cpuCount = 4 * r.Resources.GPUCount
+	}
+	out.Estimate = TrainingEstimate{GPUMemoryBytes: trainingMinMemory(r), CPUCount: cpuCount, DiskBytes: size*2 + (1 << 30), TimeoutSeconds: r.Resources.TimeoutSeconds, MatchingWorkers: matching}
 	return out, nil
 }
 

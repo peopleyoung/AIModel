@@ -186,6 +186,7 @@ export function TrainingWorkerOnboardingDialog({
   const workerGpuCount = workerQuery.data && workerQuery.data.hardware.gpus.length > 0
     ? workerQuery.data.hardware.gpus.length
     : workerQuery.data && workerQuery.data.gpu_count > 0 ? workerQuery.data.gpu_count : undefined;
+  const workerComputeType = workerQuery.data?.hardware.compute_type || (workerGpuCount === undefined ? "cpu" : "gpu");
 
   useEffect(() => {
     mountedRef.current = true;
@@ -712,7 +713,7 @@ export function TrainingWorkerOnboardingDialog({
                 <p className="break-words text-caption text-muted-foreground">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
                 {onboarding.workerId && <p className="break-all text-caption text-muted-foreground"><span>{t($ => $.onboarding_worker_id)} </span><code translate="no">{onboarding.workerId}</code></p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && !workerOnline && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_exchange_success)}</p>}
-                {onboarding.mode === "command" && onboarding.state === "succeeded" && workerOnline && <p className="text-caption">{workerGpuCount === undefined ? t($ => $.onboarding_worker_online_status) : t($ => $.onboarding_worker_online_gpu_count, { count: workerGpuCount })}</p>}
+                {onboarding.mode === "command" && onboarding.state === "succeeded" && workerOnline && <p className="text-caption">{workerComputeType === "cpu" || workerGpuCount === undefined ? t($ => $.onboarding_worker_online_status) : t($ => $.onboarding_worker_online_gpu_count, { count: workerGpuCount })}</p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && !workerOnline && workerWaitTimedOutId === workerWaitTrackingId && <div className="space-y-2">
                   <p role="status" className="text-caption text-destructive">{t($ => $.onboarding_worker_wait_timeout)}</p>
                   <Button type="button" variant="outline" size="sm" onClick={() => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -27,11 +28,11 @@ func (d GPUDiscovery) Discover(ctx context.Context) (Hardware, error) {
 	}
 	output, err := runner.Run(ctx, "nvidia-smi", "--query-gpu=index,uuid,memory.total,memory.free,pci.bus_id", "--format=csv,noheader,nounits")
 	if err != nil {
-		return Hardware{}, fmt.Errorf("nvidia-smi discovery failed: %w", err)
+		return cpuHardware(), nil
 	}
 	gpus, err := parseNvidiaSMI(string(output))
 	if err != nil {
-		return Hardware{}, err
+		return cpuHardware(), nil
 	}
 	indices := make([]int32, len(gpus))
 	for i := range gpus {
@@ -45,7 +46,15 @@ func (d GPUDiscovery) Discover(ctx context.Context) (Hardware, error) {
 	if topology, topoErr := runner.Run(ctx, "nvidia-smi", "topo", "-m"); topoErr == nil {
 		p2p = parseTopology(string(topology), len(gpus))
 	}
-	return Hardware{OrderedIndices: indices, AvailableIndices: append([]int32(nil), indices...), GPUs: gpus, P2PMatrix: p2p}, nil
+	return Hardware{ComputeType: "gpu", CPUCount: int32(runtime.NumCPU()), OrderedIndices: indices, AvailableIndices: append([]int32(nil), indices...), GPUs: gpus, P2PMatrix: p2p}, nil
+}
+
+func cpuHardware() Hardware {
+	count := runtime.NumCPU()
+	if count < 1 {
+		count = 1
+	}
+	return Hardware{ComputeType: "cpu", CPUCount: int32(count), OrderedIndices: []int32{}, AvailableIndices: []int32{}, GPUs: []GPU{}, P2PMatrix: [][]bool{}}
 }
 
 func parseNvidiaSMI(raw string) ([]GPU, error) {

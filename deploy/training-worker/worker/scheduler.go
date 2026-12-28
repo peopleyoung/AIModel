@@ -70,7 +70,12 @@ func trainingContainerArgsForPaths(image, name, hostCache, cacheMount, hostPretr
 		}
 		visible = strings.Join(parts, ",")
 	}
-	args := []string{"--label", "aimodel.training=true", "--label", "aimodel.training.job=" + name, "--gpus", fmt.Sprintf("\"device=%s\"", visible), "--ipc", "host", "--env", "NVIDIA_VISIBLE_DEVICES=" + visible, "--env", "TRAINING_ALLOW_NETWORK=false"}
+	args := []string{"--label", "aimodel.training=true", "--label", "aimodel.training.job=" + name, "--ipc", "host", "--env", "TRAINING_ALLOW_NETWORK=false"}
+	if visible != "" {
+		args = append(args, "--gpus", fmt.Sprintf("\"device=%s\"", visible), "--env", "NVIDIA_VISIBLE_DEVICES="+visible)
+	} else if cpuCount := strings.TrimSpace(env["TRAINING_CPU_COUNT"]); cpuCount != "" {
+		args = append(args, "--cpus", cpuCount)
+	}
 	for key, value := range env {
 		args = append(args, "--env", key+"="+value)
 	}

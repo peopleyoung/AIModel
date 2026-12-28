@@ -70,7 +70,7 @@ func (h *Handler) TrainingCapabilities(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := h.trainingWorkspace(w, r, false, false); !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "recipe_schema": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "timeout_seconds": 604800}})
+	writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "recipe_schema": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "cpu_count": 64, "timeout_seconds": 604800}})
 }
 
 func (h *Handler) TrainingListDatasets(w http.ResponseWriter, r *http.Request) {
@@ -781,10 +781,11 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 	case "training_list_workers":
 		var a struct {
 			Labels             map[string]string `json:"labels"`
+			ComputeType        string            `json:"compute_type"`
 			MinFreeMemoryBytes int64             `json:"min_free_memory_bytes"`
 			GPUCount           int32             `json:"gpu_count"`
 		}
-		if !decodeTrainingToolArgs(req.Arguments, &a) || a.MinFreeMemoryBytes < 0 || a.GPUCount < 0 || a.GPUCount > 8 {
+		if !decodeTrainingToolArgs(req.Arguments, &a) || (a.ComputeType != "" && a.ComputeType != "cpu" && a.ComputeType != "gpu") || a.MinFreeMemoryBytes < 0 || a.GPUCount < 0 || a.GPUCount > 8 {
 			writeError(w, 400, "invalid arguments")
 			return
 		}
@@ -797,7 +798,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		for i := range items {
 			items[i].Worker.Hostname = ""
 		}
-		if a.MinFreeMemoryBytes > 0 || a.GPUCount > 0 || len(a.Labels) > 0 {
+		if a.ComputeType != "" || a.MinFreeMemoryBytes > 0 || a.GPUCount > 0 || len(a.Labels) > 0 {
 			requiredGPUs := a.GPUCount
 			if a.MinFreeMemoryBytes > 0 && requiredGPUs == 0 {
 				requiredGPUs = 1
@@ -820,6 +821,16 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 				}
 				var hardware service.TrainingHardware
 				if json.Unmarshal(item.Worker.Hardware, &hardware) != nil {
+					continue
+				}
+				computeType := hardware.ComputeType
+				if computeType == "" {
+					computeType = "cpu"
+					if len(hardware.GPUs) > 0 {
+						computeType = "gpu"
+					}
+				}
+				if a.ComputeType != "" && computeType != a.ComputeType {
 					continue
 				}
 				available := make(map[int32]bool, len(hardware.AvailableIndices))
@@ -955,7 +966,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"dataset": item, "files_summary": map[string]any{"count": len(files), "items": files}, "split_summary": map[string]any{"split": item.Split, "manifest_digest": item.ManifestDigest}, "eligibility": item.Eligible, "blocking_reasons": item.BlockingReasons})
 	case "training_get_capabilities":
-		writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "hyperparameters": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "timeout_seconds": 604800}, "protocol_version": 1})
+		writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "hyperparameters": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "cpu_count": 64, "timeout_seconds": 604800}, "protocol_version": 1})
 	case "training_preview_recipe":
 		var a struct {
 			Recipe json.RawMessage `json:"recipe"`

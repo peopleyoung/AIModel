@@ -12,8 +12,8 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "../navigation";
 import { useT } from "../i18n";
 
-type EditableKey = "epochs" | "batch" | "imgsz" | "lr0" | "gpu_count" | "timeout_seconds" | "workers";
-const EMPTY_DRAFT: Record<EditableKey, string> = { epochs: "", batch: "", imgsz: "", lr0: "", gpu_count: "", timeout_seconds: "", workers: "" };
+type EditableKey = "epochs" | "batch" | "imgsz" | "lr0" | "gpu_count" | "cpu_count" | "timeout_seconds" | "workers" | "device_type";
+const EMPTY_DRAFT: Record<EditableKey, string> = { epochs: "", batch: "", imgsz: "", lr0: "", gpu_count: "", cpu_count: "", timeout_seconds: "", workers: "", device_type: "gpu" };
 
 function draftValues(recipe: TrainingRecipe): Record<EditableKey, string> {
   return {
@@ -22,8 +22,10 @@ function draftValues(recipe: TrainingRecipe): Record<EditableKey, string> {
     imgsz: String(recipe.hyperparameters.imgsz),
     lr0: String(recipe.hyperparameters.lr0 ?? ""),
     gpu_count: String(recipe.resources.gpu_count),
+    cpu_count: String(recipe.resources.cpu_count ?? 4),
     timeout_seconds: String(recipe.resources.timeout_seconds),
     workers: String(recipe.hyperparameters.workers ?? ""),
+    device_type: recipe.resources.device_type ?? "gpu",
   };
 }
 
@@ -70,7 +72,9 @@ function candidateRecipe(recipe: TrainingRecipe, values: Record<EditableKey, str
     },
     resources: {
       ...recipe.resources,
-      gpu_count: numberValue("gpu_count"),
+      device_type: values.device_type === "cpu" ? "cpu" : undefined,
+      gpu_count: values.device_type === "cpu" ? 0 : numberValue("gpu_count"),
+      cpu_count: values.device_type === "cpu" ? numberValue("cpu_count") : undefined,
       timeout_seconds: numberValue("timeout_seconds"),
     },
   };
@@ -124,18 +128,20 @@ export function TrainingProposalCard({ workspaceId, job }: { workspaceId: string
   const checked = preflight.data && JSON.stringify(preflight.variables) === JSON.stringify(recipe) ? preflight.data : undefined;
   const canConfirm = !dirty || Boolean(checked && checked.errors.length === 0);
   const conflict = isConflict(action.error);
+  const deviceType = values.device_type || recipe.resources.device_type || "gpu";
 
   return <article className="space-y-3 rounded-lg border bg-card p-3 text-body">
     <header className="flex flex-wrap items-center justify-between gap-2"><div className="font-medium">{t(($) => $.proposal)} · {job.title || job.id}</div><span>{job.status}</span></header>
     <dl className="grid gap-x-5 gap-y-1 sm:grid-cols-3"><div><dt className="text-caption text-muted-foreground">{t(($) => $.dataset)}</dt><dd>{job.dataset_name || job.dataset_asset_id} · {job.dataset_version_label || job.dataset_version_id} · {job.dataset_manifest_digest.slice(0, 12)}</dd><dd>{t(($) => $.review_status)} · {job.dataset_review_status || "—"}</dd><dd>{job.dataset_classes.length} {t(($) => $.classes)}</dd></div>
-      <div><dt className="text-caption text-muted-foreground">{t(($) => $.model)}</dt><dd>{recipe.model_spec} · {recipe.task_type === "yolo_seg" ? t(($) => $.instance_segmentation) : t(($) => $.object_detection)}</dd><dd>{recipe.hyperparameters.epochs} {t(($) => $.epoch)} · {t(($) => $.image_size_value, { size: recipe.hyperparameters.imgsz })}</dd></div><div><dt className="text-caption text-muted-foreground">{t(($) => $.status)}</dt><dd>{job.status}</dd><dd>{recipe.resources.gpu_count} {t(($) => $.gpus)} · {Object.entries(recipe.resources.node_selector).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</dd></div></dl>
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Editable label={t(($) => $.epoch)} value={values.epochs} onChange={value => updateValue("epochs", value)} min={1} max={300} /><Editable label={t(($) => $.batch)} value={values.batch} onChange={value => updateValue("batch", value)} min={1} max={256} /><Editable label={t(($) => $.image_size)} value={values.imgsz} onChange={value => updateValue("imgsz", value)} min={320} max={1280} /><Editable label={t(($) => $.learning_rate)} value={values.lr0} onChange={value => updateValue("lr0", value)} min={0.000001} max={1} step="any" /><Editable label={t(($) => $.gpus)} value={values.gpu_count} onChange={value => updateValue("gpu_count", value)} min={1} max={8} /><Editable label={t(($) => $.timeout)} value={values.timeout_seconds} onChange={value => updateValue("timeout_seconds", value)} min={60} max={604800} /><Editable label={t(($) => $.workers)} value={values.workers} onChange={value => updateValue("workers", value)} min={0} max={16} />
+      <div><dt className="text-caption text-muted-foreground">{t(($) => $.model)}</dt><dd>{recipe.model_spec} · {recipe.task_type === "yolo_seg" ? t(($) => $.instance_segmentation) : t(($) => $.object_detection)}</dd><dd>{recipe.hyperparameters.epochs} {t(($) => $.epoch)} · {t(($) => $.image_size_value, { size: recipe.hyperparameters.imgsz })}</dd></div><div><dt className="text-caption text-muted-foreground">{t(($) => $.status)}</dt><dd>{job.status}</dd><dd>{deviceType === "cpu" ? `${recipe.resources.cpu_count ?? 4} ${t(($) => $.cpu)}` : `${recipe.resources.gpu_count} ${t(($) => $.gpus)}`} · {Object.entries(recipe.resources.node_selector).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</dd></div></dl>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><label className="space-y-1"><span className="block text-caption">{t(($) => $.compute_device)}</span><select aria-label={t(($) => $.compute_device)} className="h-9 w-full rounded-md border bg-background px-2" value={values.device_type} onChange={event => updateValue("device_type", event.target.value)}><option value="gpu">{t(($) => $.gpu)}</option><option value="cpu">{t(($) => $.cpu)}</option></select></label><Editable label={t(($) => $.epoch)} value={values.epochs} onChange={value => updateValue("epochs", value)} min={1} max={300} /><Editable label={t(($) => $.batch)} value={values.batch} onChange={value => updateValue("batch", value)} min={1} max={256} /><Editable label={t(($) => $.image_size)} value={values.imgsz} onChange={value => updateValue("imgsz", value)} min={320} max={1280} /><Editable label={t(($) => $.learning_rate)} value={values.lr0} onChange={value => updateValue("lr0", value)} min={0.000001} max={1} step="any" />{deviceType === "cpu" ? <Editable label={t(($) => $.cpu)} value={values.cpu_count} onChange={value => updateValue("cpu_count", value)} min={1} max={64} /> : <Editable label={t(($) => $.gpus)} value={values.gpu_count} onChange={value => updateValue("gpu_count", value)} min={1} max={8} />}<Editable label={t(($) => $.timeout)} value={values.timeout_seconds} onChange={value => updateValue("timeout_seconds", value)} min={60} max={604800} /><Editable label={t(($) => $.workers)} value={values.workers} onChange={value => updateValue("workers", value)} min={0} max={16} />
       <Button size="sm" variant="outline" disabled={preflight.isPending} onClick={runPreflight}>{t(($) => $.preflight)}</Button></div>
+    {deviceType === "cpu" && <p className="text-caption text-muted-foreground">{t(($) => $.cpu_training_hint)}</p>}
     {validationError && <p role="alert" className="text-destructive">{validationError}</p>}
     {preflight.isError && <p role="alert" className="text-destructive">{errorMessage(preflight.error)}</p>}
     {dirty && !checked && <p role="status" className="text-caption text-muted-foreground">{t(($) => $.preflight_required)}</p>}
     {job.warnings.map((warning, index) => <p key={`${warning}-${index}`} role="status" className="text-amber-700">{warning === "no_online_worker" ? t(($) => $.no_online_worker) : warning}</p>)}
-    {checked && <div className="space-y-1"><p>{t(($) => $.metric)} · {t(($) => $.matching_workers, { count: checked.estimate.matching_workers })} · {t(($) => $.gpu_memory_value, { bytes: formatBytes(checked.estimate.gpu_memory_bytes) })} · {t(($) => $.time_estimate_value, { seconds: formatDuration(checked.estimate.timeout_seconds) })}</p>{checked.warnings.map((warning, index) => <p key={`${warning}-${index}`} role="status" className="text-amber-700">{warning === "no_online_worker" ? t(($) => $.no_online_worker) : warning}</p>)}{checked.errors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-destructive">{error}</p>)}</div>}
+    {checked && <div className="space-y-1"><p>{t(($) => $.metric)} · {t(($) => $.matching_workers, { count: checked.estimate.matching_workers })} · {deviceType === "cpu" ? t(($) => $.cpu_count_value, { count: checked.estimate.cpu_count }) : t(($) => $.gpu_memory_value, { bytes: formatBytes(checked.estimate.gpu_memory_bytes) })} · {t(($) => $.time_estimate_value, { seconds: formatDuration(checked.estimate.timeout_seconds) })}</p>{checked.warnings.map((warning, index) => <p key={`${warning}-${index}`} role="status" className="text-amber-700">{warning === "no_online_worker" ? t(($) => $.no_online_worker) : warning}</p>)}{checked.errors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-destructive">{error}</p>)}</div>}
     {job.status === "proposed" && <footer className="flex flex-wrap gap-2"><Button size="sm" disabled={!canConfirm || action.isPending} onClick={() => action.mutate({ action: "confirm", version: job.version, ...(dirty && checked ? { recipe: checked.normalized_recipe, recipe_digest: job.recipe_digest } : {}) })}>{t(($) => $.confirm_training)}</Button><Button size="sm" variant="outline" disabled={action.isPending} onClick={() => action.mutate({ action: "dismiss", version: job.version })}>{t(($) => $.dismiss)}</Button></footer>}
     {action.isSuccess && action.data.status === "queued" && <p role="status">{t(($) => $.waiting_worker)} · <AppLink className="underline" href={paths.trainingJob(action.data.id)}>{action.data.id}</AppLink></p>}
     {action.isError && <p role="alert" className="text-destructive">{errorMessage(action.error)} {conflict && <Button size="xs" variant="outline" onClick={() => { void client.invalidateQueries({ queryKey: trainingKeys.detail(workspaceId, job.id) }); void client.invalidateQueries({ queryKey: trainingKeys.jobs(workspaceId) }); }}>{t(($) => $.refresh)}</Button>}</p>}

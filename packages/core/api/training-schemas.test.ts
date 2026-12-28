@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { TrainingJobSchema, TrainingJobsSchema, TrainingMetricSchema, TrainingRecipeSchema } from "./training-schemas";
+import { defaultTrainingRecipe, TrainingHardwareSchema, TrainingJobSchema, TrainingJobsSchema, TrainingMetricSchema, TrainingRecipeSchema } from "./training-schemas";
 
 describe("training response schemas", () => {
   it("defaults unknown job states and nullable cancellation proposals safely", () => {
@@ -19,5 +19,13 @@ describe("training response schemas", () => {
     expect(TrainingMetricSchema.safeParse({ sequence: 2, metric_value: Number.NaN }).success).toBe(false);
     expect(TrainingMetricSchema.safeParse({ sequence: 2, metric_value: Number.POSITIVE_INFINITY }).success).toBe(false);
     expect(TrainingRecipeSchema.safeParse({ framework: "other" }).success).toBe(false);
+  });
+
+  it("accepts CPU recipes with a bounded core request and CPU worker hardware", () => {
+    const recipe = defaultTrainingRecipe("00000000-0000-4000-8000-000000000001");
+    recipe.resources = { ...recipe.resources, device_type: "cpu", gpu_count: 0, cpu_count: 4 };
+    expect(TrainingRecipeSchema.safeParse(recipe).success).toBe(true);
+    expect(TrainingRecipeSchema.safeParse({ ...recipe, resources: { ...recipe.resources, cpu_count: 65 } }).success).toBe(false);
+    expect(TrainingHardwareSchema.parse({ compute_type: "cpu", cpu_count: 8, gpus: [] }).compute_type).toBe("cpu");
   });
 });

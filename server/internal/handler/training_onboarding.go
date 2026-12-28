@@ -170,10 +170,11 @@ TRAINING_HOST_DATA_DIR=%s
 DEPLOY_DIR="$TRAINING_HOST_DATA_DIR/deploy"
 mkdir -p "$TRAINING_HOST_DATA_DIR/cache" "$TRAINING_HOST_DATA_DIR/pretrained" "$TRAINING_HOST_DATA_DIR/worker-config" "$DEPLOY_DIR"
 command -v docker >/dev/null
-command -v nvidia-smi >/dev/null
 docker info >/dev/null
-docker info --format '{{json .Runtimes}}' | grep -q 'nvidia'
-GPU_CSV="$(nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free --format=csv,noheader,nounits)"
+GPU_CSV=""
+if command -v nvidia-smi >/dev/null 2>&1 && docker info --format '{{json .Runtimes}}' | grep -qi 'nvidia'; then
+  GPU_CSV="$(nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free --format=csv,noheader,nounits || true)"
+fi
 DOCKER_GID="$(stat -c '%%g' /var/run/docker.sock)"
 HOSTNAME_VALUE="$(hostname)"
 AVAILABLE_KIB="$(df -Pk "$TRAINING_HOST_DATA_DIR" | awk 'NR==2 {print $4}')"
@@ -195,11 +196,9 @@ for line in os.environ["GPU_CSV"].splitlines():
     except ValueError:
         continue
     gpus.append({"index": index, "uuid": parts[1], "model": parts[2], "memory_bytes": total, "free_memory_bytes": free})
-if not gpus:
-    raise SystemExit("nvidia-smi reported no GPUs")
 ordered = [gpu["index"] for gpu in gpus]
 p2p = [[left == right for right in range(len(gpus))] for left in range(len(gpus))]
-print(json.dumps({"ordered_indices": ordered, "gpus": gpus, "p2p_matrix": p2p}))
+print(json.dumps({"compute_type": "gpu" if gpus else "cpu", "cpu_count": os.cpu_count() or 1, "ordered_indices": ordered, "gpus": gpus, "p2p_matrix": p2p}))
 PY
 )"
 PAYLOAD="$(HOSTNAME_VALUE="$HOSTNAME_VALUE" GPU_JSON="$GPU_JSON" python3 -c 'import json,os; print(json.dumps({"hostname":os.environ["HOSTNAME_VALUE"],"hardware":json.loads(os.environ["GPU_JSON"])}))')"
@@ -283,13 +282,6 @@ services:
       TRAINING_ALLOW_NETWORK: "false"
       TRAINING_HOST_DATA_DIR: ${TRAINING_HOST_DATA_DIR:?set TRAINING_HOST_DATA_DIR}
       DOCKER_HOST: unix:///var/run/docker.sock
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     logging:
       driver: json-file
       options:

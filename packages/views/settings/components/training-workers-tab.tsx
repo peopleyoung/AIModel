@@ -43,6 +43,10 @@ function isExpiredPendingCommand(onboarding: TrainingWorkerOnboarding, now = Dat
   return expiresAt !== undefined && expiresAt <= now;
 }
 
+function workerComputeType(worker: TrainingWorker) {
+  return worker.hardware.compute_type || (worker.gpu_count > 0 ? "gpu" : "cpu");
+}
+
 export function TrainingWorkersTab() {
   const { t } = useT("training");
   const wsId = useWorkspaceId();
@@ -145,11 +149,11 @@ export function TrainingWorkersTab() {
     {workers.data?.items.length === 0 && <p className="text-body text-muted-foreground">{t($ => $.empty_workers)}</p>}
     {!!workers.data?.items.length && <div className="overflow-x-auto rounded-lg border">
       <table className="w-full text-left text-body">
-        <thead><tr className="border-b bg-muted/30 text-caption"><th className="p-2">{t($ => $.node_name)}</th><th>{t($ => $.status)}</th><th>{t($ => $.labels)}</th><th>{t($ => $.gpus)}</th><th>{t($ => $.free_memory)}</th><th>{t($ => $.slots)}</th><th>{t($ => $.worker_version)}</th><th>{t($ => $.heartbeat)}</th><th /></tr></thead>
+        <thead><tr className="border-b bg-muted/30 text-caption"><th className="p-2">{t($ => $.node_name)}</th><th>{t($ => $.status)}</th><th>{t($ => $.labels)}</th><th>{t($ => $.compute_device)}</th><th>{t($ => $.free_memory)}</th><th>{t($ => $.slots)}</th><th>{t($ => $.worker_version)}</th><th>{t($ => $.heartbeat)}</th><th /></tr></thead>
         <tbody>{workers.data.items.map(worker => <tr key={worker.id} className="border-b last:border-0">
           <td className="p-2"><button className="underline underline-offset-2" onClick={() => setDetails(worker)}>{worker.node_name}</button></td>
           <td>{worker.state}</td><td>{Object.entries(worker.labels).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</td>
-          <td>{worker.gpu_count}</td><td>{formatBytes(worker.hardware.gpus.reduce((sum, gpu) => sum + gpu.free_memory_bytes, 0))}</td>
+          <td>{workerComputeType(worker) === "cpu" ? `${worker.hardware.cpu_count || "?"} ${t($ => $.cpu)}` : `${worker.gpu_count} ${t($ => $.gpu)}`}</td><td>{workerComputeType(worker) === "cpu" ? "—" : formatBytes(worker.hardware.gpus.reduce((sum, gpu) => sum + gpu.free_memory_bytes, 0))}</td>
           <td>{worker.active_jobs}/{worker.max_parallel_jobs}</td><td>{worker.worker_version || "—"}</td><td>{worker.last_heartbeat_at || "—"}</td>
           <td className="space-x-1 whitespace-nowrap">{administrator && <>
             {worker.state !== "revoked" && <Button size="xs" variant="outline" disabled={busy} onClick={() => rotate(worker.id)}>{t($ => $.rotate)}</Button>}
@@ -184,7 +188,7 @@ export function TrainingWorkersTab() {
     </Dialog>
     <Dialog open={!!details} onOpenChange={open => { if (!open) setDetails(null); }}>
       <DialogContent><DialogHeader><DialogTitle>{details?.node_name}</DialogTitle><DialogDescription>{t($ => $.details)}</DialogDescription></DialogHeader>
-        <dl className="space-y-3 text-body"><div><dt className="text-caption text-muted-foreground">{t($ => $.gpus)}</dt><dd>{details?.hardware.gpus.map(gpu => `${gpu.model || "GPU"} · ${(gpu.memory_bytes / 1024 ** 3).toFixed(1)} GB`).join(", ") || details?.gpu_count}</dd></div>
+        <dl className="space-y-3 text-body"><div><dt className="text-caption text-muted-foreground">{t($ => $.compute_device)}</dt><dd>{details && workerComputeType(details) === "cpu" ? `${details.hardware.cpu_count || "?"} ${t($ => $.cpu)}` : `${details?.gpu_count ?? 0} ${t($ => $.gpu)}`}</dd></div><div><dt className="text-caption text-muted-foreground">{t($ => $.gpus)}</dt><dd>{details?.hardware.gpus.map(gpu => `${gpu.model || "GPU"} · ${(gpu.memory_bytes / 1024 ** 3).toFixed(1)} GB`).join(", ") || details?.gpu_count}</dd></div>
           <div><dt className="text-caption text-muted-foreground">{t($ => $.p2p)}</dt><dd>{details?.hardware.p2p_summary || (details?.hardware.p2p_matrix.length ? `${details.hardware.p2p_matrix.length} × ${details.hardware.p2p_matrix.length}` : "—")}</dd></div>
           <div><dt className="text-caption text-muted-foreground">{t($ => $.cache)}</dt><dd>{details?.hardware.pretrained_cache.join(", ") || "—"}</dd></div>
           <div><dt className="text-caption text-muted-foreground">{t($ => $.recent_error)}</dt><dd>{details?.hardware.recent_error || "—"}</dd></div>

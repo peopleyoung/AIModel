@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
@@ -52,7 +53,9 @@ type Hyperparameters struct {
 }
 
 type Resources struct {
+	DeviceType     string            `json:"device_type,omitempty"`
 	GPUCount       int32             `json:"gpu_count"`
+	CPUCount       int32             `json:"cpu_count,omitempty"`
 	NodeSelector   map[string]string `json:"node_selector"`
 	TimeoutSeconds int64             `json:"timeout_seconds"`
 }
@@ -99,6 +102,32 @@ func Normalize(raw []byte) (Recipe, string, error) {
 		}
 	}
 	if math.Abs(r.Split.Train+r.Split.Val+r.Split.Test-1) > 1e-9 || r.Split.Seed != r.Hyperparameters.Seed {
+		return Recipe{}, "", ErrInvalid
+	}
+	deviceType := strings.ToLower(strings.TrimSpace(r.Resources.DeviceType))
+	if deviceType == "" {
+		deviceType = "gpu"
+	}
+	switch deviceType {
+	case "gpu":
+		if r.Resources.GPUCount < 1 || r.Resources.GPUCount > 8 {
+			return Recipe{}, "", ErrInvalid
+		}
+		// Keep the historical GPU recipe shape and digest stable.
+		r.Resources.DeviceType = ""
+		r.Resources.CPUCount = 0
+	case "cpu":
+		if r.Resources.GPUCount != 0 {
+			return Recipe{}, "", ErrInvalid
+		}
+		if r.Resources.CPUCount == 0 {
+			r.Resources.CPUCount = 4
+		}
+		if r.Resources.CPUCount < 1 || r.Resources.CPUCount > 64 {
+			return Recipe{}, "", ErrInvalid
+		}
+		r.Resources.DeviceType = "cpu"
+	default:
 		return Recipe{}, "", ErrInvalid
 	}
 	if len(r.Resources.NodeSelector) > 32 {

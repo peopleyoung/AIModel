@@ -1,10 +1,27 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/multica-ai/multica/server/pkg/trainingrecipe"
 )
+
+func TestDecorateTrainingManifestOmitsDefaultDataYAMLPath(t *testing.T) {
+	manifest := &TrainingDatasetManifest{
+		Classes: []string{"car"},
+		Files: []TrainingManifestFile{
+			{RelativePath: "images/train/car.jpg", Split: "train"},
+			{RelativePath: "images/val/car.jpg", Split: "val"},
+		},
+	}
+	if err := decorateTrainingManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(manifest.DataYAML, "path:") {
+		t.Fatalf("default data.yaml path should be omitted, got:\n%s", manifest.DataYAML)
+	}
+}
 
 func TestSplitTrainingManifestKeepsImageAndLabelTogether(t *testing.T) {
 	files := []TrainingManifestFile{

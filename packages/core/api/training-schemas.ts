@@ -32,8 +32,10 @@ export const TrainingRecipeSchema = z.object({
     workers: z.number().int().min(0).max(16).optional(), amp: z.boolean().optional(), cache: z.union([z.literal(false), z.literal("disk")]).optional(),
     freeze: z.number().int().min(0).max(20).optional(), dropout: z.number().min(0).max(0.5).optional(),
   }).strict(),
-  resources: z.object({ gpu_count: z.number().int().min(1).max(8), node_selector: z.record(z.string().min(1).max(120), z.string().max(256)).default({}).refine(value => Object.keys(value).length <= 32), timeout_seconds: z.number().int().min(60).max(604800) }).strict(),
-}).strict().refine(r => Math.abs(r.split.train + r.split.val + r.split.test - 1) < 1e-9 && r.split.seed === r.hyperparameters.seed);
+  resources: z.object({ device_type: z.enum(["gpu", "cpu"]).optional(), gpu_count: z.number().int().min(0).max(8), cpu_count: z.number().int().min(1).max(64).optional(), node_selector: z.record(z.string().min(1).max(120), z.string().max(256)).default({}).refine(value => Object.keys(value).length <= 32), timeout_seconds: z.number().int().min(60).max(604800) }).strict(),
+}).strict()
+  .refine(r => Math.abs(r.split.train + r.split.val + r.split.test - 1) < 1e-9 && r.split.seed === r.hyperparameters.seed)
+  .refine(r => (r.resources.device_type ?? "gpu") === "cpu" ? r.resources.gpu_count === 0 : r.resources.gpu_count > 0);
 export type TrainingRecipe = z.infer<typeof TrainingRecipeSchema>;
 
 export function defaultTrainingRecipe(versionId: string, taskType = "yolo_detect"): TrainingRecipe {
@@ -89,11 +91,12 @@ export const TrainingDatasetSchema = z.object({
 export type TrainingDataset = z.infer<typeof TrainingDatasetSchema>;
 
 export const TrainingHardwareSchema = z.object({
+  compute_type: z.enum(["cpu", "gpu"]).optional(), cpu_count: count,
   ordered_indices: z.array(count).catch([]), available_indices: z.array(count).catch([]),
   gpus: z.array(z.object({ index: count, model: text, memory_bytes: count, free_memory_bytes: count })).catch([]),
   p2p_matrix: z.array(z.array(z.boolean())).catch([]), host_memory_bytes: count, disk_free_bytes: count, p2p_summary: text.default(""),
   pretrained_cache: strings, recent_error: text,
-}).catch({ ordered_indices: [], available_indices: [], gpus: [], p2p_matrix: [], host_memory_bytes: 0, disk_free_bytes: 0, p2p_summary: "", pretrained_cache: [], recent_error: "" });
+}).catch({ cpu_count: 0, ordered_indices: [], available_indices: [], gpus: [], p2p_matrix: [], host_memory_bytes: 0, disk_free_bytes: 0, p2p_summary: "", pretrained_cache: [], recent_error: "" });
 export const TrainingWorkerSchema = z.object({
   id: z.string().min(1), workspace_id: text, node_name: text,
   state: z.enum(["pending", "active", "draining", "offline", "revoked"]).catch("revoked"), worker_version: text,
@@ -136,6 +139,8 @@ export interface TrainingWorkerOnboardingInput {
 }
 
 const TrainingOnboardingHardwareSchema = TrainingHardwareSchema.transform(hardware => ({
+  computeType: hardware.compute_type || (hardware.gpus.length > 0 ? "gpu" : "cpu"),
+  cpuCount: hardware.cpu_count,
   orderedIndices: hardware.ordered_indices,
   availableIndices: hardware.available_indices,
   gpus: hardware.gpus.map(gpu => ({ index: gpu.index, model: gpu.model, memoryBytes: gpu.memory_bytes, freeMemoryBytes: gpu.free_memory_bytes })),
@@ -232,7 +237,7 @@ export type TrainingWorkerOnboardingConfig = z.infer<typeof TrainingWorkerOnboar
 export interface TrainingJobFilters { status?: string; project_id?: string; dataset_version_id?: string; chat_session_id?: string; issue_id?: string; cursor?: string; limit?: number }
 export interface TrainingProposalInput { recipe: TrainingRecipe; operation_id: string; title: string; auto_queue?: boolean; chat_session_id?: string; issue_id?: string }
 export interface TrainingConfirmInput { version: number; recipe_digest?: string; recipe?: TrainingRecipe; reason?: string }
-export interface TrainingWorkerRegistration { node_name: string; hostname?: string; labels: Record<string, string>; max_parallel_jobs: number; worker_version?: string; hardware: { ordered_indices: number[]; gpus: { index: number; uuid: string; memory_bytes: number; free_memory_bytes: number }[]; p2p_matrix: boolean[][]; host_memory_bytes: number; disk_free_bytes: number } }
+export interface TrainingWorkerRegistration { node_name: string; hostname?: string; labels: Record<string, string>; max_parallel_jobs: number; worker_version?: string; hardware: { compute_type?: "cpu" | "gpu"; cpu_count?: number; ordered_indices: number[]; gpus: { index: number; uuid: string; memory_bytes: number; free_memory_bytes: number }[]; p2p_matrix: boolean[][]; host_memory_bytes: number; disk_free_bytes: number } }
 
 export const TrainingJobUpdatedSchema = z.object({
   job_id: z.string().min(1), status: TrainingJobStatusSchema.optional(), version: count.optional(),

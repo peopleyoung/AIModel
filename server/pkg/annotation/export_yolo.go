@@ -241,11 +241,13 @@ type YOLOSplitDataYAMLInput struct {
 	Manifest string
 }
 
-// WriteYOLOSplitDataYAML writes a split-aware Ultralytics data.yaml. The
-// third argument accepts YOLOSplitDataYAMLInput. For callers that already have
-// three paths, it also accepts train as the third argument and val/test as the
-// optional fourth and fifth arguments. This keeps the export helper convenient
-// for both control-plane code and small tools while preserving the old helper.
+// WriteYOLOSplitDataYAML writes a split-aware Ultralytics data.yaml. An empty
+// or dot Path is omitted so Ultralytics resolves dataset paths beside the YAML
+// file. Explicit relative Path values are retained. The third argument accepts
+// YOLOSplitDataYAMLInput. For callers that already have three paths, it also
+// accepts train as the third argument and val/test as the optional fourth and
+// fifth arguments. This keeps the export helper convenient for both
+// control-plane code and small tools while preserving the old helper.
 func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, extra ...string) error {
 	spec := YOLOSplitDataYAMLInput{}
 	switch value := input.(type) {
@@ -267,8 +269,9 @@ func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, e
 	default:
 		return fmt.Errorf("unsupported split data yaml input %T", input)
 	}
-	if spec.Path == "" {
-		spec.Path = "."
+	spec.Path = strings.TrimSpace(spec.Path)
+	if spec.Path == "." {
+		spec.Path = ""
 	}
 	for name, value := range map[string]string{"path": spec.Path, "train": spec.Train, "val": spec.Val, "test": spec.Test, "manifest": spec.Manifest} {
 		if value == "" || value == "." {
@@ -288,14 +291,19 @@ func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, e
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: c.Name},
 		)
 	}
-	content := []*yaml.Node{
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "path"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Path},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "train"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Train},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "val"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Val},
+	content := []*yaml.Node{}
+	if spec.Path != "" {
+		content = append(content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "path"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Path},
+		)
 	}
+	content = append(content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "train"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Train},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "val"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Val},
+	)
 	if spec.Test != "" {
 		content = append(content,
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "test"},

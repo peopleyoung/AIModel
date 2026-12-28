@@ -365,14 +365,54 @@ func TestTrainingOnboardingPreflightPreservesLongDockerRuntimeOutput(t *testing.
 	}
 }
 
-func TestStandardTrainingWorkerComposeHasGPUAndLogRotation(t *testing.T) {
+func TestTrainingOnboardingPreflightFallsBackToCPUWithoutNvidia(t *testing.T) {
+	server := newMockTrainingSSHServer(t, "runtime-test-password", func(command string, _ []byte) (string, error) {
+		switch {
+		case command == "docker info":
+			return "docker ready", nil
+		case strings.Contains(command, ".Runtimes"):
+			return "nvidia runtime unavailable", errors.New("nvidia runtime unavailable")
+		case command == "hostname":
+			return "cpu-node-e2e\n", nil
+		case strings.HasPrefix(command, "stat -c "):
+			return "999\n", nil
+		case strings.HasPrefix(command, "df -Pk "):
+			return "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda 2097152 0 2097152 0% /srv\n", nil
+		case strings.HasPrefix(command, "curl "):
+			return "ready", nil
+		default:
+			return "unexpected command", fmt.Errorf("unexpected SSH command %q", command)
+		}
+	})
+
+	config := &ssh.ClientConfig{User: "tester", Auth: []ssh.AuthMethod{ssh.Password("runtime-test-password")}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second}
+	client, err := server.dialer(context.Background(), server.address(), config)
+	if err != nil {
+		t.Fatalf("connect mock SSH server: %v", err)
+	}
+	defer client.Close()
+
+	service := &TrainingService{Onboarding: TrainingOnboardingConfig{PlatformPublicURL: "https://platform.test"}}
+	hardware, hostname, dockerGID, err := service.trainingOnboardingPreflight(context.Background(), client, "/srv/aimodel/training", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostname != "cpu-node-e2e" || dockerGID != "999" || hardware.ComputeType != "cpu" || len(hardware.GPUs) != 0 || hardware.CPUCount < 1 {
+		t.Fatalf("CPU preflight result = hostname %q, docker gid %q, hardware %#v", hostname, dockerGID, hardware)
+	}
+}
+
+func TestStandardTrainingWorkerComposeSupportsCPUAndGPUAndHasLogRotation(t *testing.T) {
 	for _, fragment := range []string{
-		"deploy:", "driver: nvidia", "count: all", "capabilities: [gpu]",
+		"services:", "training-worker:", "TRAINING_ALLOW_NETWORK: \"false\"",
 		"logging:", "driver: json-file", `max-size: "20m"`, `max-file: "5"`,
 	} {
 		if !strings.Contains(standardTrainingWorkerCompose, fragment) {
 			t.Errorf("standard worker compose missing %q", fragment)
 		}
+	}
+	if strings.Contains(standardTrainingWorkerCompose, "driver: nvidia") || strings.Contains(standardTrainingWorkerCompose, "capabilities: [gpu]") {
+		t.Fatal("standard worker compose must not require NVIDIA to run the Worker container")
 	}
 }
 
@@ -962,6 +1002,42 @@ func TestTrainingOnboardingMockSSHAllSixStepsSucceed(t *testing.T) {
 	assertTrainingComposeCommandsUseEnvFile(t, mock.commandList())
 }
 
+func TestTrainingOnboardingMockSSHCPUWorkerCompletesAllSteps(t *testing.T) {
+	service, pool, workspaceID := newTrainingOnboardingTestService(t)
+	var workerStateUpdated sync.Once
+	mock := newMockTrainingSSHServer(t, "ssh-password", func(command string, input []byte) (string, error) {
+		switch {
+		case strings.Contains(command, ".Runtimes"):
+			return "nvidia runtime unavailable", errors.New("nvidia runtime unavailable")
+		case command == "nproc --all":
+			return "8\n", nil
+		case strings.Contains(command, "docker compose") && strings.Contains(command, "up -d"):
+			workerStateUpdated.Do(func() {
+				_, _ = pool.Exec(context.Background(), "UPDATE training_worker SET state='active', last_heartbeat_at=now()")
+			})
+		}
+		return defaultMockTrainingSSHHandler(command, input)
+	})
+	service.Onboarding.SSHDialer = mock.dialer
+	row := createTrainingSSHOnboarding(t, service, workspaceID)
+	final := waitTrainingOnboardingTerminal(t, service, workspaceID, row.ID)
+	if final.State != "succeeded" {
+		t.Fatalf("CPU onboarding state = %s, error=%s: %s", final.State, final.ErrorCode, final.ErrorMessage)
+	}
+	worker, err := service.Queries.GetTrainingWorker(context.Background(), db.GetTrainingWorkerParams{WorkspaceID: workspaceID, ID: final.WorkerID})
+	if err != nil {
+		t.Fatalf("get registered CPU worker: %v", err)
+	}
+	var hardware TrainingHardware
+	if err := json.Unmarshal(worker.Hardware, &hardware); err != nil {
+		t.Fatalf("decode registered CPU hardware: %v", err)
+	}
+	if worker.State != "active" || hardware.ComputeType != "cpu" || hardware.CPUCount != 8 || len(hardware.GPUs) != 0 {
+		t.Fatalf("registered CPU worker = state %q, hardware %+v", worker.State, hardware)
+	}
+	assertTrainingComposeCommandsUseEnvFile(t, mock.commandList())
+}
+
 func TestTrainingOnboardingPreflightSanitizesAndBoundsHostAndHardware(t *testing.T) {
 	service, pool, workspaceID := newTrainingOnboardingTestService(t)
 	var workerStateUpdated sync.Once
@@ -1091,8 +1167,8 @@ func TestStartTrainingWorkerWritesQuotedEnvFileAndPassesItToCompose(t *testing.T
 	}
 }
 
-func TestTrainingOnboardingMockSSHPreflightFailureStopsAtGPU(t *testing.T) {
-	service, _, workspaceID := newTrainingOnboardingTestService(t)
+func TestTrainingOnboardingMockSSHPreflightAllowsCPUWithoutNvidia(t *testing.T) {
+	service, _, _ := newTrainingOnboardingTestService(t)
 	mock := newMockTrainingSSHServer(t, "ssh-password", func(command string, input []byte) (string, error) {
 		if strings.HasPrefix(command, "nvidia-smi --query-gpu") {
 			return "", nil
@@ -1100,19 +1176,17 @@ func TestTrainingOnboardingMockSSHPreflightFailureStopsAtGPU(t *testing.T) {
 		return defaultMockTrainingSSHHandler(command, input)
 	})
 	service.Onboarding.SSHDialer = mock.dialer
-	row := createTrainingSSHOnboarding(t, service, workspaceID)
-	final := waitTrainingOnboardingTerminal(t, service, workspaceID, row.ID)
-	if final.ErrorCode != "gpu_missing" {
-		t.Fatalf("error code = %q, want gpu_missing", final.ErrorCode)
+	client, err := mock.dialer(context.Background(), "10.20.30.40:22", &ssh.ClientConfig{User: "tester", Auth: []ssh.AuthMethod{ssh.Password("ssh-password")}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("connect mock SSH server: %v", err)
 	}
-	steps := onboardingStepNames(t, final)
-	if steps["preflight"] != "failed" || len(steps) != 1 {
-		t.Fatalf("unexpected steps after GPU preflight failure: %v", steps)
+	defer client.Close()
+	hardware, hostname, dockerGID, err := service.trainingOnboardingPreflight(context.Background(), client, "/srv/aimodel/mock", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, command := range mock.commandList() {
-		if command == "hostname" || strings.Contains(command, "mkdir -p") || strings.Contains(command, "docker compose") {
-			t.Fatalf("later command ran after GPU preflight failure: %q", command)
-		}
+	if hardware.ComputeType != "cpu" || hardware.CPUCount < 1 || len(hardware.GPUs) != 0 || hostname != "mock-host" || dockerGID != "123" {
+		t.Fatalf("CPU preflight result = hardware %#v, hostname %q, docker gid %q", hardware, hostname, dockerGID)
 	}
 }
 

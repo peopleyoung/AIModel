@@ -13,6 +13,17 @@ func TestTrainingContainerArgsQuoteMultiGPUAndUseNarrowMounts(t *testing.T) {
 	}
 }
 
+func TestTrainingContainerArgsUseCPUWithoutNVIDIAFlags(t *testing.T) {
+	args := trainingContainerArgsForPaths("image", "job", "/host/cache", "/var/lib/aimodel/training/cache", "/host/pretrained", "/var/lib/aimodel/training/pretrained", "/host/view", "/var/lib/aimodel/training/view", "/host/output", "/var/lib/aimodel/training/output", nil, nil, map[string]string{"TRAINING_CPU_COUNT": "6"}, []string{"--device", "cpu"})
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "--gpus") || strings.Contains(joined, "NVIDIA_VISIBLE_DEVICES") {
+		t.Fatalf("CPU container received NVIDIA flags: %s", joined)
+	}
+	if !strings.Contains(joined, "--cpus 6") {
+		t.Fatalf("CPU container did not receive the requested CPU quota: %s", joined)
+	}
+}
+
 func TestContainerToHostPath(t *testing.T) {
 	config := Config{HostDataDir: "/srv/training"}
 	path, err := containerToHostPath(config, "/var/lib/aimodel/training/jobs/j/view")

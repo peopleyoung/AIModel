@@ -48,6 +48,18 @@ func TestClaimUpdateJobKeepsMonotonicVersion(t *testing.T) {
 	}
 }
 
+func TestTrainingRecipeCPUCountUsesTheCPUResourceRequest(t *testing.T) {
+	if got := trainingRecipeCPUCount(json.RawMessage(`{"resources":{"device_type":"cpu","cpu_count":6,"gpu_count":0}}`)); got != 6 {
+		t.Fatalf("requested CPU count = %d, want 6", got)
+	}
+	if got := trainingRecipeCPUCount(json.RawMessage(`{"resources":{"device_type":"cpu","gpu_count":0}}`)); got != 4 {
+		t.Fatalf("default CPU count = %d, want 4", got)
+	}
+	if got := trainingRecipeCPUCount(json.RawMessage(`{"resources":{"gpu_count":1}}`)); got != 0 {
+		t.Fatalf("GPU recipe CPU quota = %d, want unset", got)
+	}
+}
+
 func TestWorkerClaimSlotsPauseAtLimitAndAfterUnauthorized(t *testing.T) {
 	worker := &Worker{Config: Config{MaxParallelJobs: 1}}
 	if !worker.canClaim() {

@@ -35,3 +35,34 @@ func TestCanonicalRecipe(t *testing.T) {
 		}
 	}
 }
+
+func TestCPURecipeNormalizesWithoutChangingLegacyGPUShape(t *testing.T) {
+	cpu := strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":0`, 1)
+	r, digest, err := Normalize([]byte(cpu))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Resources.DeviceType != "cpu" || r.Resources.GPUCount != 0 || r.Resources.CPUCount != 4 || len(digest) != 64 {
+		t.Fatalf("unexpected CPU resources: %+v", r.Resources)
+	}
+
+	legacy, legacyDigest, err := Normalize([]byte(validRecipe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Resources.DeviceType != "" || legacy.Resources.CPUCount != 0 || len(legacyDigest) != 64 {
+		t.Fatalf("legacy GPU recipe was not normalized to the historical shape: %+v %q", legacy.Resources, legacyDigest)
+	}
+}
+
+func TestCPURecipeRejectsGPUAllocation(t *testing.T) {
+	for _, raw := range []string{
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":1`, 1),
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":0,"cpu_count":65`, 1),
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"tpu","gpu_count":0`, 1),
+	} {
+		if _, _, err := Normalize([]byte(raw)); err == nil {
+			t.Fatalf("accepted invalid CPU resource selection %s", raw)
+		}
+	}
+}

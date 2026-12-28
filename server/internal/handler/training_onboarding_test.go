@@ -26,7 +26,7 @@ func TestRenderTrainingInstallScriptIsSingleUseBootstrapOnly(t *testing.T) {
 	for _, fragment := range []string{
 		"set -euo pipefail", "nvidia-smi", "docker compose", "/bootstrap/exchange?code=$BOOTSTRAP_CODE_URLENCODED",
 		"chmod", "TRAINING_WORKER_TOKEN", "TRAINING_ALLOW_NETWORK: \"false\"", "docker load", "sha256",
-		"driver: nvidia", "count: all", "capabilities: [gpu]", `--env-file "$DEPLOY_DIR/.env.worker"`, "BOOTSTRAP_CODE_URLENCODED",
+		`--env-file "$DEPLOY_DIR/.env.worker"`, "BOOTSTRAP_CODE_URLENCODED",
 		"GPU_CSV=", "docker info --format", "TRAINING_MAX_PARALLEL_JOBS=", "TRAINING_HOST_DATA_DIR='/srv/custom-training'",
 	} {
 		if !strings.Contains(script, fragment) {
@@ -281,7 +281,7 @@ func TestTrainingHTTPErrorRedactsPasswordSuffixesAndIncompletePrivateKeys(t *tes
 	}
 }
 
-func TestRenderTrainingInstallScriptComposeHasGPUAndLogRotation(t *testing.T) {
+func TestRenderTrainingInstallScriptComposeSupportsCPUNodes(t *testing.T) {
 	script := renderTrainingInstallScript("https://platform.example", strings.Repeat("a", 64), "/srv/custom-training")
 	composeStart := strings.Index(script, `cat > "$DEPLOY_DIR/docker-compose.worker.yml"`)
 	if composeStart < 0 {
@@ -289,12 +289,15 @@ func TestRenderTrainingInstallScriptComposeHasGPUAndLogRotation(t *testing.T) {
 	}
 	compose := script[composeStart:]
 	for _, fragment := range []string{
-		"deploy:", "driver: nvidia", "count: all", "capabilities: [gpu]",
+		"services:", "training-worker:", "TRAINING_ALLOW_NETWORK: \"false\"",
 		"logging:", "driver: json-file", `max-size: "20m"`, `max-file: "5"`,
 	} {
 		if !strings.Contains(compose, fragment) {
 			t.Errorf("install script compose missing %q", fragment)
 		}
+	}
+	if strings.Contains(strings.ToLower(compose), "nvidia") {
+		t.Fatal("worker compose must remain usable on CPU-only nodes without NVIDIA runtime")
 	}
 }
 

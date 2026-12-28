@@ -305,8 +305,18 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 		return
 	}
 	containerName := "aimodel-training-" + shortID(job.ID)
-	command := []string{"--recipe", "/var/lib/aimodel/training/view/recipe.json", "--split-manifest", "/var/lib/aimodel/training/view/split_manifest.json", "--data-yaml", "/var/lib/aimodel/training/view/data.yaml", "--output-dir", "/var/lib/aimodel/training/output", "--device", localGPUDeviceList(job.AllocatedGPUIndices)}
-	args := trainingContainerArgsForPaths(w.Config.RuntimeImage, containerName, hostCache, "/var/lib/aimodel/training/cache", hostPretrained, "/var/lib/aimodel/training/pretrained", hostView, "/var/lib/aimodel/training/view", hostOutput, "/var/lib/aimodel/training/output", job.AllocatedGPUIndices, job.AllocatedGPUUUIDs, map[string]string{"TRAINING_JOB_ID": job.ID, "RECIPE_DIGEST": job.RecipeDigest, "DATASET_MANIFEST_DIGEST": job.DatasetManifestDigest, "TRAINING_DEVICE": strings.Join(job.AllocatedGPUUUIDs, ",")}, command)
+	device := localGPUDeviceList(job.AllocatedGPUIndices)
+	trainingDevice := strings.Join(job.AllocatedGPUUUIDs, ",")
+	if len(job.AllocatedGPUIndices) == 0 {
+		device = "cpu"
+		trainingDevice = "cpu"
+	}
+	trainingEnv := map[string]string{"TRAINING_JOB_ID": job.ID, "RECIPE_DIGEST": job.RecipeDigest, "DATASET_MANIFEST_DIGEST": job.DatasetManifestDigest, "TRAINING_DEVICE": trainingDevice}
+	if cpuCount := trainingRecipeCPUCount(job.Recipe); cpuCount > 0 {
+		trainingEnv["TRAINING_CPU_COUNT"] = fmt.Sprintf("%d", cpuCount)
+	}
+	command := []string{"--recipe", "/var/lib/aimodel/training/view/recipe.json", "--split-manifest", "/var/lib/aimodel/training/view/split_manifest.json", "--data-yaml", "/var/lib/aimodel/training/view/data.yaml", "--output-dir", "/var/lib/aimodel/training/output", "--device", device}
+	args := trainingContainerArgsForPaths(w.Config.RuntimeImage, containerName, hostCache, "/var/lib/aimodel/training/cache", hostPretrained, "/var/lib/aimodel/training/pretrained", hostView, "/var/lib/aimodel/training/view", hostOutput, "/var/lib/aimodel/training/output", job.AllocatedGPUIndices, job.AllocatedGPUUUIDs, trainingEnv, command)
 	if claim.jobSnapshot().Status == "cancelling" || workCtx.Err() != nil {
 		finishCancellation()
 		return
@@ -397,6 +407,22 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 			w.completeWithRetry(ctx, claim, "succeeded", "", "", err)
 		}
 	}
+}
+
+func trainingRecipeCPUCount(raw json.RawMessage) int32 {
+	var recipe struct {
+		Resources struct {
+			DeviceType string `json:"device_type"`
+			CPUCount   int32  `json:"cpu_count"`
+		} `json:"resources"`
+	}
+	if json.Unmarshal(raw, &recipe) != nil || recipe.Resources.DeviceType != "cpu" {
+		return 0
+	}
+	if recipe.Resources.CPUCount < 1 {
+		return 4
+	}
+	return recipe.Resources.CPUCount
 }
 
 func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name string) (context.CancelFunc, *sync.WaitGroup) {

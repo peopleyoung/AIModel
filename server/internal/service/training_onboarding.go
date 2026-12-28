@@ -1093,7 +1093,7 @@ func (s *TrainingService) runTrainingWorkerOnboarding(ctx context.Context, row d
 	if err != nil {
 		return err
 	}
-	if err := s.updateOnboardingStep(ctx, &row, "preflight", "succeeded", map[string]any{"host_key_fingerprint": observedFingerprint, "hostname": hostname, "docker_gid": dockerGID, "gpu_count": len(hardware.GPUs)}, nil); err != nil {
+	if err := s.updateOnboardingStep(ctx, &row, "preflight", "succeeded", map[string]any{"host_key_fingerprint": observedFingerprint, "hostname": hostname, "docker_gid": dockerGID, "compute_type": hardware.ComputeType, "gpu_count": len(hardware.GPUs)}, nil); err != nil {
 		return err
 	}
 	row.DetectedHardware, _ = json.Marshal(hardware)
@@ -1340,17 +1340,21 @@ func (s *TrainingService) trainingOnboardingPreflight(ctx context.Context, clien
 	if _, err := runTrainingRemote(ctx, client, "docker info"); err != nil {
 		return TrainingHardware{}, "", "", onboardingError("docker_unavailable", trainingOnboardingPreflightFailure("docker info", err))
 	}
-	runtimes, err := runTrainingRemote(ctx, client, "docker info --format '{{json .Runtimes}}'")
-	if err != nil || !hasTrainingNVIDIARuntime(runtimes) {
-		return TrainingHardware{}, "", "", onboardingError("nvidia_container_toolkit_unavailable", trainingOnboardingPreflightFailure("nvidia runtime", err))
+	runtimes, runtimeErr := runTrainingRemote(ctx, client, "docker info --format '{{json .Runtimes}}'")
+	cpuCount := int32(1)
+	if cpuOutput, cpuErr := runTrainingRemote(ctx, client, "nproc --all"); cpuErr == nil {
+		cpuCount = parseTrainingCPUCount(cpuOutput)
 	}
-	gpuOutput, err := runTrainingRemote(ctx, client, "nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free --format=csv,noheader,nounits")
-	if err != nil {
-		return TrainingHardware{}, "", "", onboardingError("gpu_unavailable", trainingOnboardingPreflightFailure("nvidia-smi", err))
-	}
-	hardware := parseTrainingSMI(gpuOutput)
-	if len(hardware.GPUs) == 0 {
-		return TrainingHardware{}, "", "", onboardingError("gpu_missing", fmt.Errorf("%w: no GPU detected", ErrTrainingOnboardingPreflight))
+	hardware := cpuTrainingHardware(cpuCount)
+	if runtimeErr == nil && hasTrainingNVIDIARuntime(runtimes) {
+		if gpuOutput, gpuErr := runTrainingRemote(ctx, client, "nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free --format=csv,noheader,nounits"); gpuErr == nil {
+			detected := parseTrainingSMI(gpuOutput)
+			if len(detected.GPUs) > 0 {
+				detected.ComputeType = "gpu"
+				detected.CPUCount = cpuCount
+				hardware = detected
+			}
+		}
 	}
 	hostname, err := runTrainingRemote(ctx, client, "hostname")
 	if err != nil {
@@ -1399,8 +1403,23 @@ func trainingOnboardingPreflightFailure(reason string, err error) error {
 
 const maxTrainingOnboardingGPUDevices = 16
 
+func cpuTrainingHardware(cpuCount int32) TrainingHardware {
+	if cpuCount < 1 || cpuCount > 256 {
+		cpuCount = 1
+	}
+	return TrainingHardware{ComputeType: "cpu", CPUCount: cpuCount, OrderedIndices: []int32{}, AvailableIndices: []int32{}, GPUs: []TrainingGPU{}, P2PMatrix: [][]bool{}}
+}
+
+func parseTrainingCPUCount(raw string) int32 {
+	count, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 32)
+	if err != nil {
+		return 1
+	}
+	return cpuTrainingHardware(int32(count)).CPUCount
+}
+
 func parseTrainingSMI(raw string) TrainingHardware {
-	hardware := TrainingHardware{OrderedIndices: []int32{}, GPUs: []TrainingGPU{}, P2PMatrix: [][]bool{}}
+	hardware := TrainingHardware{ComputeType: "gpu", OrderedIndices: []int32{}, GPUs: []TrainingGPU{}, P2PMatrix: [][]bool{}}
 	for _, line := range strings.Split(raw, "\n") {
 		parts := strings.Split(line, ",")
 		if len(parts) < 5 {
@@ -1621,13 +1640,6 @@ const standardTrainingWorkerCompose = `services:
       TRAINING_ALLOW_NETWORK: "false"
       TRAINING_HOST_DATA_DIR: ${TRAINING_HOST_DATA_DIR:?set TRAINING_HOST_DATA_DIR}
       DOCKER_HOST: unix:///var/run/docker.sock
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     logging:
       driver: json-file
       options:

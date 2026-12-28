@@ -87,6 +87,14 @@ describe("TrainingWorkersTab", () => {
     expect(trainingWorkerAction).toHaveBeenLastCalledWith("workspace-1", "worker-1", "resume");
   });
 
+  it("shows CPU worker capacity in the compute device column", async () => {
+    const cpuWorker = { ...worker, id: "cpu-worker-1", node_name: "cpu-worker", gpu_count: 0, hardware: { ...worker.hardware, compute_type: "cpu", cpu_count: 8, ordered_indices: [], available_indices: [], gpus: [] } };
+    setApiInstance({ listTrainingWorkers: vi.fn(async () => ({ items: [cpuWorker] })), listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })) } as unknown as ApiClient);
+    mount();
+    expect(await screen.findByText("8 CPU")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Compute device" })).toBeVisible();
+  });
+
   it("requires confirmation before revocation", async () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const trainingWorkerAction = vi.fn(async () => worker);

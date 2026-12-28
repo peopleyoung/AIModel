@@ -28,6 +28,8 @@ type TrainingGPU struct {
 	FreeMemoryBytes int64  `json:"free_memory_bytes"`
 }
 type TrainingHardware struct {
+	ComputeType      string        `json:"compute_type,omitempty"`
+	CPUCount         int32         `json:"cpu_count,omitempty"`
 	OrderedIndices   []int32       `json:"ordered_indices,omitempty"`
 	AvailableIndices []int32       `json:"available_indices,omitempty"`
 	GPUs             []TrainingGPU `json:"gpus,omitempty"`
@@ -56,7 +58,8 @@ func trainingTokenHash(token string) string {
 	return hex.EncodeToString(h[:])
 }
 func validTrainingWorkerInput(in TrainingWorkerRegistration) bool {
-	if len(strings.TrimSpace(in.NodeName)) == 0 || len(in.NodeName) > 120 || len(in.Hostname) > 255 || len(in.WorkerVersion) > 120 || in.MaxParallelJobs < 1 || in.MaxParallelJobs > 16 || len(in.Hardware.GPUs) > 16 || len(in.Hardware.OrderedIndices) != len(in.Hardware.GPUs) || len(in.Hardware.P2PMatrix) > 16 {
+	computeType := trainingHardwareComputeType(in.Hardware)
+	if len(strings.TrimSpace(in.NodeName)) == 0 || len(in.NodeName) > 120 || len(in.Hostname) > 255 || len(in.WorkerVersion) > 120 || in.MaxParallelJobs < 1 || in.MaxParallelJobs > 16 || len(in.Hardware.GPUs) > 16 || len(in.Hardware.OrderedIndices) != len(in.Hardware.GPUs) || len(in.Hardware.P2PMatrix) > 16 || in.Hardware.CPUCount < 0 || in.Hardware.CPUCount > 256 || (computeType == "gpu" && len(in.Hardware.GPUs) == 0) || (computeType == "cpu" && len(in.Hardware.GPUs) > 0) {
 		return false
 	}
 	seen := map[int32]bool{}
@@ -84,6 +87,16 @@ func validTrainingWorkerInput(in TrainingWorkerRegistration) bool {
 		}
 	}
 	return true
+}
+
+func trainingHardwareComputeType(hw TrainingHardware) string {
+	if hw.ComputeType == "cpu" {
+		return "cpu"
+	}
+	if hw.ComputeType == "gpu" || len(hw.GPUs) > 0 {
+		return "gpu"
+	}
+	return "cpu"
 }
 
 func (s *TrainingService) RegisterWorker(ctx context.Context, ws, actor pgtype.UUID, in TrainingWorkerRegistration) (TrainingWorkerCredential, error) {
@@ -366,6 +379,9 @@ func trainingMatchesSelector(want, have map[string]string) bool {
 	return true
 }
 func trainingMinMemory(r trainingrecipe.Recipe) int64 {
+	if r.Resources.DeviceType == "cpu" {
+		return 0
+	}
 	if r.ModelSpec == "yolo11l" || r.ModelSpec == "yolov8l" {
 		return 16 << 30
 	}
@@ -375,7 +391,7 @@ func trainingMinMemory(r trainingrecipe.Recipe) int64 {
 	return 8 << 30
 }
 func allocateTrainingGPUs(hw TrainingHardware, used []int32, r trainingrecipe.Recipe, labels map[string]string) ([]int32, []string, bool) {
-	if !trainingMatchesSelector(r.Resources.NodeSelector, labels) || int32(len(hw.GPUs)) < r.Resources.GPUCount {
+	if trainingHardwareComputeType(hw) != "gpu" || !trainingMatchesSelector(r.Resources.NodeSelector, labels) || int32(len(hw.GPUs)) < r.Resources.GPUCount {
 		return nil, nil, false
 	}
 	byIndex := map[int32]TrainingGPU{}
@@ -417,6 +433,38 @@ func allocateTrainingGPUs(hw TrainingHardware, used []int32, r trainingrecipe.Re
 		}
 	}
 	return nil, nil, false
+}
+
+func trainingRequestedCPU(r trainingrecipe.Recipe) int32 {
+	if r.Resources.DeviceType != "cpu" {
+		return 0
+	}
+	if r.Resources.CPUCount < 1 {
+		return 4
+	}
+	return r.Resources.CPUCount
+}
+
+func allocateTrainingResources(hw TrainingHardware, used []int32, usedCPU int32, r trainingrecipe.Recipe, labels map[string]string) ([]int32, []string, bool) {
+	if !trainingMatchesSelector(r.Resources.NodeSelector, labels) {
+		return nil, nil, false
+	}
+	if r.Resources.DeviceType == "cpu" {
+		if trainingHardwareComputeType(hw) != "cpu" {
+			return nil, nil, false
+		}
+		requestedCPU := trainingRequestedCPU(r)
+		if hw.CPUCount < requestedCPU {
+			return nil, nil, false
+		}
+		if usedCPU+requestedCPU > hw.CPUCount {
+			return nil, nil, false
+		}
+		// CPU concurrency is governed by the worker's max_parallel_jobs. There
+		// are no physical GPU slots to encode in the existing job contract.
+		return []int32{}, []string{}, true
+	}
+	return allocateTrainingGPUs(hw, used, r, labels)
 }
 
 type TrainingClaimResult struct {
@@ -463,10 +511,15 @@ func (s *TrainingService) ClaimJob(ctx context.Context, ws, workerID pgtype.UUID
 				continue
 			}
 			used := []int32{}
+			usedCPU := int32(0)
 			for _, a := range active {
 				used = append(used, a.AllocatedGpuIndices...)
+				var activeRecipe trainingrecipe.Recipe
+				if json.Unmarshal(a.Recipe, &activeRecipe) == nil {
+					usedCPU += trainingRequestedCPU(activeRecipe)
+				}
 			}
-			indices, uuids, ok := allocateTrainingGPUs(hw, used, r, labels)
+			indices, uuids, ok := allocateTrainingResources(hw, used, usedCPU, r, labels)
 			if !ok {
 				continue
 			}
