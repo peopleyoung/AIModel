@@ -20,24 +20,48 @@ import { trainingOperation } from "./training-operation";
 import { BlockingReasons, TrainingPreflightSummary } from "./training-preflight";
 import { TrainingRecipeFields } from "./training-recipe-fields";
 
-type DrawerProps = { wsId: string; workers: TrainingWorker[]; now: number };
+type DrawerProps = {
+  wsId: string;
+  workers: TrainingWorker[];
+  now: number;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  initialRecipe?: TrainingRecipe | null;
+  initialTitle?: string;
+};
 type Device = "cpu" | "gpu";
+
+export function cloneTrainingRecipe(recipe: TrainingRecipe): TrainingRecipe {
+  return {
+    ...recipe,
+    split: { ...recipe.split },
+    hyperparameters: { ...recipe.hyperparameters },
+    resources: {
+      ...recipe.resources,
+      node_selector: { ...recipe.resources.node_selector },
+    },
+  };
+}
 
 export function TrainingCreateDrawer(props: DrawerProps) {
   const { t } = useT("training");
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = props.open ?? internalOpen;
+  const setOpen = props.onOpenChange ?? setInternalOpen;
   const submit = useSubmitTraining(props.wsId);
+  const heading = props.initialRecipe ? t($ => $.create.retrain_title) : t($ => $.center.new);
   return <Sheet open={open} onOpenChange={next => {
     if (submit.isPending) return;
     submit.reset();
     setOpen(next);
   }}>
-    <SheetTrigger render={<Button size="sm" aria-label={t($ => $.center.new)} />}>
+    {!props.hideTrigger && <SheetTrigger render={<Button size="sm" aria-label={t($ => $.center.new)} />}>
       <Plus aria-hidden /><span className="hidden sm:inline">{t($ => $.center.new)}</span>
-    </SheetTrigger>
+    </SheetTrigger>}
     <SheetContent showCloseButton={false} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
       <SheetHeader className="flex-row items-center justify-between border-b">
-        <SheetTitle>{t($ => $.center.new)}</SheetTitle>
+        <SheetTitle>{heading}</SheetTitle>
         <SheetClose render={<Button variant="ghost" size="icon-sm" disabled={submit.isPending} aria-label={t($ => $.close)} />}><X /></SheetClose>
       </SheetHeader>
       {open && <CreateForm {...props} submit={submit} close={() => setOpen(false)} />}
@@ -45,7 +69,7 @@ export function TrainingCreateDrawer(props: DrawerProps) {
   </Sheet>;
 }
 
-function CreateForm({ wsId, workers, now, submit, close }: DrawerProps & {
+function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, close }: DrawerProps & {
   submit: ReturnType<typeof useSubmitTraining>;
   close: () => void;
 }) {
@@ -56,9 +80,9 @@ function CreateForm({ wsId, workers, now, submit, close }: DrawerProps & {
   const capabilities = useQuery(trainingCapabilitiesOptions(wsId));
   const versions = datasets.data?.pages.flatMap(page => page.items) ?? [];
   const models = TrainingRecipeSchema.shape.model_spec.options.filter(model => capabilities.data?.models.includes(model));
-  const [draft, setDraft] = useState(() => defaultTrainingRecipe(""));
-  const [title, setTitle] = useState("");
-  const [manual, setManual] = useState<Device | null>(null);
+  const [draft, setDraft] = useState(() => initialRecipe ? cloneTrainingRecipe(initialRecipe) : defaultTrainingRecipe(""));
+  const [title, setTitle] = useState(() => initialTitle ?? "");
+  const [manual, setManual] = useState<Device | null>(() => initialRecipe ? (initialRecipe.resources.device_type ?? "gpu") : null);
   const [fallback, setFallback] = useState(false);
   const [review, setReview] = useState(false);
   const operation = useRef<TrainingSubmission | null>(null);
@@ -165,6 +189,9 @@ function CreateForm({ wsId, workers, now, submit, close }: DrawerProps & {
             }}>{t($ => $.retry)}</Button>
           </p>}
           {datasets.isSuccess && !versions.length && <p role="status">{t($ => $.create.no_datasets)}</p>}
+          {datasets.isSuccess && Boolean(draft.dataset_version_id) && !selected && (
+            <p role="status" className="text-caption text-muted-foreground">{t($ => $.create.dataset_not_loaded)}</p>
+          )}
           <div className="max-h-52 space-y-2 overflow-y-auto">
             {versions.map(item => <label key={item.version_id}
               className="flex items-start gap-3 rounded-lg border p-3 has-checked:border-brand has-checked:bg-brand/5 has-enabled:cursor-pointer has-enabled:hover:bg-surface-hover has-checked:hover:bg-brand/10">
