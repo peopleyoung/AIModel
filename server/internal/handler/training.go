@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -393,13 +394,9 @@ func (h *Handler) TrainingCreateDatasetJob(w http.ResponseWriter, r *http.Reques
 		writeErrorCode(w, 409, "dataset_version_mismatch", "recipe dataset does not match route")
 		return
 	}
-	view, _, e := s.GetDataset(r.Context(), ws, pgtype.UUID{}, asset, version)
+	_, _, e := s.GetDataset(r.Context(), ws, pgtype.UUID{}, asset, version)
 	if e != nil {
 		trainingHTTPError(w, e, r)
-		return
-	}
-	if !view.Eligible {
-		writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
 		return
 	}
 	out, e := s.ProposeJob(r.Context(), ws, actor, pgtype.UUID{}, actorType, in)
@@ -718,7 +715,11 @@ func trainingHTTPError(w http.ResponseWriter, e error, requests ...*http.Request
 	case errors.Is(e, service.ErrTrainingConflict):
 		writeErrorCode(w, 409, "training_conflict", "training state changed; refresh and retry")
 	case errors.Is(e, service.ErrTrainingDatasetIneligible):
-		writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
+		if payload, ok := service.TrainingDatasetIneligiblePayload(e); ok {
+			writeJSON(w, 409, payload)
+		} else {
+			writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
+		}
 	case errors.Is(e, service.ErrTrainingUnauthorized):
 		writeErrorCode(w, 401, "training_unauthorized", "worker credentials are invalid")
 	case errors.Is(e, service.ErrTrainingArtifactInvalid):
@@ -926,10 +927,15 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 			}
 			items = filtered
 		}
-		if a.TaskType != "" {
+		if taskType := strings.TrimSpace(a.TaskType); taskType != "" {
+			normalizedTaskType, supported := service.NormalizeTrainingTaskType(taskType)
+			if !supported {
+				writeError(w, 400, "invalid task_type")
+				return
+			}
 			filtered := items[:0]
 			for _, item := range items {
-				if item.TaskType == a.TaskType {
+				if item.TaskType == normalizedTaskType {
 					filtered = append(filtered, item)
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,15 @@ import (
 )
 
 var trainingToolNames = []string{"training_list_datasets", "training_get_dataset", "training_list_workers", "training_get_capabilities", "training_preview_recipe", "training_list_jobs", "training_get_job", "training_get_logs", "training_get_metrics", "training_propose_job", "training_propose_cancel"}
+
+var trainingBackendErrorRedactions = []*regexp.Regexp{
+	regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`),
+	regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+`),
+	regexp.MustCompile(`(?i)\b((?:authorization|proxy-authorization)\s*:\s*)(?:(?:bearer|basic)\s+)?[^\s,;]+`),
+	regexp.MustCompile(`(?i)\b((?:[a-z0-9_-]*(?:key|secret|password|passwd|pwd|token))\b["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)`),
+	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>]+`),
+	regexp.MustCompile(`(^|[\s"'=(])(?:/home/[^/\s]+|/root|/var/lib/[^/\s]+|/etc/[^/\s]+)(?:/[^\s"']*)?`),
+}
 
 func trainingObject(properties map[string]any, required ...string) map[string]any {
 	if len(required) == 0 {
@@ -76,12 +86,89 @@ func (s *Server) callTrainingTool(ctx context.Context, r *http.Request, name str
 		return nil, errors.New("训练服务暂时不可用")
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("训练请求被拒绝（%d）", status)
+		return nil, fmt.Errorf("训练请求被拒绝（%d）：%s", status, trainingBackendError(body, status, daemon))
 	}
 	if len(body) > maxBackendRespBytes {
 		return nil, errors.New("训练响应超出限制")
 	}
 	return []map[string]any{{"type": "text", "text": string(body)}}, nil
+}
+
+func trainingBackendError(body []byte, status int, daemonToken string) string {
+	fallback := fmt.Sprintf("后端服务返回错误（HTTP %d）", status)
+	if len(body) > 8192 {
+		return fallback
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(body, &raw) != nil {
+		return fallback
+	}
+	var backendError string
+	if json.Unmarshal(raw["error"], &backendError) != nil || strings.TrimSpace(backendError) == "" {
+		return fallback
+	}
+	payload := map[string]any{"error": sanitizeTrainingBackendErrorText(backendError, daemonToken)}
+	var code string
+	if json.Unmarshal(raw["code"], &code) == nil && code != "" {
+		payload["code"] = sanitizeTrainingBackendErrorText(code, daemonToken)
+	}
+	if rawReasons, ok := raw["reasons"]; ok {
+		var reasons []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Count   int    `json:"count,omitempty"`
+		}
+		if json.Unmarshal(rawReasons, &reasons) != nil {
+			return fallback
+		}
+		safeReasons := make([]map[string]any, 0, len(reasons))
+		for _, reason := range reasons {
+			safeReason := map[string]any{}
+			if reason.Code != "" {
+				safeReason["code"] = sanitizeTrainingBackendErrorText(reason.Code, daemonToken)
+			}
+			if reason.Message != "" {
+				safeReason["message"] = sanitizeTrainingBackendErrorText(reason.Message, daemonToken)
+			}
+			if reason.Count > 0 {
+				safeReason["count"] = reason.Count
+			}
+			if len(safeReason) > 0 {
+				safeReasons = append(safeReasons, safeReason)
+			}
+		}
+		payload["reasons"] = safeReasons
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil || len(encoded) > 8192 {
+		return fallback
+	}
+	return string(encoded)
+}
+
+func sanitizeTrainingBackendErrorText(value, daemonToken string) string {
+	if value == "" {
+		return value
+	}
+	if daemonToken != "" {
+		value = strings.ReplaceAll(value, daemonToken, "[redacted]")
+	}
+	for index, pattern := range trainingBackendErrorRedactions {
+		switch index {
+		case 1:
+			value = pattern.ReplaceAllString(value, "${1}[redacted]")
+		case 2, 3:
+			value = pattern.ReplaceAllString(value, "${1}[redacted]")
+		case 5:
+			value = pattern.ReplaceAllString(value, "${1}[redacted_path]")
+		default:
+			value = pattern.ReplaceAllString(value, "[redacted]")
+		}
+	}
+	if len([]rune(value)) > 2000 {
+		value = string([]rune(value)[:2000])
+	}
+	return value
 }
 
 func slicesContains(items []string, want string) bool {

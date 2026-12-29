@@ -188,7 +188,7 @@ func (s *TrainingService) JobView(ctx context.Context, j db.TrainingJob) (Traini
 			v.DatasetPublicationStatus = version.PublicationStatus
 			v.DatasetVerificationStatus = version.VerificationStatus
 			v.DatasetReviewStatus = version.ReviewStatus
-			v.DatasetTaskType = metadata.TaskType
+			v.DatasetTaskType = normalizedTrainingDatasetTaskType(metadata.TaskType)
 			v.DatasetClasses = metadata.Classes
 		}
 	}
