@@ -1130,8 +1130,12 @@ export class ApiClient {
   async decideTrainingCancellation(wsId: string, jobId: string, proposalId: string, action: "confirm" | "reject", version: number) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/cancel-proposals/${encodeURIComponent(proposalId)}/${action}`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ version }) });
   }
-  async createTrainingProposal(wsId: string, input: training.TrainingProposalInput) {
-    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ ...input, recipe: training.TrainingRecipeSchema.parse(input.recipe), auto_queue: false }) });
+  async createTrainingProposal(wsId: string, input: Omit<training.TrainingProposalInput, "auto_queue">) {
+    const { title, operation_id, chat_session_id, issue_id } = input;
+    const recipe = training.TrainingRecipeSchema.parse(input.recipe);
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs`, training.TrainingJobSchema, {
+      method: "POST", body: JSON.stringify({ title, operation_id, chat_session_id, issue_id, recipe }),
+    });
   }
   async createDatasetTraining(wsId: string, assetId: string, versionId: string, input: training.TrainingProposalInput) {
     const recipe = training.TrainingRecipeSchema.parse(input.recipe);

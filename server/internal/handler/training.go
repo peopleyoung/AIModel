@@ -429,20 +429,36 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	status := r.URL.Query().Get("status")
+	params := r.URL.Query()
+	search := strings.TrimSpace(params.Get("q"))
+	device := params.Get("device_type")
+	source := params.Get("created_by_type")
+	if len(search) > 1024 || strings.ContainsRune(search, 0) {
+		writeError(w, 400, "invalid search")
+		return
+	}
+	if device != "" && device != "cpu" && device != "gpu" {
+		writeError(w, 400, "invalid device_type")
+		return
+	}
+	if source != "" && source != "member" && source != "agent" {
+		writeError(w, 400, "invalid created_by_type")
+		return
+	}
+	status := params.Get("status")
 	if len(status) > 24 {
 		writeError(w, 400, "invalid status")
 		return
 	}
 	project := pgtype.UUID{}
 	cursor := pgtype.UUID{}
-	if raw := r.URL.Query().Get("project_id"); raw != "" {
+	if raw := params.Get("project_id"); raw != "" {
 		project, ok = parseUUIDOrBadRequest(w, raw, "project_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("cursor"); raw != "" {
+	if raw := params.Get("cursor"); raw != "" {
 		cursor, ok = parseUUIDOrBadRequest(w, raw, "cursor")
 		if !ok {
 			return
@@ -451,28 +467,41 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 	var dataset pgtype.UUID
 	var session pgtype.UUID
 	var issue pgtype.UUID
-	if raw := r.URL.Query().Get("dataset_version_id"); raw != "" {
+	if raw := params.Get("dataset_version_id"); raw != "" {
 		dataset, ok = parseUUIDOrBadRequest(w, raw, "dataset_version_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("chat_session_id"); raw != "" {
+	if raw := params.Get("chat_session_id"); raw != "" {
 		session, ok = parseUUIDOrBadRequest(w, raw, "chat_session_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("issue_id"); raw != "" {
+	if raw := params.Get("issue_id"); raw != "" {
 		issue, ok = parseUUIDOrBadRequest(w, raw, "issue_id")
 		if !ok {
 			return
 		}
 	}
-	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, ChatSessionID: session, IssueID: issue, Status: status, Cursor: cursor, PageLimit: limit})
+	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{
+		WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, ChatSessionID: session, IssueID: issue,
+		Status: status, Search: search, DeviceType: device, CreatedByType: source, Cursor: cursor, PageLimit: limit + 1,
+	})
 	if e != nil {
 		trainingHTTPError(w, e, r)
 		return
+	}
+	summary, e := s.Queries.TrainingJobSummary(r.Context(), ws)
+	if e != nil {
+		trainingHTTPError(w, e, r)
+		return
+	}
+	next := ""
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		next = rows[len(rows)-1].ID.String()
 	}
 	items := make([]service.TrainingJobView, 0, len(rows))
 	for _, row := range rows {
@@ -483,11 +512,7 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, view)
 	}
-	next := ""
-	if len(rows) == int(limit) {
-		next = rows[len(rows)-1].ID.String()
-	}
-	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": next})
+	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": next, "summary": summary})
 }
 
 func (h *Handler) TrainingGetJob(w http.ResponseWriter, r *http.Request) {

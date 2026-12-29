@@ -16,9 +16,35 @@ export function useTrainingCancelDecision(wsId: string, jobId: string) {
 export function useTrainingPreflight(wsId: string) {
   return useMutation({ mutationFn: (recipe: TrainingRecipe) => api.trainingPreflight(wsId, recipe) });
 }
+export type TrainingSubmission = {
+  intent: "save" | "queue";
+  input: Omit<TrainingProposalInput, "auto_queue">;
+};
+
+export function useSubmitTraining(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ intent, input }: TrainingSubmission) => {
+      const proposal = await api.createTrainingProposal(wsId, input);
+      client.setQueryData(trainingKeys.detail(wsId, proposal.id), proposal);
+      // A replay after a lost confirm response may already be queued or running.
+      if (intent === "save" || proposal.status !== "proposed") return proposal;
+      return api.trainingJobAction(wsId, proposal.id, "confirm", {
+        version: proposal.version, recipe_digest: proposal.recipe_digest,
+      });
+    },
+    onSuccess: job => { client.setQueryData(trainingKeys.detail(wsId, job.id), job); },
+    // A failed confirmation still leaves a proposal visible to Chat and the list.
+    onSettled: () => client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) }),
+  });
+}
+
 export function useCreateDatasetTraining(wsId: string, assetId: string, versionId: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (input: TrainingProposalInput) => api.createDatasetTraining(wsId, assetId, versionId, input), onSuccess: () => client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) }) });
+  return useMutation({ mutationFn: (input: TrainingProposalInput) => api.createDatasetTraining(wsId, assetId, versionId, input), onSuccess: job => {
+    client.setQueryData(trainingKeys.detail(wsId, job.id), job);
+    return client.invalidateQueries({ queryKey: trainingKeys.jobs(wsId) });
+  } });
 }
 export function useTrainingWorkerAction(wsId: string) {
   const client = useQueryClient();

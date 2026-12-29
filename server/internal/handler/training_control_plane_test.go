@@ -84,6 +84,9 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 		t.Fatalf("stale recipe digest = %v, want conflict", err)
 	}
 	adjustedRecipe := bytes.Replace(recipe, []byte("\"epochs\":1"), []byte("\"epochs\":2"), 1)
+	if _, err = svc.ProposeJob(ctx, ws, actor, pgUUIDInvalid(), "member", service.TrainingProposalInput{Recipe: adjustedRecipe, Title: "Control plane test", OperationID: proposalOperationID}); !errors.Is(err, service.ErrTrainingConflict) {
+		t.Fatalf("changed recipe reused an operation ID: %v", err)
+	}
 	expectedDigest := proposal.RecipeDigest
 	job, err := svc.ConfirmJob(ctx, ws, proposal.ID, actor, proposal.Version, service.TrainingConfirmOptions{Recipe: adjustedRecipe, RecipeDigest: &expectedDigest})
 	if err != nil || job.Status != "queued" || job.TotalEpochs != 2 {

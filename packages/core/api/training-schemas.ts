@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseWithFallback } from "./schema";
 
 const text = z.string().catch("");
 const count = z.number().int().nonnegative().catch(0);
@@ -35,7 +36,7 @@ export const TrainingRecipeSchema = z.object({
   resources: z.object({ device_type: z.enum(["gpu", "cpu"]).optional(), gpu_count: z.number().int().min(0).max(8), cpu_count: z.number().int().min(1).max(64).optional(), node_selector: z.record(z.string().min(1).max(120), z.string().max(256)).default({}).refine(value => Object.keys(value).length <= 32), timeout_seconds: z.number().int().min(60).max(604800) }).strict(),
 }).strict()
   .refine(r => Math.abs(r.split.train + r.split.val + r.split.test - 1) < 1e-9 && r.split.seed === r.hyperparameters.seed)
-  .refine(r => (r.resources.device_type ?? "gpu") === "cpu" ? r.resources.gpu_count === 0 : r.resources.gpu_count > 0);
+  .refine(r => (r.resources.device_type ?? "gpu") === "cpu" ? r.resources.gpu_count === 0 : r.resources.gpu_count > 0 && r.resources.cpu_count === undefined);
 export type TrainingRecipe = z.infer<typeof TrainingRecipeSchema>;
 
 export function defaultTrainingRecipe(versionId: string, taskType = "yolo_detect"): TrainingRecipe {
@@ -109,7 +110,7 @@ export const TrainingCredentialSchema = z.object({ worker: TrainingWorkerSchema,
 export type TrainingCredential = z.infer<typeof TrainingCredentialSchema>;
 export const TrainingPreflightSchema = z.object({
   normalized_recipe: TrainingRecipeSchema, recipe_digest: z.string().min(1), dataset_manifest_digest: text, split_manifest_digest: text,
-  warnings: strings, errors: strings,
+  warnings: strings, errors: z.array(z.string()),
   estimate: z.object({ gpu_memory_bytes: count, cpu_count: count, disk_bytes: count, timeout_seconds: count, matching_workers: count }),
 });
 export type TrainingPreflight = z.infer<typeof TrainingPreflightSchema>;
@@ -117,7 +118,33 @@ export type TrainingPreflight = z.infer<typeof TrainingPreflightSchema>;
 function safeItems<T extends z.ZodType>(item: T) {
   return z.array(z.unknown()).catch([]).transform(items => items.flatMap(value => { const parsed = item.safeParse(value); return parsed.success ? [parsed.data] : []; }));
 }
-export const TrainingJobsSchema = z.object({ items: safeItems(TrainingJobSchema).default([]), next_cursor: text });
+const TrainingReasonSchema = z.object({
+  code: z.string().regex(/^[a-z][a-z0-9_]{0,95}$/),
+  message: z.string().max(512).catch(""),
+  count,
+});
+const TrainingConflictSchema = z.object({ error: text, code: text, reasons: safeItems(TrainingReasonSchema) });
+
+export function trainingConflict(error: unknown, blockingReasons: string[] = []) {
+  if (typeof error !== "object" || !error || !("status" in error) || error.status !== 409) return null;
+  const body = parseWithFallback<z.infer<typeof TrainingConflictSchema>>(
+    "body" in error ? error.body : null, TrainingConflictSchema, { error: "", code: "", reasons: [] },
+    { endpoint: "training conflict" },
+  );
+  const details = new Map<string, z.infer<typeof TrainingReasonSchema>>();
+  for (const reason of body.reasons) {
+    if (!details.has(reason.code)) details.set(reason.code, reason);
+  }
+  const codes = new Set([...blockingReasons, ...details.keys()]);
+  return { code: body.code, reasons: [...codes].map(code => details.get(code) ?? { code, message: "", count: 0 }) };
+}
+
+const summaryCount = z.number().int().nonnegative();
+export const TrainingJobsSchema = z.object({
+  items: safeItems(TrainingJobSchema).default([]),
+  next_cursor: text,
+  summary: z.object({ proposed: summaryCount, active: summaryCount, succeeded: summaryCount, failed: summaryCount }).nullable().catch(null),
+});
 export const TrainingWorkersSchema = z.object({ items: safeItems(TrainingWorkerSchema).default([]) });
 export const TrainingDatasetsSchema = z.object({ items: safeItems(TrainingDatasetSchema).default([]), next_cursor: text });
 export const TrainingMetricsSchema = z.object({ items: safeItems(TrainingMetricSchema).default([]), next_seq: count });
@@ -234,7 +261,18 @@ export const TrainingWorkerOnboardingConfigSchema = z.object({
 }));
 export type TrainingWorkerOnboardingConfig = z.infer<typeof TrainingWorkerOnboardingConfigSchema>;
 
-export interface TrainingJobFilters { status?: string; project_id?: string; dataset_version_id?: string; chat_session_id?: string; issue_id?: string; cursor?: string; limit?: number }
+export interface TrainingJobFilters {
+  q?: string;
+  device_type?: "cpu" | "gpu";
+  created_by_type?: "member" | "agent";
+  status?: string;
+  project_id?: string;
+  dataset_version_id?: string;
+  chat_session_id?: string;
+  issue_id?: string;
+  cursor?: string;
+  limit?: number;
+}
 export interface TrainingProposalInput { recipe: TrainingRecipe; operation_id: string; title: string; auto_queue?: boolean; chat_session_id?: string; issue_id?: string }
 export interface TrainingConfirmInput { version: number; recipe_digest?: string; recipe?: TrainingRecipe; reason?: string }
 export interface TrainingWorkerRegistration { node_name: string; hostname?: string; labels: Record<string, string>; max_parallel_jobs: number; worker_version?: string; hardware: { compute_type?: "cpu" | "gpu"; cpu_count?: number; ordered_indices: number[]; gpus: { index: number; uuid: string; memory_bytes: number; free_memory_bytes: number }[]; p2p_matrix: boolean[][]; host_memory_bytes: number; disk_free_bytes: number } }

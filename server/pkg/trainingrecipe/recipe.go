@@ -110,12 +110,11 @@ func Normalize(raw []byte) (Recipe, string, error) {
 	}
 	switch deviceType {
 	case "gpu":
-		if r.Resources.GPUCount < 1 || r.Resources.GPUCount > 8 {
+		if r.Resources.GPUCount < 1 || r.Resources.GPUCount > 8 || r.Resources.CPUCount != 0 {
 			return Recipe{}, "", ErrInvalid
 		}
 		// Keep the historical GPU recipe shape and digest stable.
 		r.Resources.DeviceType = ""
-		r.Resources.CPUCount = 0
 	case "cpu":
 		if r.Resources.GPUCount != 0 {
 			return Recipe{}, "", ErrInvalid

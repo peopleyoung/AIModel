@@ -66,3 +66,27 @@ func TestCPURecipeRejectsGPUAllocation(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceBoundsAndDeviceExclusivity(t *testing.T) {
+	for _, tc := range []struct {
+		resources string
+		valid     bool
+	}{
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":1`, true},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":64`, true},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":0`, false},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":65`, false},
+		{`"gpu_count":1,"device_type":"cpu","cpu_count":4`, false},
+		{`"gpu_count":1,"device_type":"gpu"`, true},
+		{`"gpu_count":8`, true},
+		{`"gpu_count":9`, false},
+		{`"gpu_count":0,"device_type":"gpu"`, false},
+		{`"gpu_count":1,"cpu_count":4`, false},
+		{`"gpu_count":1,"device_type":"gpu","cpu_count":4`, false},
+	} {
+		_, _, err := Normalize([]byte(strings.Replace(validRecipe, `"gpu_count":1`, tc.resources, 1)))
+		if (err == nil) != tc.valid {
+			t.Errorf("resources %s: valid = %v, want %v", tc.resources, err == nil, tc.valid)
+		}
+	}
+}

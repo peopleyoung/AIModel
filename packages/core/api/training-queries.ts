@@ -13,6 +13,7 @@ export const trainingKeys = {
   onboardings: (wsId: string) => ["training", wsId, "workers", "onboarding"] as const,
   onboardingConfig: (wsId: string) => ["training", wsId, "workers", "onboarding", "config"] as const,
   onboarding: (wsId: string, id: string) => ["training", wsId, "workers", "onboarding", id] as const,
+  capabilities: (wsId: string) => ["training", wsId, "capabilities"] as const,
   datasets: (wsId: string) => ["training", wsId, "datasets"] as const,
   jobs: (wsId: string) => ["training", wsId, "jobs"] as const,
   list: (wsId: string, filters: TrainingJobFilters = {}) => ["training", wsId, "jobs", "list", filters] as const,
@@ -81,6 +82,9 @@ export function trainingWorkerOnboardingOptions(wsId: string, id: string, active
     },
     refetchIntervalInBackground: false,
   });
+}
+export function trainingCapabilitiesOptions(wsId: string) {
+  return queryOptions({ queryKey: trainingKeys.capabilities(wsId), queryFn: () => api.trainingCapabilities(wsId), enabled: !!wsId });
 }
 export function trainingDatasetsOptions(wsId: string) {
   return infiniteQueryOptions({ queryKey: trainingKeys.datasets(wsId), queryFn: ({ pageParam }) => api.listTrainingDatasets(wsId, pageParam), initialPageParam: "", getNextPageParam: page => page.next_cursor || undefined, enabled: !!wsId });

@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
-import { renderWithI18n } from "../../test/i18n";
+import { renderWithI18n } from "../test/i18n";
 import { TrainingWorkersTab } from "./training-workers-tab";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
-vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: "admin" }) }));
+const member = vi.hoisted(() => ({ role: "admin" }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => member }));
 
 const worker = {
   id: "worker-1",
@@ -29,6 +30,10 @@ const worker = {
   revoked_at: null,
 };
 
+const configDefaults = {
+  trainingWorkerOnboardingConfig: async () => ({ offlineBundlesAvailable: false, pretrainedWeightsAvailable: false }),
+};
+
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   renderWithI18n(<QueryClientProvider client={client}><TrainingWorkersTab /></QueryClientProvider>);
@@ -42,6 +47,7 @@ function closeTokenDialog(dialog: HTMLElement) {
 }
 
 afterEach(() => {
+  member.role = "admin";
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -52,7 +58,7 @@ describe("TrainingWorkersTab", () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "registration-secret" }));
     const rotateTrainingWorkerToken = vi.fn(async () => ({ worker, token: "rotated-secret" }));
-    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
     mount();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Node name" }), { target: { value: "gpu-worker" } });
@@ -76,7 +82,7 @@ describe("TrainingWorkersTab", () => {
       current.state = action === "drain" ? "draining" : "active";
       return current;
     });
-    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
     mount();
 
     fireEvent.click(await screen.findByRole("button", { name: "Drain" }));
@@ -89,7 +95,7 @@ describe("TrainingWorkersTab", () => {
 
   it("shows CPU worker capacity in the compute device column", async () => {
     const cpuWorker = { ...worker, id: "cpu-worker-1", node_name: "cpu-worker", gpu_count: 0, hardware: { ...worker.hardware, compute_type: "cpu", cpu_count: 8, ordered_indices: [], available_indices: [], gpus: [] } };
-    setApiInstance({ listTrainingWorkers: vi.fn(async () => ({ items: [cpuWorker] })), listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })) } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers: vi.fn(async () => ({ items: [cpuWorker] })), listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })) } as unknown as ApiClient);
     mount();
     expect(await screen.findByText("8 CPU")).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Compute device" })).toBeVisible();
@@ -98,7 +104,7 @@ describe("TrainingWorkersTab", () => {
   it("requires confirmation before revocation", async () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const trainingWorkerAction = vi.fn(async () => worker);
-    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), trainingWorkerAction } as unknown as ApiClient);
     mount();
 
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
@@ -112,7 +118,7 @@ describe("TrainingWorkersTab", () => {
   it("copies a one-time token with the legacy copy command when the clipboard API is unavailable", async () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [worker] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "fallback-secret" }));
-    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker } as unknown as ApiClient);
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const execCommandDescriptor = Object.getOwnPropertyDescriptor(document, "execCommand");
     const execCommand = vi.fn(() => true);
@@ -141,7 +147,7 @@ describe("TrainingWorkersTab", () => {
     const listTrainingWorkers = vi.fn(async () => ({ items: [{ ...worker, state: "revoked" as const }] }));
     const registerTrainingWorker = vi.fn(async () => ({ worker, token: "unused-secret" }));
     const rotateTrainingWorkerToken = vi.fn(async () => ({ worker, token: "unused-rotation" }));
-    setApiInstance({ listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
+    setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
     mount();
 
     expect(await screen.findByText("revoked")).toBeVisible();
@@ -181,6 +187,7 @@ describe("TrainingWorkersTab", () => {
     const listOnboardings = vi.fn(async () => ({ items: [expired] }));
     const getOnboarding = vi.fn(async () => expired);
     setApiInstance({
+      ...configDefaults,
       listTrainingWorkers: vi.fn(async () => ({ items: [] })),
       listTrainingWorkerOnboardings: listOnboardings,
       getTrainingWorkerOnboarding: getOnboarding,
@@ -222,6 +229,7 @@ describe("TrainingWorkersTab", () => {
       finishedAt: "",
     });
     setApiInstance({
+      ...configDefaults,
       listTrainingWorkers: vi.fn(async () => ({ items: [] })),
       listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [unnamed("worker-a-1111"), unnamed("worker-b-2222")] })),
     } as unknown as ApiClient);
@@ -247,6 +255,7 @@ describe("TrainingWorkersTab", () => {
       targetHost: "",
     };
     setApiInstance({
+      ...configDefaults,
       listTrainingWorkers: vi.fn(async () => ({ items: [] })),
       listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [pending] })),
     } as unknown as ApiClient);
@@ -259,4 +268,29 @@ describe("TrainingWorkersTab", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(within(history).getByText("Command line · Expired")).toBeVisible();
   });
+});
+
+it.each(["owner", "admin", "member"])("gates readiness and onboarding for %s", async role => {
+  member.role = role;
+  const config = vi.fn(async () => ({ offlineBundlesAvailable: true, pretrainedWeightsAvailable: false }));
+  const history = vi.fn(async () => ({ items: [] }));
+  setApiInstance({
+    trainingWorkerOnboardingConfig: config,
+    listTrainingWorkerOnboardings: history,
+    listTrainingWorkers: async () => ({ items: [worker] }),
+  } as unknown as ApiClient);
+  mount();
+  expect(await screen.findByText("gpu-worker")).toBeVisible();
+  if (role === "member") {
+    expect(config).not.toHaveBeenCalled();
+    expect(history).not.toHaveBeenCalled();
+    expect(screen.queryByText("Platform artifact availability")).toBeNull();
+    expect(screen.queryByText("Register worker")).toBeNull();
+  } else {
+    const readiness = await screen.findByRole("region", { name: "Platform artifact availability" });
+    expect(within(readiness).getByText("Available")).toBeVisible();
+    expect(within(readiness).getByText("Not available")).toBeVisible();
+    expect(config).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
+  }
 });

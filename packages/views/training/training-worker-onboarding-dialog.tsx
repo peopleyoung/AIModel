@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TrainingOfflineReadiness } from "./training-offline-readiness";
 import { errorCode } from "@multica/core/api";
 import type { TrainingWorkerOnboarding, TrainingWorkerOnboardingInput } from "@multica/core/api/training-schemas";
 import {
@@ -596,13 +597,7 @@ export function TrainingWorkerOnboardingDialog({
           <DialogDescription>{t($ => $.onboarding_description)}</DialogDescription>
         </DialogHeader>
 
-        {configQuery.data && !activeId && <section aria-label={t($ => $.onboarding_artifact_status)} className="rounded-lg border bg-muted/20 p-3">
-          <h3 className="text-caption font-medium">{t($ => $.onboarding_artifact_status)}</h3>
-          <dl className="mt-2 grid gap-2 text-caption sm:grid-cols-2">
-            <div className="min-w-0"><dt className="text-muted-foreground">{t($ => $.onboarding_offline_images)}</dt><dd>{configQuery.data.offlineBundlesAvailable ? t($ => $.onboarding_available) : t($ => $.onboarding_unavailable)}</dd></div>
-            <div className="min-w-0"><dt className="text-muted-foreground">{t($ => $.onboarding_pretrained_weights)}</dt><dd>{configQuery.data.pretrainedWeightsAvailable ? t($ => $.onboarding_available) : t($ => $.onboarding_unavailable)}</dd></div>
-          </dl>
-        </section>}
+        {configQuery.data && !activeId && <TrainingOfflineReadiness config={configQuery.data} />}
 
         {!activeId ? <>
           <div className="flex flex-wrap gap-2" role="group" aria-label={t($ => $.onboarding_method)}>

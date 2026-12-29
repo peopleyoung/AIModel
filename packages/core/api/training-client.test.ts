@@ -253,3 +253,17 @@ describe("training client", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
   });
 });
+
+it("uses workspace-wide job filters and sends no queue instruction on proposal creation", async () => {
+  const summary = { proposed: 0, active: 10, succeeded: 5, failed: 2 };
+  const fetch = respond({ items: [], next_cursor: "", summary });
+  const client = new ApiClient("");
+  const filters = { q: "A & B", device_type: "gpu", created_by_type: "agent", status: "active", limit: 50, cursor: "second" } as const;
+  expect((await client.listTrainingJobs(id, filters)).summary).toEqual(summary);
+  expect(fetch.mock.calls[0]?.[0]).toBe(`/api/workspaces/${id}/training/jobs?q=A+%26+B&device_type=gpu&created_by_type=agent&status=active&limit=50&cursor=second`);
+  expect(trainingJobsOptions(id, filters).queryKey).not.toEqual(trainingJobsOptions(id, { ...filters, q: "" }).queryKey);
+
+  const create = respond({ id: "created", status: "proposed" });
+  await client.createTrainingProposal(id, { recipe: defaultTrainingRecipe(id), operation_id: "retry", title: "Run" });
+  expect(JSON.parse(String(create.mock.calls[0]?.[1]?.body))).not.toHaveProperty("auto_queue");
+});

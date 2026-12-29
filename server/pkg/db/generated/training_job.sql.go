@@ -530,14 +530,26 @@ func (q *Queries) ListTrainingDatasetVersions(ctx context.Context, arg ListTrain
 }
 
 const listTrainingJobs = `-- name: ListTrainingJobs :many
-SELECT j.id, j.workspace_id, j.project_id, j.asset_training_run_id, j.version, j.attempt_count, j.max_attempts, j.operation_id, j.status, j.priority, j.auto_queue, j.title, j.recipe, j.recipe_digest, j.dataset_asset_id, j.dataset_version_id, j.dataset_manifest_digest, j.base_model_asset_id, j.base_model_version_id, j.output_asset_id, j.output_version_id, j.created_by, j.created_by_type, j.chat_session_id, j.issue_id, j.confirmed_by, j.confirmed_at, j.worker_id, j.claim_token, j.lease_until, j.execution_token_hash, j.execution_token_expires_at, j.allocated_gpu_indices, j.allocated_gpu_uuids, j.progress_current, j.progress_total, j.progress_stage, j.current_epoch, j.total_epochs, j.last_metric_seq, j.last_log_seq, j.result, j.error_code, j.error_message, j.cancel_reason, j.cancel_requested_at, j.created_at, j.updated_at, j.started_at, j.finished_at FROM training_job j WHERE j.workspace_id=$1
+SELECT j.id, j.workspace_id, j.project_id, j.asset_training_run_id, j.version, j.attempt_count, j.max_attempts, j.operation_id, j.status, j.priority, j.auto_queue, j.title, j.recipe, j.recipe_digest, j.dataset_asset_id, j.dataset_version_id, j.dataset_manifest_digest, j.base_model_asset_id, j.base_model_version_id, j.output_asset_id, j.output_version_id, j.created_by, j.created_by_type, j.chat_session_id, j.issue_id, j.confirmed_by, j.confirmed_at, j.worker_id, j.claim_token, j.lease_until, j.execution_token_hash, j.execution_token_expires_at, j.allocated_gpu_indices, j.allocated_gpu_uuids, j.progress_current, j.progress_total, j.progress_stage, j.current_epoch, j.total_epochs, j.last_metric_seq, j.last_log_seq, j.result, j.error_code, j.error_message, j.cancel_reason, j.cancel_requested_at, j.created_at, j.updated_at, j.started_at, j.finished_at FROM training_job j
+LEFT JOIN asset a ON a.workspace_id=j.workspace_id AND a.id=j.dataset_asset_id
+LEFT JOIN asset_version v ON v.workspace_id=j.workspace_id AND v.asset_id=j.dataset_asset_id AND v.id=j.dataset_version_id
+LEFT JOIN training_worker w ON w.workspace_id=j.workspace_id AND w.id=j.worker_id
+LEFT JOIN issue i ON i.workspace_id=j.workspace_id AND i.id=j.issue_id
+LEFT JOIN workspace ws ON ws.id=i.workspace_id
+WHERE j.workspace_id=$1
 AND ($2::uuid IS NULL OR j.project_id=$2)
 AND ($3::uuid IS NULL OR j.dataset_version_id=$3)
 AND ($4::uuid IS NULL OR j.chat_session_id=$4)
 AND ($5::uuid IS NULL OR j.issue_id=$5)
-AND ($6::text='' OR j.status=$6)
-AND ($7::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=$1 AND id=$7))
-ORDER BY j.created_at DESC,j.id DESC LIMIT $8
+AND ($6::text='' OR j.status=$6
+    OR ($6='active' AND j.status IN ('queued','claimed','preparing','running','uploading','cancelling')))
+AND ($7::text='' OR COALESCE(j.recipe->'resources'->>'device_type','gpu')=$7)
+AND ($8::text='' OR j.created_by_type=$8)
+AND ($9::text='' OR strpos(lower(concat_ws(chr(10),
+    j.title, a.name, v.label, j.dataset_version_id::text, j.recipe->>'model_spec',
+    ws.issue_prefix || '-' || i.number::text, w.node_name)), lower($9::text)) > 0)
+AND ($10::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=$1 AND id=$10))
+ORDER BY j.created_at DESC,j.id DESC LIMIT $11
 `
 
 type ListTrainingJobsParams struct {
@@ -547,6 +559,9 @@ type ListTrainingJobsParams struct {
 	ChatSessionID    pgtype.UUID `json:"chat_session_id"`
 	IssueID          pgtype.UUID `json:"issue_id"`
 	Status           string      `json:"status"`
+	DeviceType       string      `json:"device_type"`
+	CreatedByType    string      `json:"created_by_type"`
+	Search           string      `json:"search"`
 	Cursor           pgtype.UUID `json:"cursor"`
 	PageLimit        int32       `json:"page_limit"`
 }
@@ -559,6 +574,9 @@ func (q *Queries) ListTrainingJobs(ctx context.Context, arg ListTrainingJobsPara
 		arg.ChatSessionID,
 		arg.IssueID,
 		arg.Status,
+		arg.DeviceType,
+		arg.CreatedByType,
+		arg.Search,
 		arg.Cursor,
 		arg.PageLimit,
 	)
@@ -1278,6 +1296,33 @@ func (q *Queries) SaveTrainingJob(ctx context.Context, arg SaveTrainingJobParams
 		&i.UpdatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const trainingJobSummary = `-- name: TrainingJobSummary :one
+SELECT count(*) FILTER (WHERE status='proposed') AS proposed,
+       count(*) FILTER (WHERE status IN ('queued','claimed','preparing','running','uploading','cancelling')) AS active,
+       count(*) FILTER (WHERE status='succeeded') AS succeeded,
+       count(*) FILTER (WHERE status='failed') AS failed
+FROM training_job WHERE workspace_id=$1
+`
+
+type TrainingJobSummaryRow struct {
+	Proposed  int64 `json:"proposed"`
+	Active    int64 `json:"active"`
+	Succeeded int64 `json:"succeeded"`
+	Failed    int64 `json:"failed"`
+}
+
+func (q *Queries) TrainingJobSummary(ctx context.Context, workspaceID pgtype.UUID) (TrainingJobSummaryRow, error) {
+	row := q.db.QueryRow(ctx, trainingJobSummary, workspaceID)
+	var i TrainingJobSummaryRow
+	err := row.Scan(
+		&i.Proposed,
+		&i.Active,
+		&i.Succeeded,
+		&i.Failed,
 	)
 	return i, err
 }
