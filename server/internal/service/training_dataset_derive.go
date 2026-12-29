@@ -119,7 +119,7 @@ func (s *TrainingService) DeriveYOLODataset(ctx context.Context, ws, project, ac
 		normalizedImageNames[image.ID] = targetRelative
 		file, found := fileByPath[sourceRelative]
 		receipt, hasReceipt := receiptByFile[file.ID]
-		if !found || file.Role != "image" || !hasReceipt || receipt.StoreID != s.Transfers.Bytes.ID() {
+		if !found || (file.Role != "image" && file.Role != "data") || !hasReceipt || receipt.StoreID != s.Transfers.Bytes.ID() {
 			return TrainingDatasetView{}, trainingDatasetIneligible([]TrainingPreflightReason{{Code: "source_image_missing", Message: "COCO 清单引用的图片缺少有效的图片文件或受管存储收据"}})
 		}
 		imageFiles[image.ID] = file

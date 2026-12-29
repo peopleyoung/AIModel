@@ -230,6 +230,63 @@ func TestDeriveYOLODatasetConvertsManagedPNGMask(t *testing.T) {
 	t.Fatal("derived PNG mask label not found")
 }
 
+func TestDeriveYOLODatasetAcceptsLegacyDataRoleImages(t *testing.T) {
+	ctx := context.Background()
+	svc, fixture := newTrainingDerivationFixture(t, "detection")
+	for i := range fixture.files[fixture.source.ID] {
+		if strings.HasSuffix(fixture.files[fixture.source.ID][i].RelativePath, ".jpg") {
+			fixture.files[fixture.source.ID][i].Role = "data"
+			fixture.files[fixture.source.ID][i].ContentType = "image/jpeg"
+		}
+	}
+	fixture.setDigest(t, &fixture.source)
+
+	derived, err := svc.DeriveYOLODataset(ctx, fixture.asset.WorkspaceID, pgtype.UUID{}, fixture.asset.OwnerID, fixture.asset.ID, fixture.source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := make(map[string]string, len(fixture.files[derived.VersionID]))
+	for _, file := range fixture.files[derived.VersionID] {
+		roles[file.RelativePath] = file.Role
+	}
+	for _, path := range []string{"images/a.jpg", "images/negative.jpg"} {
+		if roles[path] != "image" {
+			t.Errorf("derived legacy image %q role = %q, want image", path, roles[path])
+		}
+	}
+	for _, path := range []string{"labels/a.txt", "labels/negative.txt"} {
+		if roles[path] != "label" {
+			t.Errorf("derived label %q role = %q, want label", path, roles[path])
+		}
+	}
+
+	preview, err := svc.Preflight(ctx, fixture.asset.WorkspaceID, pgtype.UUID{}, trainingDerivationRecipe(derived.VersionID, "yolo_detect", .5, .5))
+	if err != nil || len(preview.Manifest.Files) != 4 {
+		t.Fatalf("legacy data-role source preflight = %+v, %v", preview, err)
+	}
+}
+
+func TestDeriveYOLODatasetRejectsNonImageSourceRoles(t *testing.T) {
+	for _, role := range []string{"annotation", "receipt", "label"} {
+		t.Run(role, func(t *testing.T) {
+			svc, fixture := newTrainingDerivationFixture(t, "detection")
+			for i := range fixture.files[fixture.source.ID] {
+				if fixture.files[fixture.source.ID][i].RelativePath == "a.jpg" {
+					fixture.files[fixture.source.ID][i].Role = role
+					break
+				}
+			}
+			fixture.setDigest(t, &fixture.source)
+
+			_, err := svc.DeriveYOLODataset(context.Background(), fixture.asset.WorkspaceID, pgtype.UUID{}, fixture.asset.OwnerID, fixture.asset.ID, fixture.source.ID)
+			requireTrainingDerivationReason(t, err, "source_image_missing")
+			if fixture.committed {
+				t.Fatal("non-image source role committed a transaction")
+			}
+		})
+	}
+}
+
 func TestDeriveYOLODatasetNormalizesImagesPrefix(t *testing.T) {
 	ctx := context.Background()
 	svc, fixture := newTrainingDerivationFixture(t, "detection")
