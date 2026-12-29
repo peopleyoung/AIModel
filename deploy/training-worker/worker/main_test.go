@@ -24,10 +24,15 @@ func TestParseTrainingMetricsReadsAllStructuredLines(t *testing.T) {
 	}
 }
 
-func TestIncrementalDockerLogLinesDropsAlreadyReportedTimestamp(t *testing.T) {
-	raw := "2026-01-01T00:00:00Z old\n2026-01-01T00:00:01Z new\n"
-	lines, newest := incrementalDockerLogLines(raw, "2026-01-01T00:00:00Z")
-	if len(lines) != 1 || lines[0] != "new" || newest != "2026-01-01T00:00:01Z" {
+func TestIncrementalDockerLogLinesPreservesStderrAndDropsReportedTimestamps(t *testing.T) {
+	output := dockerLogOutput{
+		stdout: "2026-01-01T00:00:00Z old\n2026-01-01T00:00:02Z new\n",
+		stderr: "2026-01-01T00:00:01Z traceback\nplain stderr message\n",
+	}
+	lines, newest := incrementalDockerLogLines(output, "2026-01-01T00:00:00Z")
+	if len(lines) != 3 || lines[0].message != "plain stderr message" || !lines[0].stderr ||
+		lines[1].message != "traceback" || !lines[1].stderr || lines[2].message != "new" ||
+		lines[2].stderr || newest != "2026-01-01T00:00:02Z" {
 		t.Fatalf("lines=%#v newest=%q", lines, newest)
 	}
 }
@@ -36,6 +41,52 @@ func TestSplitLogMessageCapsChunkSize(t *testing.T) {
 	parts := splitLogMessage("abcdef", 2)
 	if len(parts) != 3 || len(parts[0]) > 2 || len(parts[1]) > 2 || len(parts[2]) > 2 {
 		t.Fatalf("parts = %#v", parts)
+	}
+}
+
+func TestTrainingContainerFailureMessageIncludesExitAndErrorSummary(t *testing.T) {
+	waitErr := fmt.Errorf("training container exited with code 1")
+	message := trainingContainerFailureMessage(waitErr, "error_code=dataset_error: missing path /var/lib/aimodel/training/view/images/val")
+	for _, want := range []string{"exited with code 1", "dataset_error", "<view>/images/val"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("failure message %q does not contain %q", message, want)
+		}
+	}
+	if len([]rune(message)) > 1000 {
+		t.Fatalf("failure message has %d runes, want at most 1000", len([]rune(message)))
+	}
+}
+
+func TestTrainingContainerLogLevelAndErrorSummary(t *testing.T) {
+	summary := &trainingContainerLogSummary{}
+	for _, item := range []struct {
+		line  trainingContainerLogLine
+		level string
+	}{
+		{trainingContainerLogLine{message: `{"error_code":"earlier"}`}, "error"},
+		{trainingContainerLogLine{message: `{"error_code":"missing_data","error_message":"images/val not found"}`}, "error"},
+		{trainingContainerLogLine{message: "ordinary stderr", stderr: true}, "error"},
+		{trainingContainerLogLine{message: `{"epoch":1,"metric_name":"map50","metric_value":0.9}`}, "info"},
+	} {
+		if level := summary.record(item.line); level != item.level {
+			t.Errorf("log %q level = %q, want %q", item.line.message, level, item.level)
+		}
+	}
+	if got := summary.lastError(); got != "error_code=missing_data: images/val not found" {
+		t.Errorf("last structured error = %q", got)
+	}
+}
+
+func TestTrainingContainerLogSummaryKeepsErrorAcrossBlankStderr(t *testing.T) {
+	summary := &trainingContainerLogSummary{}
+	if level := summary.record(trainingContainerLogLine{message: "first container error", stderr: true}); level != "error" {
+		t.Fatalf("stderr level = %q, want error", level)
+	}
+	if level := summary.record(trainingContainerLogLine{message: " \t ", stderr: true}); level != "error" {
+		t.Fatalf("blank stderr level = %q, want error", level)
+	}
+	if got := summary.lastError(); got != "first container error" {
+		t.Fatalf("last error = %q, want earlier non-empty stderr", got)
 	}
 }
 
@@ -132,6 +183,7 @@ func TestCompleteRetryRefreshesVersionAfterConflict(t *testing.T) {
 
 type integrationDockerRunner struct {
 	output  string
+	waitErr error
 	mu      sync.Mutex
 	starts  int
 	stops   int
@@ -154,7 +206,7 @@ func (r *integrationDockerRunner) Start(_ context.Context, _ string, _ []string)
 	return "container-1", nil
 }
 
-func (*integrationDockerRunner) Wait(context.Context, string) error { return nil }
+func (r *integrationDockerRunner) Wait(context.Context, string) error { return r.waitErr }
 func (r *integrationDockerRunner) Stop(context.Context, string) error {
 	r.mu.Lock()
 	r.stops++
@@ -168,11 +220,27 @@ func (r *integrationDockerRunner) Remove(context.Context, string) error {
 	r.mu.Unlock()
 	return nil
 }
-func (*integrationDockerRunner) Logs(context.Context, string, string) (string, error) {
-	return "2026-01-01T00:00:01.000000001Z {\"sequence\":1,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.9}\n", nil
+func (r *integrationDockerRunner) Logs(context.Context, string, string) (dockerLogOutput, error) {
+	if r.waitErr != nil {
+		return dockerLogOutput{
+			stdout: "2026-01-01T00:00:01Z {\"error_code\":\"missing path '/var/lib/aimodel/training/view/images/val'\"}\n",
+			stderr: "2026-01-01T00:00:02Z traceback in /var/lib/private/item\n",
+		}, nil
+	}
+	return dockerLogOutput{stdout: "2026-01-01T00:00:01Z {\"sequence\":1,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.9}\n"}, nil
 }
 
 func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
+	testWorkerHTTPTraining(t, nil)
+}
+
+func TestWorkerHTTPTrainingFailurePropagatesStderrAndExitCode(t *testing.T) {
+	testWorkerHTTPTraining(t, fmt.Errorf("training container exited with code 1"))
+}
+
+func testWorkerHTTPTraining(t *testing.T, waitErr error) {
+	t.Helper()
+
 	dataset := []byte("immutable dataset")
 	digest := sha256.Sum256(dataset)
 	digestText := hex.EncodeToString(digest[:])
@@ -181,6 +249,8 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 	version := int64(1)
 	status := "queued"
 	claimSeen, runningSeen, logSeen, metricSeen, completeSeen := false, false, false, false, false
+	var logs []TrainingLog
+	var errorCode, errorMessage string
 	completedUploads := map[string]bool{}
 	artifactRoles := map[string]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -238,6 +308,11 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 				}
 				if strings.HasSuffix(r.URL.Path, "/logs") {
 					logSeen = true
+					var items []TrainingLog
+					if err := json.NewDecoder(r.Body).Decode(&items); err != nil {
+						t.Errorf("decode worker logs: %v", err)
+					}
+					logs = append(logs, items...)
 				}
 				if strings.HasSuffix(r.URL.Path, "/metrics") {
 					metricSeen = true
@@ -284,6 +359,8 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 				var request struct {
 					Status  string `json:"status"`
 					Version int64  `json:"version"`
+					Code    string `json:"error_code"`
+					Message string `json:"error_message"`
 				}
 				_ = json.NewDecoder(r.Body).Decode(&request)
 				mu.Lock()
@@ -294,7 +371,8 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 					_, _ = io.WriteString(w, `{"error_code":"version_conflict"}`)
 					return
 				}
-				completeSeen = request.Status == "succeeded"
+				completeSeen = true
+				errorCode, errorMessage = request.Code, request.Message
 				version++
 				status = request.Status
 				job := Job{ID: "job-1", Version: version, Status: status}
@@ -315,7 +393,7 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := filepath.Join(dataRoot, "jobs", "job-1", "output")
-	docker := &integrationDockerRunner{output: output}
+	docker := &integrationDockerRunner{output: output, waitErr: waitErr}
 	client := testClient(server.URL)
 	claim, err := client.Claim(context.Background())
 	if err != nil {
@@ -329,15 +407,32 @@ func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if !claimSeen || !runningSeen || !logSeen || !metricSeen || !completeSeen {
+	if !claimSeen || !runningSeen || !logSeen || !completeSeen {
 		t.Fatalf("incomplete training flow: claim=%v running=%v logs=%v metrics=%v complete=%v", claimSeen, runningSeen, logSeen, metricSeen, completeSeen)
 	}
-	if len(completedUploads) != 2 || !completedUploads["weights/best.onnx"] || !completedUploads["TRAINING_REPORT.json"] {
-		t.Fatalf("completed artifact uploads = %#v", completedUploads)
+	if waitErr != nil {
+		if status != "failed" || errorCode != "training_failed" ||
+			!strings.Contains(errorMessage, "exited with code 1") ||
+			!strings.Contains(errorMessage, "error_code=missing path '<view>/images/val'") ||
+			strings.Contains(errorMessage, "/var/lib/") || len(completedUploads) != 0 {
+			t.Fatalf("failure result status=%q code=%q message=%q uploads=%v", status, errorCode, errorMessage, completedUploads)
+		}
+		if len(logs) != 2 || logs[0].Level != "error" || logs[1].Level != "error" ||
+			!strings.Contains(logs[1].Message, "traceback") || strings.Contains(logs[1].Message, "/var/lib/") {
+			t.Fatalf("worker failure logs = %+v", logs)
+		}
+	} else {
+		if status != "succeeded" || !metricSeen {
+			t.Fatalf("training status=%q metrics=%v", status, metricSeen)
+		}
+		if len(completedUploads) != 2 || !completedUploads["weights/best.onnx"] || !completedUploads["TRAINING_REPORT.json"] {
+			t.Fatalf("completed artifact uploads = %#v", completedUploads)
+		}
+		if artifactRoles["weights/best.onnx"] != "weights" || artifactRoles["TRAINING_REPORT.json"] != "report" {
+			t.Fatalf("artifact roles = %#v", artifactRoles)
+		}
 	}
-	if artifactRoles["weights/best.onnx"] != "weights" || artifactRoles["TRAINING_REPORT.json"] != "report" {
-		t.Fatalf("artifact roles = %#v", artifactRoles)
-	}
+
 	if docker.starts != 1 || docker.stops == 0 || docker.removes == 0 {
 		t.Fatalf("container lifecycle starts=%d stops=%d removes=%d", docker.starts, docker.stops, docker.removes)
 	}

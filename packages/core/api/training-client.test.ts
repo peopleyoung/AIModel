@@ -164,6 +164,7 @@ describe("training client", () => {
     const operations = [
       () => client.trainingCapabilities(wsId),
       () => client.listTrainingDatasets(wsId, "cursor /next", "project /one"),
+      () => client.deriveYOLOTrainingDataset(wsId, assetId, id),
       () => client.listTrainingWorkers(wsId),
       () => client.registerTrainingWorker(wsId, workerInput),
       () => client.getTrainingWorker(wsId, workerId),
@@ -189,6 +190,7 @@ describe("training client", () => {
     const expected = [
       ["GET", `${workspacePath}/training/capabilities`],
       ["GET", `${workspacePath}/training/datasets?limit=100&cursor=cursor+%2Fnext&project_id=project+%2Fone`],
+      ["POST", `${workspacePath}/training/datasets/asset%2Fone/versions/${id}/derive-yolo`],
       ["GET", `${workspacePath}/training/workers`],
       ["POST", `${workspacePath}/training/workers`],
       ["GET", workerPath],
@@ -241,6 +243,17 @@ describe("training client", () => {
     const client = new ApiClient("https://api.example.test");
     expect((await client.listTrainingJobs(id)).items).toEqual([]);
     await expect(client.getTrainingJob(id, id)).rejects.toThrow("Invalid training response");
+  });
+
+  it("keeps dataset format in responses and defaults malformed or legacy values", async () => {
+    respond({ items: [
+      { asset_id: id, version_id: id, format: "coco" },
+      { asset_id: id, version_id: id, format: 17 },
+      { asset_id: id, version_id: id },
+    ], next_cursor: "" });
+    const client = new ApiClient("");
+    const result = await client.listTrainingDatasets(id);
+    expect(result.items.map(item => item.format)).toEqual(["coco", "", ""]);
   });
 
   it("does not log a one-time credential when its response is malformed", async () => {

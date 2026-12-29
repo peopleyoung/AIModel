@@ -108,6 +108,32 @@ func (h *Handler) TrainingListDatasets(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": nextTrainingDatasetCursor(items, limit)})
 }
+
+func (h *Handler) TrainingDeriveYOLODataset(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.trainingService(w)
+	if !ok {
+		return
+	}
+	ws, actor, ok := h.trainingWorkspace(w, r, true, true)
+	if !ok {
+		return
+	}
+	asset, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "assetId"), "asset_id")
+	if !ok {
+		return
+	}
+	version, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "versionId"), "version_id")
+	if !ok {
+		return
+	}
+	derived, err := s.DeriveYOLODataset(r.Context(), ws, pgtype.UUID{}, actor, asset, version)
+	if err != nil {
+		trainingHTTPError(w, err, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, derived)
+}
+
 func nextTrainingDatasetCursor(items []service.TrainingDatasetView, limit int32) string {
 	if len(items) < int(limit) || len(items) == 0 {
 		return ""
@@ -996,6 +1022,37 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 			files = append(files, map[string]any{"relative_path": file.RelativePath, "size": file.Size, "sha256": file.SHA256, "role": file.Role})
 		}
 		writeJSON(w, 200, map[string]any{"dataset": item, "files_summary": map[string]any{"count": len(files), "items": files}, "split_summary": map[string]any{"split": item.Split, "manifest_digest": item.ManifestDigest}, "eligibility": item.Eligible, "blocking_reasons": item.BlockingReasons})
+	case "training_derive_yolo_dataset":
+		if snap == nil || !snap.IsStrict() {
+			writeErrorCode(w, http.StatusForbidden, "training_forbidden", "deriving a dataset requires an explicit training tool grant")
+			return
+		}
+		if _, granted := snap.CustomToolMaxCalls("training", req.Tool); !granted {
+			writeErrorCode(w, http.StatusForbidden, "training_forbidden", "deriving a dataset requires an explicit training tool grant")
+			return
+		}
+		var a struct {
+			AssetID   string `json:"asset_id"`
+			VersionID string `json:"version_id"`
+		}
+		if !decodeTrainingToolArgs(req.Arguments, &a) {
+			writeError(w, http.StatusBadRequest, "invalid arguments")
+			return
+		}
+		asset, valid := parseUUIDOrBadRequest(w, a.AssetID, "asset_id")
+		if !valid {
+			return
+		}
+		version, valid := parseUUIDOrBadRequest(w, a.VersionID, "version_id")
+		if !valid {
+			return
+		}
+		derived, e := s.DeriveYOLODataset(ctx, ws, project, agent.ID, asset, version)
+		if e != nil {
+			trainingHTTPError(w, e, r)
+			return
+		}
+		writeJSON(w, http.StatusCreated, derived)
 	case "training_get_capabilities":
 		writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "hyperparameters": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "cpu_count": 64, "timeout_seconds": 604800}, "protocol_version": 1})
 	case "training_preview_recipe":

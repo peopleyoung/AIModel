@@ -1,12 +1,52 @@
 package annotation
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// YOLOLabelFile is one deterministic YOLO label artifact rendered from a COCO
+// image and its annotations.
+type YOLOLabelFile struct {
+	RelativePath string
+	Data         []byte
+}
+
+// CocoYOLOLabelFiles converts every COCO image to a YOLO label file while
+// sharing category ordering and mask handling between ZIP export and training
+// dataset derivation. Negative images produce zero-byte label files.
+func CocoYOLOLabelFiles(doc CocoDoc, segmentation bool, maskLoader func(objectKey string) ([]byte, error)) ([]YOLOLabelFile, []ExportWarning, error) {
+	categories := SortedCategories(doc)
+	catIdx := make(map[int]int, len(categories))
+	for index, category := range categories {
+		catIdx[category.ID] = index
+	}
+	annotations := GroupAnnotationsByImage(doc)
+	files := make([]YOLOLabelFile, 0, len(doc.Images))
+	warnings := make([]ExportWarning, 0)
+	for _, image := range doc.Images {
+		stem := ImageStem(image.FileName)
+		if stem == "" {
+			return nil, nil, fmt.Errorf("COCO image %d has an invalid filename", image.ID)
+		}
+		var data bytes.Buffer
+		if segmentation {
+			imageWarnings, err := WriteYOLOSegLabel(&data, image, annotations[image.ID], catIdx, maskLoader)
+			if err != nil {
+				return nil, nil, err
+			}
+			warnings = append(warnings, imageWarnings...)
+		} else if err := WriteYOLODetectionLabel(&data, image, annotations[image.ID], catIdx); err != nil {
+			return nil, nil, err
+		}
+		files = append(files, YOLOLabelFile{RelativePath: "labels/" + stem + ".txt", Data: append([]byte(nil), data.Bytes()...)})
+	}
+	return files, warnings, nil
+}
 
 // WriteYOLODetectionLabel writes a YOLO detection label file (`cls cx cy w h`,
 // normalized to [0,1] with 6 decimal places). Negative images produce an empty

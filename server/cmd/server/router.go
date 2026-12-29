@@ -1799,6 +1799,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
 					r.Get("/training/capabilities", h.TrainingCapabilities)
 					r.Get("/training/datasets", h.TrainingListDatasets)
+					r.Post("/training/datasets/{assetId}/versions/{versionId}/derive-yolo", h.TrainingDeriveYOLODataset)
 					r.Get("/training/workers", h.TrainingListWorkers)
 					r.Post("/training/workers", h.TrainingRegisterWorker)
 					r.Get("/training/workers/{workerId}", h.TrainingGetWorker)

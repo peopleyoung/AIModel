@@ -86,7 +86,7 @@ export const TrainingLogSchema = z.object({
 export type TrainingLog = z.infer<typeof TrainingLogSchema>;
 export const TrainingDatasetSchema = z.object({
   asset_id: text, version_id: text, name: text, version_label: text, publication_status: text, verification_status: text,
-  review_status: text, task_type: text, split: text, manifest_digest: text, classes: strings, sample_count: count,
+  review_status: text, format: text, task_type: text, split: text, manifest_digest: text, classes: strings, sample_count: count,
   eligible: z.boolean().catch(false), blocking_reasons: strings,
 });
 export type TrainingDataset = z.infer<typeof TrainingDatasetSchema>;

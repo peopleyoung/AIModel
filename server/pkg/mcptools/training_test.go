@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,8 +18,8 @@ import (
 
 func TestTrainingToolsAreClosedAndRecipeUsesCanonicalSchema(t *testing.T) {
 	tools := TrainingTools()
-	if len(tools) != 11 {
-		t.Fatalf("tool count %d", len(tools))
+	if len(tools) != 12 {
+		t.Fatalf("tool count %d, want 12", len(tools))
 	}
 	seen := map[string]bool{}
 	for _, tool := range tools {
@@ -67,9 +68,11 @@ func TestTrainingToolsAreClosedAndRecipeUsesCanonicalSchema(t *testing.T) {
 }
 
 func TestTrainingToolInputSchemasMatchBaseline(t *testing.T) {
-	schemas := make(map[string]any, len(TrainingTools()))
+	schemas := make(map[string]any, 11)
 	for _, tool := range TrainingTools() {
-		schemas[tool.Name] = tool.InputSchema
+		if tool.Name != "training_derive_yolo_dataset" {
+			schemas[tool.Name] = tool.InputSchema
+		}
 	}
 	baseline, err := json.Marshal(map[string]any{
 		"tools":         schemas,
@@ -83,6 +86,61 @@ func TestTrainingToolInputSchemasMatchBaseline(t *testing.T) {
 	const want = "c16c1378c117ed03c51f61e32369459af4e247813f85309ea4a187493daaf022"
 	if got != want {
 		t.Fatalf("training MCP input schema digest = %s, want %s", got, want)
+	}
+}
+
+func TestTrainingDeriveYOLODatasetSchemaAndBridge(t *testing.T) {
+	const name = "training_derive_yolo_dataset"
+	var schema map[string]any
+	for _, tool := range TrainingTools() {
+		if tool.Name == name {
+			schema = tool.InputSchema
+		}
+	}
+	if schema == nil {
+		t.Fatal("missing derive tool")
+	}
+	if got, ok := schema["required"].([]string); !ok || !slices.Equal(got, []string{"asset_id", "version_id"}) {
+		t.Fatalf("unexpected required fields: %v", schema["required"])
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok || len(props) != 2 || schema["additionalProperties"] != false {
+		t.Fatalf("unexpected schema: %v", schema)
+	}
+	for _, field := range []string{"asset_id", "version_id"} {
+		if got, ok := props[field].(map[string]any); !ok || got["type"] != "string" {
+			t.Fatalf("invalid %s property: %v", field, props[field])
+		}
+	}
+	taskID, assetID, versionID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Tool      string            `json:"tool"`
+			Arguments map[string]string `json:"arguments"`
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/api/daemon/tasks/"+taskID+"/harness/training" || r.Header.Get("Authorization") != "Bearer daemon-secret" {
+			t.Errorf("unexpected bridge request %s %s", r.Method, r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Tool != name || payload.Arguments["asset_id"] != assetID || payload.Arguments["version_id"] != versionID {
+			t.Errorf("invalid bridge payload: %+v (%v)", payload, err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"eligible":true,"format":"yolo"}`)
+	}))
+	defer backend.Close()
+	server := NewServer(Config{BackendBaseURL: backend.URL})
+	req := httptest.NewRequest(http.MethodPost, "/mcp/training", nil)
+	req.Header.Set(HeaderTaskID, taskID)
+	req.Header.Set(HeaderTaskAttempt, "1")
+	req.Header.Set(HeaderTaskDispatched, "2026-12-22T00:00:00Z")
+	req.Header.Set(HeaderTaskDaemonToken, "daemon-secret")
+	args, err := json.Marshal(map[string]string{"asset_id": assetID, "version_id": versionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := server.callTrainingTool(context.Background(), req, name, args)
+	if err != nil || len(content) != 1 || content[0]["text"] != `{"eligible":true,"format":"yolo"}` {
+		t.Fatalf("derive bridge: %v, %v", content, err)
 	}
 }
 

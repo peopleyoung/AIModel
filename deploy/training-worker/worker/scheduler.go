@@ -45,10 +45,17 @@ func (d DockerRunner) Wait(ctx context.Context, name string) error {
 	}
 	output, err := runner.Run(ctx, "docker", "wait", name)
 	if err != nil {
-		return err
+		if detail := strings.TrimSpace(string(output)); detail != "" {
+			return fmt.Errorf("docker wait failed: %s: %w", detail, err)
+		}
+		return fmt.Errorf("docker wait failed: %w", err)
 	}
-	if strings.TrimSpace(string(output)) != "0" {
-		return fmt.Errorf("training container exited unsuccessfully")
+	exitCode := strings.TrimSpace(string(output))
+	if exitCode != "0" {
+		if exitCode == "" {
+			exitCode = "unknown"
+		}
+		return fmt.Errorf("training container exited with code %s", exitCode)
 	}
 	return nil
 }

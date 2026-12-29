@@ -1054,6 +1054,9 @@ export class ApiClient {
     if (projectId) query.set("project_id", projectId);
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets?${query}`, training.TrainingDatasetsSchema);
   }
+  async deriveYOLOTrainingDataset(wsId: string, assetId: string, versionId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/derive-yolo`, training.TrainingDatasetSchema, { method: "POST" });
+  }
   async listTrainingWorkers(wsId: string) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers`, training.TrainingWorkersSchema);
   }

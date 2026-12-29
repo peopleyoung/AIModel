@@ -738,7 +738,7 @@ func main() {
 	}
 	h.DataProcessing = service.NewDataProcessingService(h.Queries, pool, h.AssetTransfers, h.Storage, inferExec, h.Bus)
 	h.Training = &service.TrainingService{
-		Queries: h.Queries, TxStarter: pool, Store: assetStore, Bus: h.Bus,
+		Queries: h.Queries, TxStarter: pool, Store: assetStore, Transfers: h.AssetTransfers, Bus: h.Bus,
 		Onboarding: service.TrainingOnboardingConfig{
 			PlatformPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("TRAINING_PLATFORM_PUBLIC_URL")), "/"),
 			WorkerImage:       strings.TrimSpace(os.Getenv("TRAINING_WORKER_DEFAULT_IMAGE")),

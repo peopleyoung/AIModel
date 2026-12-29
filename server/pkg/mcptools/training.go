@@ -15,7 +15,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/trainingrecipe"
 )
 
-var trainingToolNames = []string{"training_list_datasets", "training_get_dataset", "training_list_workers", "training_get_capabilities", "training_preview_recipe", "training_list_jobs", "training_get_job", "training_get_logs", "training_get_metrics", "training_propose_job", "training_propose_cancel"}
+var trainingToolNames = []string{"training_list_datasets", "training_get_dataset", "training_list_workers", "training_get_capabilities", "training_preview_recipe", "training_list_jobs", "training_get_job", "training_get_logs", "training_get_metrics", "training_propose_job", "training_propose_cancel", "training_derive_yolo_dataset"}
 
 var trainingBackendErrorRedactions = []*regexp.Regexp{
 	regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`),
@@ -55,6 +55,7 @@ func TrainingTools() []ToolDefinition {
 		{Name: "training_get_metrics", Description: "使用序列游标增量读取训练指标。", Annotations: map[string]any{"readOnlyHint": true}, InputSchema: trainingObject(map[string]any{"job_id": str("作业 UUID"), "after_seq": trainingInteger("上次读取序列", 0, 1<<31), "limit": trainingInteger("返回上限", 1, 1000)}, "job_id")},
 		{Name: "training_propose_job", Description: "只创建等待人类确认的训练提案。", InputSchema: trainingObject(map[string]any{"recipe": recipe, "title": str("提案标题"), "issue_id": str("关联工单 UUID"), "chat_session_id": str("关联会话 UUID"), "operation_id": str("幂等操作 ID")}, "recipe")},
 		{Name: "training_propose_cancel", Description: "只创建等待人类确认的作业取消提案。", InputSchema: trainingObject(map[string]any{"job_id": str("作业 UUID"), "reason": str("取消原因"), "operation_id": str("幂等操作 ID")}, "job_id", "reason")},
+		{Name: "training_derive_yolo_dataset", Description: "仅从已发布、已验证且已审核通过的 COCO 版本派生同资产下不可变的 YOLO 训练版本。新版本继承源版本的可用状态，源版本保持不变。", Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false}, InputSchema: trainingObject(map[string]any{"asset_id": str("数据集资产 UUID"), "version_id": str("源 COCO 数据集版本 UUID")}, "asset_id", "version_id")},
 	}
 }
 

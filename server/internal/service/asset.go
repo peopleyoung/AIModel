@@ -44,6 +44,7 @@ type AssetMetadata struct {
 	SampleCount       *int64             `json:"sample_count,omitempty"`
 	Classes           []string           `json:"classes,omitempty"`
 	Split             string             `json:"split,omitempty"`
+	SourceVersionID   string             `json:"source_version_id,omitempty"`
 	BaseModel         string             `json:"base_model,omitempty"`
 	Metrics           map[string]float64 `json:"metrics,omitempty"`
 	EvaluationContext string             `json:"evaluation_context,omitempty"`
@@ -109,9 +110,9 @@ func AssetVersionDTO(v db.AssetVersion) AssetVersionResponse {
 }
 
 type AssetRecord struct {
-	Asset              db.Asset            `json:"asset"`
+	Asset              db.Asset             `json:"asset"`
 	Version            AssetVersionResponse `json:"version"`
-	LinkedIssueSummary *LinkedIssueSummary `json:"linked_issue_summary,omitempty"`
+	LinkedIssueSummary *LinkedIssueSummary  `json:"linked_issue_summary,omitempty"`
 }
 type DatasetExportInfo struct {
 	Available bool     `json:"available"`
@@ -157,6 +158,7 @@ type AssetListOptions struct {
 func IsManagedIssueLocation(kind, description string) bool {
 	return kind == "issue" && (strings.HasPrefix(description, "input:") || strings.HasPrefix(description, "output:"))
 }
+
 type AssetListResponse struct {
 	AssetPage[AssetRecord]
 	AppliedFilters AssetFilters `json:"applied_filters"`

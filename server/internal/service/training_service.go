@@ -44,6 +44,7 @@ type TrainingService struct {
 	Queries                          *db.Queries
 	TxStarter                        TxStarter
 	Store                            *assetstore.Store
+	Transfers                        *AssetTransferService
 	Bus                              *events.Bus
 	Now                              func() time.Time
 	Onboarding                       TrainingOnboardingConfig
@@ -792,6 +793,7 @@ func redactTrainingSensitiveAssignments(text string) string {
 
 func RedactTrainingText(text string) string {
 	text = redactTrainingSensitiveAssignments(text)
+	text = strings.ReplaceAll(text, "/var/lib/aimodel/training/view/", "<view>/")
 	text = strings.Map(func(r rune) rune {
 		if r < 32 && r != '\n' && r != '\t' {
 			return -1

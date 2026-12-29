@@ -78,7 +78,7 @@ func TestMCPTools_DiscoveryAndNoMulticaNaming(t *testing.T) {
 		},
 		{
 			path:      "/mcp/training",
-			wantCount: 11,
+			wantCount: 12,
 			wantTools: trainingToolNames,
 		},
 	}

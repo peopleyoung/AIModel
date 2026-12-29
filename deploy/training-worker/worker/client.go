@@ -12,12 +12,15 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 var errCancellationRequested = errors.New("training cancellation requested")
+
+var workerSensitivePath = regexp.MustCompile(`(?:/home/[^/\s]+|/root|/var/lib/[^/\s]+|/etc/[^/\s]+)(?:/[^\s"'<>]*)?`)
 
 type APIError struct {
 	StatusCode int
@@ -278,6 +281,8 @@ func (c *Client) Logs(ctx context.Context, claim *Claim, items []TrainingLog) er
 }
 
 func redactWorkerText(value string) string {
+	value = strings.ReplaceAll(value, "/var/lib/aimodel/training/view/", "<view>/")
+	value = workerSensitivePath.ReplaceAllString(value, "[redacted_path]")
 	lower := strings.ToLower(value)
 	for _, marker := range []string{"authorization:", "bearer ", "token=", "password=", "secret="} {
 		if index := strings.Index(lower, marker); index >= 0 {
