@@ -12,7 +12,7 @@ import (
 )
 
 const clearDefaultWorkspaceModel = `-- name: ClearDefaultWorkspaceModel :exec
-UPDATE workspace_model SET is_default=false, updated_at=now() WHERE workspace_id=$1 AND purpose=$2 AND is_default
+UPDATE workspace_model SET is_default = false, updated_at = now() WHERE workspace_id = $1 AND purpose = $2 AND is_default
 `
 
 type ClearDefaultWorkspaceModelParams struct {
@@ -26,7 +26,7 @@ func (q *Queries) ClearDefaultWorkspaceModel(ctx context.Context, arg ClearDefau
 }
 
 const deleteWorkspaceModel = `-- name: DeleteWorkspaceModel :execrows
-DELETE FROM workspace_model WHERE workspace_id=$1 AND id=$2
+DELETE FROM workspace_model WHERE workspace_id = $1 AND id = $2
 `
 
 type DeleteWorkspaceModelParams struct {
@@ -42,8 +42,42 @@ func (q *Queries) DeleteWorkspaceModel(ctx context.Context, arg DeleteWorkspaceM
 	return result.RowsAffected(), nil
 }
 
+const deleteWorkspaceModelChannel = `-- name: DeleteWorkspaceModelChannel :execrows
+DELETE FROM workspace_model_channel WHERE workspace_id = $1 AND id = $2
+`
+
+type DeleteWorkspaceModelChannelParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) DeleteWorkspaceModelChannel(ctx context.Context, arg DeleteWorkspaceModelChannelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWorkspaceModelChannel, arg.WorkspaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getDefaultWorkspaceModel = `-- name: GetDefaultWorkspaceModel :one
-SELECT id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, created_at, updated_at, purpose FROM workspace_model WHERE workspace_id = $1 AND purpose = $2 AND is_default AND enabled
+SELECT
+    m.id,
+    m.workspace_id,
+    m.channel_id,
+    m.name,
+    m.upstream_model,
+    m.capabilities,
+    m.is_default,
+    m.enabled,
+    m.purpose,
+    m.created_at,
+    m.updated_at,
+    c.name AS channel_name,
+    c.base_url,
+    c.api_key_encrypted
+FROM workspace_model m
+JOIN workspace_model_channel c ON c.id = m.channel_id AND c.workspace_id = m.workspace_id
+WHERE m.workspace_id = $1 AND m.purpose = $2 AND m.is_default AND m.enabled
 `
 
 type GetDefaultWorkspaceModelParams struct {
@@ -51,28 +85,64 @@ type GetDefaultWorkspaceModelParams struct {
 	Purpose     string      `json:"purpose"`
 }
 
-func (q *Queries) GetDefaultWorkspaceModel(ctx context.Context, arg GetDefaultWorkspaceModelParams) (WorkspaceModel, error) {
+type GetDefaultWorkspaceModelRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	Name            string             `json:"name"`
+	UpstreamModel   string             `json:"upstream_model"`
+	Capabilities    []byte             `json:"capabilities"`
+	IsDefault       bool               `json:"is_default"`
+	Enabled         bool               `json:"enabled"`
+	Purpose         string             `json:"purpose"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ChannelName     string             `json:"channel_name"`
+	BaseUrl         string             `json:"base_url"`
+	ApiKeyEncrypted []byte             `json:"-"`
+}
+
+func (q *Queries) GetDefaultWorkspaceModel(ctx context.Context, arg GetDefaultWorkspaceModelParams) (GetDefaultWorkspaceModelRow, error) {
 	row := q.db.QueryRow(ctx, getDefaultWorkspaceModel, arg.WorkspaceID, arg.Purpose)
-	var i WorkspaceModel
+	var i GetDefaultWorkspaceModelRow
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
+		&i.ChannelID,
 		&i.Name,
-		&i.BaseUrl,
 		&i.UpstreamModel,
-		&i.ApiKeyEncrypted,
 		&i.Capabilities,
 		&i.IsDefault,
 		&i.Enabled,
+		&i.Purpose,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Purpose,
+		&i.ChannelName,
+		&i.BaseUrl,
+		&i.ApiKeyEncrypted,
 	)
 	return i, err
 }
 
 const getWorkspaceModel = `-- name: GetWorkspaceModel :one
-SELECT id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, created_at, updated_at, purpose FROM workspace_model WHERE workspace_id = $1 AND id = $2
+SELECT
+    m.id,
+    m.workspace_id,
+    m.channel_id,
+    m.name,
+    m.upstream_model,
+    m.capabilities,
+    m.is_default,
+    m.enabled,
+    m.purpose,
+    m.created_at,
+    m.updated_at,
+    c.name AS channel_name,
+    c.base_url,
+    c.api_key_encrypted
+FROM workspace_model m
+JOIN workspace_model_channel c ON c.id = m.channel_id AND c.workspace_id = m.workspace_id
+WHERE m.workspace_id = $1 AND m.id = $2
 `
 
 type GetWorkspaceModelParams struct {
@@ -80,52 +150,164 @@ type GetWorkspaceModelParams struct {
 	ID          pgtype.UUID `json:"id"`
 }
 
-func (q *Queries) GetWorkspaceModel(ctx context.Context, arg GetWorkspaceModelParams) (WorkspaceModel, error) {
+type GetWorkspaceModelRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	Name            string             `json:"name"`
+	UpstreamModel   string             `json:"upstream_model"`
+	Capabilities    []byte             `json:"capabilities"`
+	IsDefault       bool               `json:"is_default"`
+	Enabled         bool               `json:"enabled"`
+	Purpose         string             `json:"purpose"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ChannelName     string             `json:"channel_name"`
+	BaseUrl         string             `json:"base_url"`
+	ApiKeyEncrypted []byte             `json:"-"`
+}
+
+func (q *Queries) GetWorkspaceModel(ctx context.Context, arg GetWorkspaceModelParams) (GetWorkspaceModelRow, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceModel, arg.WorkspaceID, arg.ID)
-	var i WorkspaceModel
+	var i GetWorkspaceModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ChannelID,
+		&i.Name,
+		&i.UpstreamModel,
+		&i.Capabilities,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.Purpose,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ChannelName,
+		&i.BaseUrl,
+		&i.ApiKeyEncrypted,
+	)
+	return i, err
+}
+
+const getWorkspaceModelChannel = `-- name: GetWorkspaceModelChannel :one
+SELECT id, workspace_id, name, base_url, api_key_encrypted, created_at, updated_at FROM workspace_model_channel WHERE workspace_id = $1 AND id = $2
+`
+
+type GetWorkspaceModelChannelParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetWorkspaceModelChannel(ctx context.Context, arg GetWorkspaceModelChannelParams) (WorkspaceModelChannel, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceModelChannel, arg.WorkspaceID, arg.ID)
+	var i WorkspaceModelChannel
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
 		&i.Name,
 		&i.BaseUrl,
-		&i.UpstreamModel,
 		&i.ApiKeyEncrypted,
-		&i.Capabilities,
-		&i.IsDefault,
-		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Purpose,
 	)
 	return i, err
 }
 
 const listWorkspaceChatModels = `-- name: ListWorkspaceChatModels :many
-SELECT id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, created_at, updated_at, purpose FROM workspace_model WHERE workspace_id = $1 AND purpose = 'chat' ORDER BY is_default DESC, created_at, id
+SELECT
+    m.id,
+    m.workspace_id,
+    m.channel_id,
+    m.name,
+    m.upstream_model,
+    m.capabilities,
+    m.is_default,
+    m.enabled,
+    m.purpose,
+    m.created_at,
+    m.updated_at,
+    c.name AS channel_name,
+    c.base_url,
+    c.api_key_encrypted
+FROM workspace_model m
+JOIN workspace_model_channel c ON c.id = m.channel_id AND c.workspace_id = m.workspace_id
+WHERE m.workspace_id = $1 AND m.purpose = 'chat'
+ORDER BY m.is_default DESC, m.created_at, m.id
 `
 
-func (q *Queries) ListWorkspaceChatModels(ctx context.Context, workspaceID pgtype.UUID) ([]WorkspaceModel, error) {
+type ListWorkspaceChatModelsRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	Name            string             `json:"name"`
+	UpstreamModel   string             `json:"upstream_model"`
+	Capabilities    []byte             `json:"capabilities"`
+	IsDefault       bool               `json:"is_default"`
+	Enabled         bool               `json:"enabled"`
+	Purpose         string             `json:"purpose"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ChannelName     string             `json:"channel_name"`
+	BaseUrl         string             `json:"base_url"`
+	ApiKeyEncrypted []byte             `json:"-"`
+}
+
+func (q *Queries) ListWorkspaceChatModels(ctx context.Context, workspaceID pgtype.UUID) ([]ListWorkspaceChatModelsRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceChatModels, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WorkspaceModel{}
+	items := []ListWorkspaceChatModelsRow{}
 	for rows.Next() {
-		var i WorkspaceModel
+		var i ListWorkspaceChatModelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ChannelID,
+			&i.Name,
+			&i.UpstreamModel,
+			&i.Capabilities,
+			&i.IsDefault,
+			&i.Enabled,
+			&i.Purpose,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ChannelName,
+			&i.BaseUrl,
+			&i.ApiKeyEncrypted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceModelChannels = `-- name: ListWorkspaceModelChannels :many
+SELECT id, workspace_id, name, base_url, api_key_encrypted, created_at, updated_at FROM workspace_model_channel WHERE workspace_id = $1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListWorkspaceModelChannels(ctx context.Context, workspaceID pgtype.UUID) ([]WorkspaceModelChannel, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceModelChannels, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkspaceModelChannel{}
+	for rows.Next() {
+		var i WorkspaceModelChannel
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,
 			&i.Name,
 			&i.BaseUrl,
-			&i.UpstreamModel,
 			&i.ApiKeyEncrypted,
-			&i.Capabilities,
-			&i.IsDefault,
-			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Purpose,
 		); err != nil {
 			return nil, err
 		}
@@ -138,31 +320,68 @@ func (q *Queries) ListWorkspaceChatModels(ctx context.Context, workspaceID pgtyp
 }
 
 const listWorkspaceModels = `-- name: ListWorkspaceModels :many
-SELECT id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, created_at, updated_at, purpose FROM workspace_model WHERE workspace_id = $1 ORDER BY is_default DESC, created_at, id
+SELECT
+    m.id,
+    m.workspace_id,
+    m.channel_id,
+    m.name,
+    m.upstream_model,
+    m.capabilities,
+    m.is_default,
+    m.enabled,
+    m.purpose,
+    m.created_at,
+    m.updated_at,
+    c.name AS channel_name,
+    c.base_url,
+    c.api_key_encrypted
+FROM workspace_model m
+JOIN workspace_model_channel c ON c.id = m.channel_id AND c.workspace_id = m.workspace_id
+WHERE m.workspace_id = $1
+ORDER BY m.is_default DESC, m.created_at, m.id
 `
 
-func (q *Queries) ListWorkspaceModels(ctx context.Context, workspaceID pgtype.UUID) ([]WorkspaceModel, error) {
+type ListWorkspaceModelsRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	Name            string             `json:"name"`
+	UpstreamModel   string             `json:"upstream_model"`
+	Capabilities    []byte             `json:"capabilities"`
+	IsDefault       bool               `json:"is_default"`
+	Enabled         bool               `json:"enabled"`
+	Purpose         string             `json:"purpose"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ChannelName     string             `json:"channel_name"`
+	BaseUrl         string             `json:"base_url"`
+	ApiKeyEncrypted []byte             `json:"-"`
+}
+
+func (q *Queries) ListWorkspaceModels(ctx context.Context, workspaceID pgtype.UUID) ([]ListWorkspaceModelsRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceModels, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WorkspaceModel{}
+	items := []ListWorkspaceModelsRow{}
 	for rows.Next() {
-		var i WorkspaceModel
+		var i ListWorkspaceModelsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,
+			&i.ChannelID,
 			&i.Name,
-			&i.BaseUrl,
 			&i.UpstreamModel,
-			&i.ApiKeyEncrypted,
 			&i.Capabilities,
 			&i.IsDefault,
 			&i.Enabled,
+			&i.Purpose,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Purpose,
+			&i.ChannelName,
+			&i.BaseUrl,
+			&i.ApiKeyEncrypted,
 		); err != nil {
 			return nil, err
 		}
@@ -175,8 +394,8 @@ func (q *Queries) ListWorkspaceModels(ctx context.Context, workspaceID pgtype.UU
 }
 
 const pinTaskNativeModel = `-- name: PinTaskNativeModel :one
-UPDATE agent_task_queue SET native_model_config=COALESCE(native_model_config, $1::jsonb)
-WHERE id=$2 AND agent_id=$3
+UPDATE agent_task_queue SET native_model_config = COALESCE(native_model_config, $1::jsonb)
+WHERE id = $2 AND agent_id = $3
 RETURNING native_model_config
 `
 
@@ -194,35 +413,40 @@ func (q *Queries) PinTaskNativeModel(ctx context.Context, arg PinTaskNativeModel
 }
 
 const putWorkspaceModel = `-- name: PutWorkspaceModel :one
-INSERT INTO workspace_model (id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, purpose)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, base_url=EXCLUDED.base_url,
-upstream_model=EXCLUDED.upstream_model, api_key_encrypted=EXCLUDED.api_key_encrypted,
-capabilities=EXCLUDED.capabilities, is_default=EXCLUDED.is_default, enabled=EXCLUDED.enabled, updated_at=now()
-WHERE workspace_model.workspace_id=EXCLUDED.workspace_id AND workspace_model.purpose=EXCLUDED.purpose RETURNING id, workspace_id, name, base_url, upstream_model, api_key_encrypted, capabilities, is_default, enabled, created_at, updated_at, purpose
+INSERT INTO workspace_model (id, workspace_id, channel_id, name, upstream_model, capabilities, is_default, enabled, purpose)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO UPDATE SET
+    channel_id = EXCLUDED.channel_id,
+    name = EXCLUDED.name,
+    upstream_model = EXCLUDED.upstream_model,
+    capabilities = EXCLUDED.capabilities,
+    is_default = EXCLUDED.is_default,
+    enabled = EXCLUDED.enabled,
+    updated_at = now()
+WHERE workspace_model.workspace_id = EXCLUDED.workspace_id
+  AND workspace_model.purpose = EXCLUDED.purpose
+RETURNING id, workspace_id, name, upstream_model, capabilities, is_default, enabled, created_at, updated_at, purpose, channel_id
 `
 
 type PutWorkspaceModelParams struct {
-	ID              pgtype.UUID `json:"id"`
-	WorkspaceID     pgtype.UUID `json:"workspace_id"`
-	Name            string      `json:"name"`
-	BaseUrl         string      `json:"base_url"`
-	UpstreamModel   string      `json:"upstream_model"`
-	ApiKeyEncrypted []byte      `json:"-"`
-	Capabilities    []byte      `json:"capabilities"`
-	IsDefault       bool        `json:"is_default"`
-	Enabled         bool        `json:"enabled"`
-	Purpose         string      `json:"purpose"`
+	ID            pgtype.UUID `json:"id"`
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	ChannelID     pgtype.UUID `json:"channel_id"`
+	Name          string      `json:"name"`
+	UpstreamModel string      `json:"upstream_model"`
+	Capabilities  []byte      `json:"capabilities"`
+	IsDefault     bool        `json:"is_default"`
+	Enabled       bool        `json:"enabled"`
+	Purpose       string      `json:"purpose"`
 }
 
 func (q *Queries) PutWorkspaceModel(ctx context.Context, arg PutWorkspaceModelParams) (WorkspaceModel, error) {
 	row := q.db.QueryRow(ctx, putWorkspaceModel,
 		arg.ID,
 		arg.WorkspaceID,
+		arg.ChannelID,
 		arg.Name,
-		arg.BaseUrl,
 		arg.UpstreamModel,
-		arg.ApiKeyEncrypted,
 		arg.Capabilities,
 		arg.IsDefault,
 		arg.Enabled,
@@ -233,21 +457,61 @@ func (q *Queries) PutWorkspaceModel(ctx context.Context, arg PutWorkspaceModelPa
 		&i.ID,
 		&i.WorkspaceID,
 		&i.Name,
-		&i.BaseUrl,
 		&i.UpstreamModel,
-		&i.ApiKeyEncrypted,
 		&i.Capabilities,
 		&i.IsDefault,
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Purpose,
+		&i.ChannelID,
+	)
+	return i, err
+}
+
+const putWorkspaceModelChannel = `-- name: PutWorkspaceModelChannel :one
+INSERT INTO workspace_model_channel (id, workspace_id, name, base_url, api_key_encrypted)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    base_url = EXCLUDED.base_url,
+    api_key_encrypted = EXCLUDED.api_key_encrypted,
+    updated_at = now()
+WHERE workspace_model_channel.workspace_id = EXCLUDED.workspace_id
+RETURNING id, workspace_id, name, base_url, api_key_encrypted, created_at, updated_at
+`
+
+type PutWorkspaceModelChannelParams struct {
+	ID              pgtype.UUID `json:"id"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	Name            string      `json:"name"`
+	BaseUrl         string      `json:"base_url"`
+	ApiKeyEncrypted []byte      `json:"-"`
+}
+
+func (q *Queries) PutWorkspaceModelChannel(ctx context.Context, arg PutWorkspaceModelChannelParams) (WorkspaceModelChannel, error) {
+	row := q.db.QueryRow(ctx, putWorkspaceModelChannel,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.Name,
+		arg.BaseUrl,
+		arg.ApiKeyEncrypted,
+	)
+	var i WorkspaceModelChannel
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.BaseUrl,
+		&i.ApiKeyEncrypted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const workspaceModelAssigned = `-- name: WorkspaceModelAssigned :one
-SELECT EXISTS (SELECT 1 FROM agent WHERE workspace_id=$1 AND model=$2)
+SELECT EXISTS (SELECT 1 FROM agent WHERE workspace_id = $1 AND model = $2)
 `
 
 type WorkspaceModelAssignedParams struct {
@@ -257,6 +521,22 @@ type WorkspaceModelAssignedParams struct {
 
 func (q *Queries) WorkspaceModelAssigned(ctx context.Context, arg WorkspaceModelAssignedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, workspaceModelAssigned, arg.WorkspaceID, arg.Model)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const workspaceModelChannelHasModels = `-- name: WorkspaceModelChannelHasModels :one
+SELECT EXISTS (SELECT 1 FROM workspace_model WHERE workspace_id = $1 AND channel_id = $2)
+`
+
+type WorkspaceModelChannelHasModelsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ChannelID   pgtype.UUID `json:"channel_id"`
+}
+
+func (q *Queries) WorkspaceModelChannelHasModels(ctx context.Context, arg WorkspaceModelChannelHasModelsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, workspaceModelChannelHasModels, arg.WorkspaceID, arg.ChannelID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

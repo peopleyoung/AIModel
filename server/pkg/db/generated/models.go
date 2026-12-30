@@ -2406,18 +2406,27 @@ type WorkspaceMcpToolPin struct {
 }
 
 type WorkspaceModel struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	Name          string             `json:"name"`
+	UpstreamModel string             `json:"upstream_model"`
+	Capabilities  []byte             `json:"capabilities"`
+	IsDefault     bool               `json:"is_default"`
+	Enabled       bool               `json:"enabled"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Purpose       string             `json:"purpose"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+}
+
+type WorkspaceModelChannel struct {
 	ID              pgtype.UUID        `json:"id"`
 	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
 	Name            string             `json:"name"`
 	BaseUrl         string             `json:"base_url"`
-	UpstreamModel   string             `json:"upstream_model"`
 	ApiKeyEncrypted []byte             `json:"-"`
-	Capabilities    []byte             `json:"capabilities"`
-	IsDefault       bool               `json:"is_default"`
-	Enabled         bool               `json:"enabled"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	Purpose         string             `json:"purpose"`
 }
 
 type WorkspaceShareLink struct {

@@ -1842,6 +1842,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Delete("/", h.CancelAssetUpload)
 					})
 					r.Get("/models", h.ListWorkspaceModels)
+					r.Get("/model-channels", h.ListWorkspaceModelChannels)
 					r.Route("/assets", func(r chi.Router) {
 						r.Use(middleware.TaskPolicyGuard(queries))
 						r.Get("/", h.ListAssets)
@@ -1902,7 +1903,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.
 					r.Post("/mcp-servers", h.CreateWorkspaceMcpServer)
+					r.Post("/model-channels", h.SaveWorkspaceModelChannel)
+					r.Put("/model-channels/{channelId}", h.SaveWorkspaceModelChannel)
+					r.Delete("/model-channels/{channelId}", h.DeleteWorkspaceModelChannel)
+					r.Post("/model-channels/{channelId}/discover", h.DiscoverWorkspaceModelChannelModels)
 					r.Post("/models", h.SaveWorkspaceModel)
+					r.Post("/models/batch", h.BatchCreateWorkspaceModels)
 					r.Post("/models/test", h.TestWorkspaceModel)
 					r.Post("/models/{modelId}/test", h.TestWorkspaceModel)
 					r.Put("/models/{modelId}", h.SaveWorkspaceModel)

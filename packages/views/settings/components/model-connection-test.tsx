@@ -11,7 +11,6 @@ interface ModelConnectionTestProps {
   wsId: string;
   modelId?: string;
   config: ModelConnectionInput;
-  apiKey?: string;
   disabled?: boolean;
   name?: string;
   actions?: ReactNode;
@@ -21,7 +20,6 @@ export function ModelConnectionTest({
   wsId,
   modelId,
   config,
-  apiKey,
   disabled = false,
   name,
   actions,
@@ -31,13 +29,12 @@ export function ModelConnectionTest({
   const abort = useRef<AbortController | null>(null);
   const input = useMemo(
     () => ({
-      base_url: config.base_url,
+      channel_id: config.channel_id,
       model: config.model,
       capabilities: config.capabilities,
       ...(config.purpose && config.purpose !== "unknown" ? { purpose: config.purpose } : {}),
-      ...(apiKey !== undefined ? { api_key: apiKey } : {}),
     }),
-    [config, apiKey],
+    [config],
   );
   const { reset } = test;
   useEffect(() => {
@@ -105,7 +102,7 @@ export function ModelConnectionTest({
           type="button"
           variant="outline"
           disabled={
-            disabled || pending || !input.base_url.trim() || !input.model.trim()
+            disabled || pending || !input.channel_id || !input.model.trim()
           }
           aria-busy={pending}
           className="relative shrink-0"

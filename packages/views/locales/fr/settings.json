@@ -1441,6 +1441,22 @@
     "plugins": "Paquets installés pouvant ajouter des outils, des hooks planifiés et du stockage, chacun avec ses propres autorisations."
   },
   "models": {
+    "channel": {
+      "add": "Ajouter un canal",
+      "edit": "Modifier le canal",
+      "delete": "Supprimer le canal",
+      "name": "Nom du canal",
+      "empty": "Aucun canal configuré.",
+      "auth": "Échec de l’authentification. Vérifiez la clé API.",
+      "network": "Connexion impossible. Vérifiez l’URL et le réseau.",
+      "invalid": "Le fournisseur ne propose pas de liste de modèles ou son format est incorrect.",
+      "manual": "Saisir un modèle manuellement",
+      "blocked": "Supprimez tous les modèles avant de supprimer ce canal.",
+      "shared": "Les modifications s’appliquent à tous les modèles du canal.",
+      "pick": "Sélectionnez jusqu’à 100 modèles",
+      "none": "Aucun modèle disponible.",
+      "failed": "Enregistrement impossible. Vérifiez l’URL et la clé API."
+    },
     "purpose": "Usage du modèle",
     "purpose_chat": "Conversation",
     "purpose_embedding": "Embedding",

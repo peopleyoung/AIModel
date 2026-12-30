@@ -5,12 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
-import { workspaceModelsOptions } from "@multica/core/workspace/queries";
+import { workspaceModelsOptions, workspaceModelChannelsOptions, discoverWorkspaceModelsOptions } from "@multica/core/workspace/queries";
 import {
+  useSaveWorkspaceModelChannel,
+  useDeleteWorkspaceModelChannel,
+  useBatchCreateWorkspaceModels,
   useSaveWorkspaceModel,
   useDeleteWorkspaceModel,
 } from "@multica/core/workspace/mutations";
 import type {
+  WorkspaceModelChannel,
   WorkspaceModel,
   WorkspaceModelInput,
 } from "@multica/core/types/workspace-model";
@@ -54,7 +58,7 @@ const modelAPIs = [
 
 const newModel: WorkspaceModelInput = {
   name: "",
-  base_url: "",
+  channel_id: "",
   model: "",
   purpose: "chat",
   is_default: false,
@@ -72,30 +76,61 @@ const newModel: WorkspaceModelInput = {
 };
 
 export function ModelsTab() {
+  const wsId = useCurrentWorkspace()?.id ?? "";
+  return <WorkspaceModels key={wsId} wsId={wsId} />;
+}
+
+function WorkspaceModels({ wsId }: { wsId: string }) {
   const { t } = useT("settings");
-  const workspace = useCurrentWorkspace();
-  const wsId = workspace?.id ?? "";
   const { role } = useCurrentMember(wsId);
   const canManage = role === "owner" || role === "admin";
   const models = useQuery(workspaceModelsOptions(wsId));
+  const channels = useQuery(workspaceModelChannelsOptions(wsId));
+  const saveChannel = useSaveWorkspaceModelChannel(wsId);
+  const removeChannel = useDeleteWorkspaceModelChannel(wsId);
+  const batch = useBatchCreateWorkspaceModels(wsId);
+  const [channel, setChannel] = useState<WorkspaceModelChannel | null>(null);
+  const [mode, setMode] = useState<"channel" | "batch" | "model">("channel");
+  const [clearKey, setClearKey] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const save = useSaveWorkspaceModel(wsId);
   const remove = useDeleteWorkspaceModel(wsId);
   const [editing, setEditing] = useState<WorkspaceModel | null>(null);
   const [draft, setDraft] = useState<WorkspaceModelInput>(newModel);
-  const [apiKey, setAPIKey] = useState("");
-  const [clearKey, setClearKey] = useState(false);
+
   const [open, setOpen] = useState(false);
-  const [deleting, setDeleting] = useState<WorkspaceModel | null>(null);
+  const [deleting, setDeleting] = useState<WorkspaceModel | WorkspaceModelChannel | null>(null);
   const [error, setError] = useState("");
   const [deleteError, setDeleteError] = useState("");
 
+  const busy = save.isPending || saveChannel.isPending || batch.isPending;
+  const removing = remove.isPending || removeChannel.isPending;
+  const discovery = useQuery(discoverWorkspaceModelsOptions(wsId, open && mode === "batch" && channel ? channel.id : ""));
+
+  function startChannel(current: WorkspaceModelChannel | null) {
+    setClearKey(false);
+    setMode("channel");
+    setChannel(current);
+    setError("");
+  }
+
+  function startBatch(current: WorkspaceModelChannel) {
+    setEditing(null);
+    setMode("batch");
+    setChannel(current);
+    setSelected([]);
+    setDraft({ ...newModel, channel_id: current.id });
+    setError("");
+  }
+
   function startEditor(model: WorkspaceModel | null) {
+    setMode("model");
     setEditing(model);
     setDraft(
       model
         ? {
             name: model.name,
-            base_url: model.base_url,
+            channel_id: model.channel_id,
             model: model.model,
             purpose: model.purpose === "embedding" ? "embedding" : "chat",
             is_default: model.is_default,
@@ -104,12 +139,12 @@ export function ModelsTab() {
           }
         : {
             ...newModel,
+            channel_id: draft.channel_id,
+            purpose: draft.purpose,
             capabilities: { ...newModel.capabilities },
-            is_default: models.data?.every((model) => model.purpose !== "chat") ?? false,
+            is_default: models.data?.every((model) => model.purpose !== draft.purpose) ?? false,
           },
     );
-    setAPIKey("");
-    setClearKey(false);
     setError("");
   }
 
@@ -117,14 +152,11 @@ export function ModelsTab() {
     event.preventDefault();
     setError("");
     try {
-      await save.mutateAsync({
-        id: editing?.id,
-        input: {
-          ...draft,
-          ...(clearKey ? { api_key: "" } : apiKey ? { api_key: apiKey } : {}),
-        },
-      });
-      setAPIKey("");
+      if (mode === "batch") {
+        await batch.mutateAsync({ channel_id: draft.channel_id, purpose: draft.purpose ?? "chat", model_ids: selected });
+      } else {
+        await save.mutateAsync({ id: editing?.id, input: draft });
+      }
       setOpen(false);
     } catch (err) {
       setError(
@@ -139,12 +171,14 @@ export function ModelsTab() {
   ] as const;
   const embedding = draft.purpose === "embedding";
 
+  const probe = discovery.data;
+  const failure = discovery.isError ? "unknown" : probe && !probe.ok ? probe.error_code : undefined;
   const editor = (
     <DialogContent className="max-h-[85vh] overflow-y-auto">
       <form onSubmit={submit} className="space-y-4">
         <DialogHeader>
           <DialogTitle>
-            {editing ? t(($) => $.models.edit) : t(($) => $.models.add)}
+            {mode === "model" && editing ? t(($) => $.models.edit) : t(($) => $.models.add)} · {channel?.name}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -152,9 +186,10 @@ export function ModelsTab() {
           <Select
             items={purposes}
             value={draft.purpose ?? "chat"}
-            disabled={editing !== null}
+            disabled={busy || (mode === "model" && editing !== null)}
             onValueChange={(purpose) => {
               if (purpose !== "chat" && purpose !== "embedding") return;
+              setSelected([]);
               const first = models.data?.every((model) => model.purpose !== purpose) ?? false;
               setDraft({ ...draft, purpose, is_default: first, enabled: true });
             }}
@@ -167,6 +202,31 @@ export function ModelsTab() {
             </SelectContent>
           </Select>
         </div>
+        {mode === "batch" ? (
+          <>
+            {discovery.isFetching ? <p role="status">{t(($) => $.models.loading)}</p> : failure ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-body text-destructive">{failure === "auth_failed" ? t(($) => $.models.channel.auth) : failure === "network_error" ? t(($) => $.models.channel.network) : failure === "invalid_response" ? t(($) => $.models.channel.invalid) : t(($) => $.models.load_failed)}</p>
+                <Button type="button" variant="outline" onClick={() => discovery.refetch()}>{t(($) => $.models.retry)}</Button>
+              </div>
+            ) : probe?.ok && probe.models.length ? (
+              <>
+                <fieldset className="max-h-60 space-y-2 overflow-y-auto">
+                  <legend className="mb-2 text-label">{t(($) => $.models.channel.pick)}</legend>
+                  {probe.models.map((id) => (
+                    <label key={id} className="flex items-center gap-2 break-all text-body">
+                      <input type="checkbox" disabled={busy || (selected.length >= 100 && !selected.includes(id))}
+                        checked={selected.includes(id)} onChange={(e) => setSelected(e.target.checked ? [...selected, id] : selected.filter((item) => item !== id))} />
+                      {id}
+                    </label>
+                  ))}
+                </fieldset>
+                {!embedding && <label className="flex items-center gap-2 text-body"><input type="checkbox" required />{t(($) => $.models.streaming_tools)}</label>}
+              </>
+            ) : <p role="status">{t(($) => $.models.channel.none)}</p>}
+            <Button type="button" variant="outline" disabled={busy} onClick={() => startEditor(null)}>{t(($) => $.models.channel.manual)}</Button>
+          </>
+        ) : <>
         <div className="space-y-1.5">
           <Label htmlFor="model-name">{t(($) => $.models.name)}</Label>
           <Input
@@ -175,17 +235,6 @@ export function ModelsTab() {
             maxLength={100}
             value={draft.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="model-base-url">{t(($) => $.models.base_url)}</Label>
-          <Input
-            id="model-base-url"
-            type="url"
-            required
-            placeholder="https://api.example.com/v1"
-            value={draft.base_url}
-            onChange={(e) => setDraft({ ...draft, base_url: e.target.value })}
           />
         </div>
         <div className="space-y-1.5">
@@ -218,32 +267,6 @@ export function ModelsTab() {
           </Select>
           <p className="text-caption text-muted-foreground">{t(($) => $.models.api_help)}</p>
         </div>}
-        <div className="space-y-1.5">
-          <Label htmlFor="model-api-key">{t(($) => $.models.api_key)}</Label>
-          <Input
-            id="model-api-key"
-            type="password"
-            autoComplete="new-password"
-            disabled={clearKey}
-            value={apiKey}
-            onChange={(e) => setAPIKey(e.target.value)}
-          />
-          <p className="text-caption text-muted-foreground">
-            {editing?.has_api_key
-              ? t(($) => $.models.key_keep)
-              : t(($) => $.models.key_help)}
-          </p>
-        </div>
-        {editing?.has_api_key && (
-          <label className="flex items-center gap-2 text-body">
-            <input
-              type="checkbox"
-              checked={clearKey}
-              onChange={(e) => setClearKey(e.target.checked)}
-            />
-            {t(($) => $.models.clear_key)}
-          </label>
-        )}
         {!embedding && <fieldset className="space-y-3">
           <legend className="mb-2 text-label font-medium">
             {t(($) => $.models.capabilities)}
@@ -361,26 +384,28 @@ export function ModelsTab() {
           />
           {t(($) => $.models.enabled)}
         </label>
+        </>}
         {error && (
           <p role="alert" className="text-body text-destructive">
             {error}
           </p>
         )}
+        {mode === "model" && <>
         <p className="text-caption text-muted-foreground">{t(($) => $.models.connection.help)}</p>
         <ModelConnectionTest
           wsId={wsId}
           modelId={editing?.id}
           config={draft}
-          apiKey={clearKey ? "" : apiKey || undefined}
-          disabled={save.isPending}
+          disabled={busy}
         />
+        </>}
         <DialogFooter>
           <DialogClose
             render={
               <Button
                 type="button"
                 variant="outline"
-                disabled={save.isPending}
+                disabled={busy}
               />
             }
           >
@@ -388,10 +413,10 @@ export function ModelsTab() {
           </DialogClose>
           <Button
             type="submit"
-            disabled={save.isPending}
-            aria-busy={save.isPending}
+            disabled={busy || (mode === "batch" && !selected.length)}
+            aria-busy={busy}
           >
-            {save.isPending
+            {busy
               ? t(($) => $.models.saving)
               : t(($) => $.models.save)}
           </Button>
@@ -404,9 +429,9 @@ export function ModelsTab() {
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!save.isPending) {
+        if (!busy) {
           setOpen(next);
-          if (!next) setAPIKey("");
+          if (!next) saveChannel.reset();
         }
       }}
     >
@@ -416,33 +441,50 @@ export function ModelsTab() {
         actions={
           canManage ? (
             <DialogTrigger
-              render={<Button onClick={() => startEditor(null)} />}
+              render={<Button onClick={() => startChannel(null)} />}
             >
               <Plus />
-              {t(($) => $.models.add)}
+              {t(($) => $.models.channel.add)}
             </DialogTrigger>
           ) : undefined
         }
       >
         {!canManage && <SettingsReadOnlyNotice wsId={wsId} />}
-        {canManage && <p className="text-caption text-muted-foreground">{t(($) => $.models.connection.help)}</p>}
-        {models.isPending ? (
-          <p role="status">{t(($) => $.models.loading)}</p>
-        ) : models.isError ? (
+        {canManage && !!models.data?.length && <p className="text-caption text-muted-foreground">{t(($) => $.models.connection.help)}</p>}
+        {models.isError || channels.isError ? (
           <p role="alert">
             {t(($) => $.models.load_failed)}{" "}
-            <Button variant="outline" onClick={() => models.refetch()}>
+            <Button variant="outline" onClick={() => { void models.refetch(); void channels.refetch(); }}>
               {t(($) => $.models.retry)}
             </Button>
           </p>
-        ) : !models.data?.length ? (
-          <p className="text-body text-muted-foreground">
-            {t(($) => $.models.empty)}
-          </p>
-        ) : (
-          <SettingsCard>
+        ) : models.isPending || channels.isPending ? (
+          <p role="status">{t(($) => $.models.loading)}</p>
+        ) : !channels.data.length ? (
+          <p className="text-body text-muted-foreground">{t(($) => $.models.channel.empty)}</p>
+        ) : channels.data.map((current) => {
+          const children = models.data.filter((model) => model.channel_id === current.id);
+          return <SettingsCard key={current.id}>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="min-w-0 flex-1 break-all">
+                <h3 className="text-body font-medium">{current.name}</h3>
+                <p className="text-caption text-muted-foreground">{current.base_url}</p>
+              </div>
+              {canManage && <div className="flex flex-wrap gap-2">
+                <DialogTrigger render={<Button variant="outline" onClick={() => startBatch(current)} />}>
+                  <Plus />{t(($) => $.models.add)}
+                </DialogTrigger>
+                <DialogTrigger render={<Button variant="outline" onClick={() => startChannel(current)} aria-label={`${t(($) => $.models.channel.edit)} ${current.name}`} />}>
+                  {t(($) => $.models.channel.edit)}
+                </DialogTrigger>
+                <Button variant="ghost" aria-label={`${t(($) => $.models.channel.delete)} ${current.name}`} onClick={() => { setDeleting(current); setDeleteError(""); }}>
+                  {t(($) => $.models.channel.delete)}
+                </Button>
+              </div>}
+            </div>
+            {!children.length && <p className="px-4 pb-4 text-body text-muted-foreground">{t(($) => $.models.empty)}</p>}
             <ul className="divide-y divide-border">
-              {models.data.map((model) => (
+              {children.map((model) => (
                 <li
                   key={model.id}
                   className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row"
@@ -473,7 +515,7 @@ export function ModelsTab() {
                         render={
                           <Button
                             variant="outline"
-                            onClick={() => startEditor(model)}
+                            onClick={() => { setChannel(current); startEditor(model); }}
                             aria-label={`${t(($) => $.models.edit)} ${model.name}`}
                           />
                         }
@@ -496,14 +538,51 @@ export function ModelsTab() {
                 </li>
               ))}
             </ul>
-          </SettingsCard>
-        )}
+          </SettingsCard>;
+        })}
       </SettingsTab>
-      {editor}
+      {mode === "channel" ? (
+        <DialogContent key={channel?.id ?? "new"} className="max-h-[85vh] overflow-y-auto">
+          <form className="space-y-4" onSubmit={async (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const key = String(data.get("api_key") ?? "");
+            setError("");
+            try {
+              const saved = await saveChannel.mutateAsync({ id: channel?.id, input: {
+                name: String(data.get("name")), base_url: String(data.get("base_url")),
+                ...(data.has("clear") ? { api_key: "" } : key ? { api_key: key } : {}),
+              }});
+              if (channel) setOpen(false);
+              else startBatch(saved);
+            } catch {
+              setError(t(($) => $.models.channel.failed));
+            } finally {
+              saveChannel.reset();
+            }
+          }}>
+            <DialogHeader><DialogTitle>{channel ? t(($) => $.models.channel.edit) : t(($) => $.models.channel.add)}</DialogTitle></DialogHeader>
+            <Label htmlFor="channel-name">{t(($) => $.models.channel.name)}</Label>
+            <Input id="channel-name" name="name" required maxLength={100} defaultValue={channel?.name} />
+            <Label htmlFor="channel-url">{t(($) => $.models.base_url)}</Label>
+            <Input id="channel-url" type="url" name="base_url" required maxLength={2048} placeholder="https://api.example.com/v1" defaultValue={channel?.base_url} />
+            <Label htmlFor="channel-key">{t(($) => $.models.api_key)}</Label>
+            <Input id="channel-key" type="password" autoComplete="new-password" name="api_key" maxLength={8192} disabled={clearKey} />
+            <p className="text-caption text-muted-foreground">{channel?.has_api_key ? t(($) => $.models.key_keep) : t(($) => $.models.key_help)}</p>
+            {channel?.has_api_key && <label className="flex items-center gap-2 text-body"><input name="clear" type="checkbox" checked={clearKey} onChange={(e) => setClearKey(e.target.checked)} />{t(($) => $.models.clear_key)}</label>}
+            {channel && <p className="text-caption text-muted-foreground">{t(($) => $.models.channel.shared)}</p>}
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>{t(($) => $.models.cancel)}</DialogClose>
+              <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? t(($) => $.models.saving) : t(($) => $.models.save)}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      ) : editor}
       <AlertDialog
         open={!!deleting}
         onOpenChange={(next) => {
-          if (!next && !remove.isPending) setDeleting(null);
+          if (!next && !removing) setDeleting(null);
         }}
       >
         <AlertDialogContent>
@@ -512,7 +591,7 @@ export function ModelsTab() {
               {t(($) => $.models.delete_title, { name: deleting?.name })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t(($) => $.models.delete_help)}
+              {deleting && "model" in deleting ? t(($) => $.models.delete_help) : t(($) => $.models.channel.blocked)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
@@ -521,16 +600,17 @@ export function ModelsTab() {
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={remove.isPending}>
+            <AlertDialogCancel disabled={removing}>
               {t(($) => $.models.cancel)}
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={remove.isPending}
+              disabled={removing}
               onClick={async (event) => {
                 event.preventDefault();
                 if (!deleting) return;
                 try {
-                  await remove.mutateAsync(deleting.id);
+                  if ("model" in deleting) await remove.mutateAsync(deleting.id);
+                  else await removeChannel.mutateAsync(deleting.id);
                   setDeleting(null);
                 } catch (err) {
                   setDeleteError(

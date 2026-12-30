@@ -16,13 +16,20 @@ vi.mock("@multica/core/permissions", () => ({
 }));
 vi.mock("@multica/core/api", () => ({
   api: {
+    listWorkspaceModelChannels: vi.fn(),
+    saveWorkspaceModelChannel: vi.fn(),
+    deleteWorkspaceModelChannel: vi.fn(),
+    discoverWorkspaceModels: vi.fn(),
+    batchCreateWorkspaceModels: vi.fn(),
     listWorkspaceModels: vi.fn(),
     saveWorkspaceModel: vi.fn(),
     deleteWorkspaceModel: vi.fn(),
     testWorkspaceModel: vi.fn(),
   },
 }));
+const channel = { id: "ch-1", name: "Primary", base_url: "https://example.test/v1", has_api_key: true };
 const model: WorkspaceModel = {
+  channel_id: channel.id,
   id: "model-1",
   name: "First model",
   base_url: "https://example.test/v1",
@@ -53,6 +60,8 @@ function renderModels() {
 }
 beforeEach(() => {
   state.role = "owner";
+  vi.mocked(api.listWorkspaceModelChannels).mockResolvedValue([channel]);
+  vi.mocked(api.discoverWorkspaceModels).mockResolvedValue({ ok: true, models: ["a", "b"] });
   vi.mocked(api.listWorkspaceModels).mockResolvedValue([model]);
 });
 afterEach(() => {
@@ -65,11 +74,11 @@ describe("ModelsTab", () => {
     vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: true, stage: "complete", code: "ok", duration_ms: 10, dimensions: 1536 });
     renderModels();
     await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Enter model manually" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Model purpose" }));
     await userEvent.click(await screen.findByRole("option", { name: "Embedding" }));
     expect(screen.queryByRole("combobox", { name: "API protocol" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Use as workspace default")).toBeChecked();
-    await userEvent.type(screen.getByLabelText("OpenAI-compatible API base URL"), "https://example.test/v1");
     await userEvent.type(screen.getByLabelText("Model ID"), "embed-v1");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("1536 dimensions (10 ms).")).toBeVisible();
@@ -96,8 +105,7 @@ describe("ModelsTab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit First model" }),
     );
-    const password = screen.getByLabelText("API key (optional)");
-    expect(password).toHaveValue("");
+    expect(screen.queryByLabelText("API key (optional)")).not.toBeInTheDocument();
     const name = screen.getByLabelText("Display name");
     await userEvent.clear(name);
     await userEvent.type(name, "Updated name");
@@ -163,7 +171,7 @@ describe("ModelsTab", () => {
     expect(api.saveWorkspaceModel).not.toHaveBeenCalled();
   });
 
-  it("uses draft protocol and replacement key, cancels stale tests, and never saves", async () => {
+  it("uses draft protocol and channel, cancels stale tests, and never saves", async () => {
     let resolve!: (result: { ok: boolean; stage: "complete"; code: string; duration_ms: number }) => void;
     vi.mocked(api.testWorkspaceModel).mockImplementation(() => new Promise((done) => { resolve = done; }));
     renderModels();
@@ -171,9 +179,8 @@ describe("ModelsTab", () => {
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.click(dialog.getByRole("combobox", { name: "API protocol" }));
     await userEvent.click(await screen.findByRole("option", { name: "Responses" }));
-    await userEvent.type(dialog.getByLabelText("API key (optional)"), "draft-key");
     await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));
-    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ api_key: "draft-key", capabilities: expect.objectContaining({ api: "responses" }) }), "model-1", expect.any(AbortSignal));
+    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ channel_id: channel.id, capabilities: expect.objectContaining({ api: "responses" }) }), "model-1", expect.any(AbortSignal));
     const signal = vi.mocked(api.testWorkspaceModel).mock.calls[0]?.[3];
     await userEvent.type(dialog.getByLabelText("Model ID"), "-changed");
     expect(signal?.aborted).toBe(true);
@@ -186,8 +193,8 @@ describe("ModelsTab", () => {
     vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: false, stage: "tool_call", code: "model_request_rejected", duration_ms: 45 });
     renderModels();
     await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Enter model manually" }));
     const dialog = within(screen.getByRole("dialog"));
-    await userEvent.type(dialog.getByLabelText("OpenAI-compatible API base URL"), "https://draft.example.test/v1");
     await userEvent.type(dialog.getByLabelText("Model ID"), "new-model");
     await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("Tool call: The API rejected this request.");
@@ -195,19 +202,48 @@ describe("ModelsTab", () => {
     expect(api.saveWorkspaceModel).not.toHaveBeenCalled();
   });
 
-  it("tests removal of a stored credential and clears results when closing", async () => {
-    vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: true, stage: "complete", code: "ok", duration_ms: 12 });
+  it("edits a channel without exposing the saved key and clears it explicitly", async () => {
+    vi.mocked(api.saveWorkspaceModelChannel).mockResolvedValue(channel);
     renderModels();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit First model" }));
-    const dialog = within(screen.getByRole("dialog"));
-    await userEvent.click(dialog.getByLabelText("Remove saved key"));
-    await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));
-    expect(await dialog.findByText("Runtime compatibility checks passed (12 ms).")).toBeVisible();
-    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ api_key: "" }), "model-1", expect.any(AbortSignal));
-    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole("button", { name: "Edit First model" }));
-    expect(screen.queryByText("Runtime compatibility checks passed (12 ms).")).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit channel Primary" }));
+    expect(screen.getByLabelText("API key (optional)")).toHaveValue("");
+    await userEvent.click(screen.getByLabelText("Remove saved key"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.saveWorkspaceModelChannel).toHaveBeenCalledWith("ws-1", { name: channel.name, base_url: channel.base_url, api_key: "" }, channel.id));
+  });
+
+  it("discovers models on channel creation and submits a single batch", async () => {
+    vi.mocked(api.saveWorkspaceModelChannel).mockResolvedValue({ ...channel, id: "new" });
+    vi.mocked(api.batchCreateWorkspaceModels).mockResolvedValue([model]);
+    renderModels();
+    await userEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    await userEvent.type(screen.getByLabelText("Channel name"), "New");
+    await userEvent.type(screen.getByLabelText("OpenAI-compatible API base URL"), channel.base_url);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByLabelText("a"));
+    await userEvent.click(screen.getByLabelText("b"));
+    await userEvent.click(screen.getByLabelText("Supports streaming tool calls"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.discoverWorkspaceModels).toHaveBeenCalledWith("ws-1", "new", expect.any(AbortSignal));
+    await waitFor(() => expect(api.batchCreateWorkspaceModels).toHaveBeenCalledWith("ws-1", { channel_id: "new", purpose: "chat", model_ids: ["a", "b"] }));
+  });
+
+  it.each([
+    ["auth_failed", "Authentication failed"],
+    ["network_error", "Cannot reach"],
+    ["invalid_response", "invalid list"],
+  ] as const)("supports manual addition after %s", async (error_code, message) => {
+    vi.mocked(api.discoverWorkspaceModels).mockResolvedValue({ ok: false, error_code });
+    vi.mocked(api.saveWorkspaceModel).mockResolvedValue(model);
+    renderModels();
+    await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    await userEvent.click(screen.getByRole("button", { name: "Enter model manually" }));
+    await userEvent.type(screen.getByLabelText("Display name"), "Manual");
+    await userEvent.type(screen.getByLabelText("Model ID"), "manual-id");
+    await userEvent.click(screen.getByLabelText("Supports streaming tool calls"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.saveWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ channel_id: channel.id, model: "manual-id" }), undefined));
   });
 
   it("shows a localized request failure without exposing raw errors or retrying", async () => {

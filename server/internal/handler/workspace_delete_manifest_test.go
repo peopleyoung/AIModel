@@ -137,6 +137,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"retired_multica_session":            workspaceDeleteArchive,
 	"agent_mcp_server":                   workspaceDelete,
 	"workspace_model":                    workspaceDelete,
+	"workspace_model_channel":            workspaceDelete,
 	"workspace_mcp_server":               workspaceDelete,
 	"notification_preference":            workspaceDelete,
 	"personal_access_token":              workspaceDeleteKeep,

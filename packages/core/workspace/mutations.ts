@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { WorkspaceModelInput, ModelConnectionInput } from "../types/workspace-model";
+import type { BatchModelInput, ChannelInput, WorkspaceModelInput, ModelConnectionInput } from "../types/workspace-model";
 import { runtimeKeys } from "../runtimes/queries";
 import { runtimeModelsKeys } from "../runtimes/models";
 import { forgetLocalSearchIndex } from "../search-index/instance";
@@ -21,6 +21,43 @@ export function useTestWorkspaceModel(wsId: string) {
   });
 }
 
+function invalidateModels(qc: ReturnType<typeof useQueryClient>, wsId: string) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: workspaceKeys.models(wsId) }),
+    qc.invalidateQueries({ queryKey: runtimeModelsKeys.all() }),
+    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) }),
+  ]);
+}
+
+export function useSaveWorkspaceModelChannel(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: ({ input, id }: { input: ChannelInput; id?: string }) => api.saveWorkspaceModelChannel(wsId, input, id),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: workspaceKeys.modelChannels(wsId) }),
+      invalidateModels(qc, wsId),
+    ]),
+  });
+}
+
+export function useDeleteWorkspaceModelChannel(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteWorkspaceModelChannel(wsId, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: workspaceKeys.modelChannels(wsId) }),
+  });
+}
+
+export function useBatchCreateWorkspaceModels(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BatchModelInput) => api.batchCreateWorkspaceModels(wsId, input),
+    onSuccess: () => invalidateModels(qc, wsId),
+  });
+}
+
 export function useSaveWorkspaceModel(wsId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -29,13 +66,7 @@ export function useSaveWorkspaceModel(wsId: string) {
       if (!result) throw new Error("The saved model response was invalid. Refresh the model list.");
       return result;
     },
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: workspaceKeys.models(wsId) }),
-        qc.invalidateQueries({ queryKey: runtimeModelsKeys.all() }),
-        qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) }),
-      ]);
-    },
+    onSuccess: () => invalidateModels(qc, wsId),
   });
 }
 
@@ -43,13 +74,7 @@ export function useDeleteWorkspaceModel(wsId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteWorkspaceModel(wsId, id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: workspaceKeys.models(wsId) }),
-        qc.invalidateQueries({ queryKey: runtimeModelsKeys.all() }),
-        qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) }),
-      ]);
-    },
+    onSuccess: () => invalidateModels(qc, wsId),
   });
 }
 import {

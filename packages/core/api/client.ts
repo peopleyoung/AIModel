@@ -48,9 +48,9 @@ import {
   type WorkspaceMcpToolPin,
   type WorkspaceMcpToolRisk,
 } from "../annotations";
-import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
-import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
-import type { ZodType } from "zod";
+import { WorkspaceModelChannelSchema, ChannelDiscoverySchema, WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
+import type { WorkspaceModelChannel, BatchModelInput, ChannelInput, WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
+import type { z, ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
@@ -3989,6 +3989,44 @@ export class ApiClient {
     const out = parseWithFallback<PublishAnnotatedVersionResult | null>(raw, publishAnnotatedVersionSchema.nullable(), null, { endpoint });
     if (!out) throw new Error("Invalid publish annotated version response");
     return out;
+  }
+
+  async listWorkspaceModelChannels(wsId: string) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const channels = parseWithFallback<WorkspaceModelChannel[] | null>(raw, WorkspaceModelChannelSchema.array(), null, { endpoint });
+    if (!channels) throw new Error("Invalid channel list");
+    return channels;
+  }
+
+  async saveWorkspaceModelChannel(wsId: string, input: ChannelInput, id?: string) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels${id ? `/${encodeURIComponent(id)}` : ""}`;
+    const raw = await this.fetch<unknown>(endpoint, { method: id ? "PUT" : "POST", body: JSON.stringify(input) });
+    const channel = parseWithFallback<WorkspaceModelChannel | null>(raw, WorkspaceModelChannelSchema, null, { endpoint });
+    if (!channel) throw new Error("Invalid saved channel");
+    return channel;
+  }
+
+  async deleteWorkspaceModelChannel(wsId: string, id: string) {
+    await this.fetch(`/api/workspaces/${wsId}/model-channels/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async discoverWorkspaceModels(wsId: string, channelId: string, signal: AbortSignal) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels/${encodeURIComponent(channelId)}/discover`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", signal });
+    const result = parseWithFallback<z.infer<typeof ChannelDiscoverySchema> | null>(raw, ChannelDiscoverySchema, null, { endpoint });
+    if (!result) throw new Error("Invalid model discovery response");
+    return result;
+  }
+
+  async batchCreateWorkspaceModels(wsId: string, input: BatchModelInput) {
+    const endpoint = `/api/workspaces/${wsId}/models/batch`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const models = parseWithFallback<WorkspaceModel[] | null>(raw, WorkspaceModelSchema.array().length(input.model_ids.length), null, { endpoint });
+    if (!models || models.some((m) => m.channel_id !== input.channel_id || m.purpose !== input.purpose)) {
+      throw new Error("Invalid batch model response");
+    }
+    return models;
   }
 
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {

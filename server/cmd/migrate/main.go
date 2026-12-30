@@ -187,6 +187,9 @@ var concurrentIndexCleanups = map[string]string{
 	"747_training_worker_onboarding_id_idx":                     "training_worker_onboarding_id_idx",
 	"748_training_worker_onboarding_ws_created_idx":             "training_worker_onboarding_ws_created_idx",
 	"749_training_worker_onboarding_code_idx":                   "training_worker_onboarding_code_idx",
+	"751_workspace_model_channel_id_idx":                        "workspace_model_channel_id_idx",
+	"752_workspace_model_channel_workspace_idx":                 "workspace_model_channel_workspace_idx",
+	"754_workspace_model_by_channel_idx":                        "workspace_model_by_channel_idx",
 	"632_asset_upload_actor_active":                             "asset_upload_actor_active",
 	"635_asset_backup_pin_id":                                   "idx_asset_backup_pin_id",
 	"636_asset_backup_pin_store":                                "idx_asset_backup_pin_store",
@@ -522,6 +525,7 @@ var concurrentDownIndexCleanups = map[string]string{
 
 var preMigrationHooks = func() map[string]preMigrationHook {
 	hooks := map[string]preMigrationHook{
+		"756_workspace_model_drop_legacy_columns":               mergeModelChannels,
 		"103_drop_legacy_daily_rollups":                         runTaskUsageHourlyHook,
 		"198_agent_task_attribution_strict_constraint_validate": runAttributionStrictHook,
 		"431_chat_explicit_origin_backfill":                     runChatOriginBackfillHook,

@@ -15,7 +15,7 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "agent_task_queue.native_model_config"
             go_struct_tag: 'json:"-"'
-          - column: "workspace_model.api_key_encrypted"
+          - column: "workspace_model_channel.api_key_encrypted"
             go_struct_tag: 'json:"-"'
           - column: "nuwa_extraction.embedding_config"
             go_struct_tag: 'json:"-"'

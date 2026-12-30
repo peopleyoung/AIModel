@@ -1441,6 +1441,22 @@
     "plugins": "Installed packages that can add tools, scheduled hooks, and storage, each with its own permissions."
   },
   "models": {
+    "channel": {
+      "add": "Add channel",
+      "edit": "Edit channel",
+      "delete": "Delete channel",
+      "name": "Channel name",
+      "empty": "No channels configured.",
+      "auth": "Authentication failed. Check the channel API key.",
+      "network": "Cannot reach the channel. Check the URL and network.",
+      "invalid": "The provider does not support model discovery or returned an invalid list.",
+      "manual": "Enter model manually",
+      "blocked": "Remove all models before deleting this channel.",
+      "shared": "Changes apply to all models in this channel.",
+      "pick": "Select up to 100 models",
+      "none": "The provider listed no models.",
+      "failed": "Cannot save channel. Check the URL and API key."
+    },
     "purpose": "Model purpose",
     "purpose_chat": "Chat",
     "purpose_embedding": "Embedding",
