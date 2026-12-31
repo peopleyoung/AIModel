@@ -13,6 +13,26 @@ export function normalizeLogLevel(level: string): NormalizedLogLevel {
   return "info";
 }
 
+// Match historical stderr logs after the worker has stored them. Mixed frames
+// stay errors even if part of the line resembles a tqdm progress bar.
+const ansiFormatting = new RegExp(String.fromCharCode(27) + "\\[[0-9;]*[mK]", "g");
+const trainingBar = /^(?:[\d.eE+GKM/\s-]+:\s*)?\d{1,3}%\|[^|]*\|\s*\d+\/\d+(\s*\[[^\]]*\])?$/;
+const validationHeader = /^Class\s+Images\s+Instances\s+Box\(P\s+R\s+mAP50\s+mAP50-95\)(\s+Mask\(P\s+R\s+mAP50\s+mAP50-95\))?:?\s*/;
+const trainingTable = /^(Epoch\s+GPU_mem(\s+\w+_loss)+\s+Instances\s+Size|\S+\s+\d+\s+\d+(\s+[\d.eE+-]+){4,8}|[-=]{3,})$/;
+
+function isTrainingProgress(message: string) {
+  if (/error|exception|traceback|failed|fatal|cuda|oom|out of memory/i.test(message)) return false;
+  const frames = message.replaceAll(ansiFormatting, "").split("\r").map(frame => frame.trim()).filter(Boolean);
+  return frames.length > 0 && frames.every(frame => {
+    const content = frame.replace(validationHeader, "");
+    return !content || trainingBar.test(content) || trainingTable.test(content);
+  });
+}
+
+export function displayLogLevel(line: TrainingLog) {
+  return line.level === "error" && isTrainingProgress(line.message) ? "info" : line.level;
+}
+
 export function sliceRetainedLogs(
   items: TrainingLog[],
   serverTruncated = false,
@@ -28,7 +48,7 @@ export function sliceRetainedLogs(
 
 export function formatLogLine(line: TrainingLog): string {
   const stage = line.stage ? ` ${line.stage}` : "";
-  return `[${line.sequence}] ${line.level}${stage} ${line.message}`;
+  return `[${line.sequence}] ${displayLogLevel(line)}${stage} ${line.message}`;
 }
 
 export function filterTrainingLogs(
@@ -38,10 +58,9 @@ export function filterTrainingLogs(
 ): TrainingLog[] {
   const trimmed = query.trim().toLowerCase();
   return items.filter(line => {
-    if (level !== "all" && normalizeLogLevel(line.level) !== level) return false;
+    if (level !== "all" && normalizeLogLevel(displayLogLevel(line)) !== level) return false;
     if (!trimmed) return true;
-    const haystack = `[${line.sequence}] ${line.level} ${line.stage} ${line.message}`.toLowerCase();
-    return haystack.includes(trimmed);
+    return formatLogLine(line).toLowerCase().includes(trimmed);
   });
 }
 
@@ -50,18 +69,19 @@ export function findFirstErrorLog(
   errorCode = "",
   errorMessage = "",
 ): TrainingLog | null {
-  const byLevel = items.find(line => normalizeLogLevel(line.level) === "error");
+  const byLevel = items.find(line => normalizeLogLevel(displayLogLevel(line)) === "error");
   if (byLevel) return byLevel;
 
   const code = errorCode.trim().toLowerCase();
   const message = errorMessage.trim().toLowerCase();
   if (code || message) {
     const byContext = items.find(line => {
+      if (isTrainingProgress(line.message)) return false;
       const text = `${line.stage} ${line.message}`.toLowerCase();
       return (code && text.includes(code)) || (message && text.includes(message));
     });
     if (byContext) return byContext;
   }
 
-  return items.find(line => /\b(error|exception|traceback|failed|fatal)\b/i.test(line.message)) ?? null;
+  return items.find(line => !isTrainingProgress(line.message) && /\b(error|exception|traceback|failed|fatal)\b/i.test(line.message)) ?? null;
 }

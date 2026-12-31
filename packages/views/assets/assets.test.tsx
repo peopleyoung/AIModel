@@ -164,6 +164,18 @@ describe("asset transfer page wiring", () => {
     finish!();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Start upload" })).toBeVisible());
   });
+  it("hides declared hashes in the trained model file list and preview", async () => {
+    const sha256 = "a".repeat(64);
+    mocks.detail.mockResolvedValue({ ...detail, asset: { ...detail.asset, kind: "model", tags: ["trained"] } });
+    mocks.files.mockResolvedValue({ items: [{ id: "f", relativePath: "weights/best.onnx", role: "weights", sizeBytes: 3, sha256, contentType: "", verificationStatus: "verified", managed: true }], nextCursor: "" });
+    mount(<AssetDetail assetId="a" />);
+    const file = await screen.findByRole("button", { name: "weights/best.onnx" });
+    expect(document.body).not.toHaveTextContent(/Declared SHA-256|[a-f0-9]{64}/i);
+    fireEvent.click(file);
+    expect(await screen.findByRole("dialog")).not.toHaveTextContent(/Declared SHA-256|[a-f0-9]{64}/i);
+    expect(screen.queryByTitle(sha256)).toBeNull();
+  });
+
   it("mints a grant only on click and sends it to the native download pipeline", async () => {
     mocks.files.mockResolvedValue({ items: [{ id: "f", relativePath: "weights.bin", role: "weights", sizeBytes: 3, sha256: "abc", contentType: "", verificationStatus: "verified", managed: true }], nextCursor: "" });
     mocks.mint.mockResolvedValue({ downloadPath: "/api/workspaces/ws/assets/a/versions/v/files/f/signed-content?sig=short" });

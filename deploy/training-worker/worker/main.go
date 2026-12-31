@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -273,7 +274,7 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 		finishCancellation()
 		return
 	}
-	if err := w.Client.Progress(workCtx, claim, map[string]any{"status": "running", "progress_current": 0, "progress_total": job.TotalEpochs, "progress_stage": "training", "current_epoch": 0}); err != nil {
+	if err := w.Client.Progress(workCtx, claim, epochProgress("running", "training", 0, job.TotalEpochs)); err != nil {
 		w.stopContainer(context.Background(), claim)
 		if errors.Is(err, errCancellationRequested) || claim.jobSnapshot().Status == "cancelling" {
 			finishCancellation()
@@ -369,7 +370,7 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 			finish("failed", "training_failed", trainingContainerFailureMessage(err, logSummary.lastError()))
 			return
 		}
-		if err := w.Client.Progress(workCtx, claim, map[string]any{"status": "uploading", "progress_stage": "publishing"}); err != nil {
+		if err := w.Client.Progress(workCtx, claim, epochProgress("uploading", "publishing", logSummary.epoch, job.TotalEpochs)); err != nil {
 			if errors.Is(err, errCancellationRequested) || claim.jobSnapshot().Status == "cancelling" {
 				finishCancellation()
 			} else if !isLeaseLost(err) {
@@ -438,7 +439,41 @@ type trainingContainerLogLine struct {
 	stamp   time.Time
 }
 
+func epochProgress(status, stage string, epoch, total int32) map[string]any {
+	return map[string]any{"status": status, "progress_stage": stage, "progress_current": epoch, "progress_total": total, "current_epoch": epoch}
+}
+
+// Ultralytics writes both training and validation progress to stderr. Every
+// carriage-return frame must be recognizable before downgrading a whole line.
+var (
+	trainingANSI     = regexp.MustCompile("\x1b\\[[0-9;]*[mK]")
+	trainingBar      = regexp.MustCompile(`^(?:[\d.eE+GKM/\s-]+:\s*)?\d{1,3}%\|[^|]*\|\s*\d+/\d+(\s*\[[^\]]*\])?$`)
+	validationHeader = regexp.MustCompile(`^Class\s+Images\s+Instances\s+Box\(P\s+R\s+mAP50\s+mAP50-95\)(\s+Mask\(P\s+R\s+mAP50\s+mAP50-95\))?:?\s*`)
+	trainingTable    = regexp.MustCompile(`^(Epoch\s+GPU_mem(\s+\w+_loss)+\s+Instances\s+Size|\S+\s+\d+\s+\d+(\s+[\d.eE+-]+){4,8}|[-=]{3,})$`)
+	trainingError    = regexp.MustCompile(`(?i)error|exception|traceback|failed|fatal|cuda|oom|out of memory`)
+)
+
+func isTrainingProgressLine(message string) bool {
+	if trainingError.MatchString(message) {
+		return false
+	}
+	seen := false
+	for _, frame := range strings.Split(trainingANSI.ReplaceAllString(message, ""), "\r") {
+		frame = strings.TrimSpace(frame)
+		if frame == "" {
+			continue
+		}
+		seen = true
+		frame = validationHeader.ReplaceAllString(frame, "")
+		if frame != "" && !trainingBar.MatchString(frame) && !trainingTable.MatchString(frame) {
+			return false
+		}
+	}
+	return seen
+}
+
 type trainingContainerLogSummary struct {
+	epoch      int32
 	mu         sync.Mutex
 	structured string
 	stderr     string
@@ -451,7 +486,7 @@ func (s *trainingContainerLogSummary) record(line trainingContainerLogLine) stri
 		s.structured = summary
 		return "error"
 	}
-	if line.stderr {
+	if line.stderr && !isTrainingProgressLine(line.message) {
 		if text := boundedTrainingContainerError(line.message); text != "" {
 			s.stderr = text
 		}
@@ -477,6 +512,7 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 	if !ok {
 		return func() {}, &sync.WaitGroup{}, summary
 	}
+	total := claim.jobSnapshot().TotalEpochs
 	logCtx, cancel := context.WithCancel(ctx)
 	var group sync.WaitGroup
 	group.Add(1)
@@ -485,6 +521,7 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		sequence, metricSequence := int64(0), int64(0)
+		var reportedEpoch int32
 		lastTimestamp := ""
 		flush := func(flushCtx context.Context) {
 			logs, err := runner.Logs(flushCtx, name, lastTimestamp)
@@ -501,6 +538,12 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 				for _, metric := range parseTrainingMetrics(line.message, metricSequence) {
 					metricSequence = metric.Sequence
 					_ = w.Client.Metrics(flushCtx, claim, []TrainingMetric{metric})
+					if metric.Epoch > summary.epoch && metric.Epoch <= total {
+						summary.epoch = metric.Epoch
+					}
+					if summary.epoch > reportedEpoch && w.Client.Progress(flushCtx, claim, epochProgress("running", "training", summary.epoch, total)) == nil {
+						reportedEpoch = summary.epoch
+					}
 				}
 			}
 			lastTimestamp = newest

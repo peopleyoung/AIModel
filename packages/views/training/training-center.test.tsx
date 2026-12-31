@@ -59,6 +59,16 @@ it.each([false, true])("opens deep links and navigates back via the platform ada
   expect(push).toHaveBeenCalledWith("/lab/training");
 });
 
+it("localizes the status filter and list row while preserving wire values", async () => {
+  const completed = TrainingJobSchema.parse({ ...job, status: "succeeded", progress_stage: "publishing", total_epochs: 100 });
+  mount(async () => ({ ...list, items: [completed] }));
+  const row = await screen.findByRole("link", { name: /Field study/ });
+  expect(row).toHaveTextContent("Succeeded");
+  expect(row).toHaveTextContent("100/100");
+  expect(row).not.toHaveTextContent(/publishing/i);
+  expect(screen.getByRole("option", { name: "Running" })).toHaveValue("running");
+});
+
 it("moves focus with the arrow keys and shares the capacity query with the nodes tab", async () => {
   const { listTrainingWorkers } = mount(async () => list);
   const user = userEvent.setup();

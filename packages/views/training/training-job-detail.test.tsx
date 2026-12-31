@@ -146,6 +146,7 @@ function buildJob(overrides: Record<string, unknown> = {}): TrainingJob {
 function renderDetail(
   job: TrainingJob,
   options: {
+    locale?: "zh-Hans";
     logs?: TrainingLog[];
     metrics?: TrainingMetric[];
     apiOverrides?: Partial<ApiClient>;
@@ -216,6 +217,7 @@ function renderDetail(
     <QueryClientProvider client={client}>
       <TrainingJobDetail wsId="ws-1" jobId={job.id} />
     </QueryClientProvider>,
+    { locale: options.locale },
   );
   return { view, client, apiMock };
 }
@@ -226,6 +228,34 @@ afterEach(() => {
 });
 
 describe("TrainingJobDetail M2", () => {
+  it("localizes old completed jobs and hides stale stages, IDs and manifests (AC8)", async () => {
+    const job = buildJob({
+      status: "succeeded", progress_stage: "publishing", current_epoch: 0,
+      progress_current: 0, progress_total: 0, total_epochs: 100,
+    });
+    renderDetail(job, { locale: "zh-Hans" });
+    expect(await screen.findByText("100/100")).toBeVisible();
+    expect(screen.getByText("已完成")).toBeVisible();
+    expect(screen.getByText("已发布 · 已核验 · 已审核")).toBeVisible();
+    expect(await screen.findByText("在线 · 运行中")).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/publishing|发布中|作业 ID|清单摘要/);
+    for (const text of [JOB_ID, job.dataset_manifest_digest]) {
+      expect(document.body).not.toHaveTextContent(text);
+      expect(screen.queryByTitle(text)).toBeNull();
+    }
+  });
+
+  it("shows live epochs from polled metrics when the job counters lag (AC8)", async () => {
+    renderDetail(buildJob({ current_epoch: 0, progress_current: 0, total_epochs: 100, progress_total: 100 }), {
+      locale: "zh-Hans",
+      metrics: [{ id: "m", job_id: JOB_ID, workspace_id: "ws-1", sequence: 1, epoch: 36, step: 0,
+        split: "val", metric_name: "map50", metric_value: 0.7, unit: "ratio", recorded_at: "2026-12-29T01:00:00Z" }],
+    });
+    expect(await screen.findByText("36/100")).toBeVisible();
+    expect(screen.getByText("运行中")).toBeVisible();
+    expect(screen.getByText("训练中")).toBeVisible();
+  });
+
   it("renders four-column overview from job/worker/recipe and handles cancel 409 conflict refresh (AC8, AC12)", async () => {
     const cancelSpy = vi.fn(async () => {
       throw new ApiError("Conflict", 409, "conflict", { error: "version mismatch" });
@@ -282,13 +312,13 @@ describe("TrainingJobDetail M2", () => {
   it("shows structured failure diagnosis, locates error log with focus, and copies recipe with fresh operation_id (AC8, AC10)", async () => {
     const failedJob = buildJob({
       status: "failed",
-      progress_stage: "export",
+      progress_stage: "export_onnx",
       error_code: "custom_unmapped_code",
       error_message: "Unexpected runtime failure",
       warnings: ["no_online_worker"],
     });
     const logs = [
-      TrainingLogSchema.parse({ id: "l1", job_id: JOB_ID, workspace_id: "ws-1", sequence: 1, level: "info", stage: "train", message: "epoch 1 done", recorded_at: "2026-12-29T00:00:00Z" }),
+      TrainingLogSchema.parse({ id: "l1", job_id: JOB_ID, workspace_id: "ws-1", sequence: 1, level: "error", stage: "training", message: "640: 67%|██  | 2/3", recorded_at: "2026-12-29T00:00:00Z" }),
       TrainingLogSchema.parse({ id: "l2", job_id: JOB_ID, workspace_id: "ws-1", sequence: 2, level: "error", stage: "export", message: "Unexpected runtime failure", recorded_at: "2026-12-29T00:00:01Z" }),
     ];
     const createSpy = vi.fn<ApiClient["createTrainingProposal"]>(async () =>
@@ -300,6 +330,7 @@ describe("TrainingJobDetail M2", () => {
     });
 
     await waitFor(() => expect(screen.getByText("Failure diagnosis")).toBeVisible());
+    expect(screen.getAllByText("Exporting ONNX").length).toBeGreaterThan(0);
     expect(screen.getByText("custom_unmapped_code")).toBeVisible();
     expect(screen.getByText("Unexpected runtime failure")).toBeVisible();
     expect(screen.getByText(/Inspect the error logs and node status/)).toBeVisible();
@@ -307,6 +338,9 @@ describe("TrainingJobDetail M2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Locate error log" }));
     const errorLine = await screen.findByText(/\[2\] error export Unexpected runtime failure/);
     expect(errorLine).toHaveFocus();
+    const progressLine = screen.getByText(/640: 67%/);
+    expect(progressLine).toHaveAttribute("data-log-level", "info");
+    expect(progressLine).toHaveTextContent("[1] info Training");
 
     const copyButtons = screen.getAllByRole("button", { name: "Copy recipe & retrain" });
     fireEvent.click(copyButtons[0]!);
@@ -362,13 +396,13 @@ describe("TrainingJobDetail M2", () => {
       output_version_id: OUTPUT_VERSION_ID,
       result: {
         artifacts_complete: true,
-        evaluation_context: "val-split",
+        evaluation_context: "e".repeat(64),
         split_manifest_digest: "f".repeat(64),
         metrics: { map50_95: 0.72 },
         outputs: [
           { relative_path: "weights/best.onnx", role: "weights", size: 2048, sha256: VALID_SHA },
         ],
-        report: { protocol: "ultralytics-v1", device: "cpu" },
+        report: { protocol: "ultralytics-v1", device: "cpu", job_id: JOB_ID, status: "succeeded", code_sha256: VALID_SHA, outputs: [{ sha256: VALID_SHA }] },
       },
     });
     const mintSpy = vi.fn(async () => ({
@@ -403,8 +437,13 @@ describe("TrainingJobDetail M2", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Artifacts & recipe" }));
 
     expect(await screen.findByText(/best\.onnx · validated/)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/sha-?256|[a-f0-9]{64}|[a-f0-9]{8}-[a-f0-9-]{27}|"succeeded"/i);
+    for (const element of document.querySelectorAll("[title]")) {
+      expect(element.getAttribute("title")).not.toMatch(/[a-f0-9]{64}/i);
+    }
     expect(screen.getByText("ultralytics-v1")).toBeVisible();
     expect(screen.getByText("Recipe snapshot (read-only)")).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/dataset_version_id|base_model_version_id|\bjob_id\b/i);
     expect(screen.getByText(/without modifying this training job's issue link/)).toBeVisible();
 
     const downloadBtn = await screen.findByRole("button", { name: "Download weights/best.onnx" });
@@ -424,6 +463,9 @@ describe("TrainingJobDetail M2", () => {
     expect(isBestOnnxValidated(buildJob({ status: "succeeded", result: { artifacts_complete: true, outputs: [{ relative_path: "weights/best.onnx", role: "other", size: 100, sha256: VALID_SHA }] } }))).toBe(false);
     expect(isBestOnnxValidated(buildJob({ status: "succeeded", result: { artifacts_complete: true, outputs: [{ relative_path: "weights/best.onnx", role: "weights", size: 100, sha256: VALID_SHA }] } }))).toBe(true);
 
+    for (const [size, sha256] of [[0, VALID_SHA], [100, "a".repeat(63)]]) {
+      expect(isBestOnnxValidated(buildJob({ status: "succeeded", result: { artifacts_complete: true, outputs: [{ relative_path: "weights/best.onnx", role: "weights", size, sha256 }] } }))).toBe(false);
+    }
     const lrBounds = computeYBounds([0.0001, 0.0005, 0.001]);
     expect(lrBounds.max).toBeLessThan(0.002);
     expect(lrBounds.min).toBeGreaterThanOrEqual(0);
@@ -516,10 +558,10 @@ describe("TrainingJobDetail M2", () => {
       return {
         items: [
           {
-            id: "file-other-1",
-            relativePath: "plots/confusion_matrix.png",
-            role: "plot",
-            sizeBytes: 512,
+            id: "wrong-hash",
+            relativePath: "weights/best.onnx",
+            role: "weights",
+            sizeBytes: 4096,
             managed: true,
             sha256: "b".repeat(64),
             contentType: "image/png",

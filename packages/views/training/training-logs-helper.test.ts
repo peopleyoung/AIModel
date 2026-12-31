@@ -60,6 +60,26 @@ describe("training-logs-helper", () => {
     expect(formatLogLine(logs[2]!)).toBe("[3] error export ONNX export failed");
   });
 
+  it("filters and locates old tqdm output as informational while retaining real failures", () => {
+    const progress = [
+      "\r 36/100 0G 1.2 0.3 0.9 15 640: 67%|████  | 2/3 [00:02<00:01, 1.12it/s]\r640: 100%|██| 3/3",
+      "Class Images Instances Box(P R mAP50 mAP50-95): 100%|██| 1/1",
+      "Class Images Instances Box(P R mAP50 mAP50-95)",
+      "all 42 51 0.87 0.76 0.81 0.65",
+      "scratch 42 51 0.87 0.76 0.81 0.65",
+      "Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size",
+      "---------------------",
+    ].map((message, index) => makeLog(index + 1, { level: "error", message }));
+    const failures = ["Traceback", "RuntimeError: CUDA out of memory", "640: 67%|██| 2/3\rOOM", "unknown failure"]
+      .map((message, index) => makeLog(index + 10, { level: "error", message }));
+    expect(findFirstErrorLog(progress)).toBeNull();
+    expect(findFirstErrorLog([...progress, ...failures])).toBe(failures[0]);
+    expect(filterTrainingLogs(progress, "", "error")).toEqual([]);
+    expect(filterTrainingLogs(progress, "", "info")).toEqual(progress);
+    expect(formatLogLine(progress[0]!)).toContain("[1] info train");
+    expect(filterTrainingLogs(failures, "", "error")).toEqual(failures);
+  });
+
   it("finds first error log by level, then error context, then keyword", () => {
     const byLevel = [
       makeLog(1, { level: "info", message: "starting" }),

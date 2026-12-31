@@ -166,7 +166,7 @@ export function TrainingWorkersPanel({ wsId, workers }: {
         <thead><tr className="border-b bg-muted/30 text-caption"><th className="p-2">{t($ => $.node_name)}</th><th>{t($ => $.status)}</th><th>{t($ => $.labels)}</th><th>{t($ => $.compute_device)}</th><th>{t($ => $.free_memory)}</th><th>{t($ => $.slots)}</th><th>{t($ => $.worker_version)}</th><th>{t($ => $.heartbeat)}</th><th /></tr></thead>
         <tbody>{workers.data.items.map(worker => <tr key={worker.id} className="border-b last:border-0">
           <td className="p-2"><button className="underline underline-offset-2" onClick={() => setDetails(worker.id)}>{worker.node_name}</button></td>
-          <td>{worker.state === "active" ? (isOnline(worker, now) ? t($ => $.center.online) : t($ => $.center.offline)) : worker.state}</td><td>{Object.entries(worker.labels).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</td>
+          <td>{worker.state === "active" ? (isOnline(worker, now) ? t($ => $.center.online) : t($ => $.center.offline)) : t($ => $.worker_state[worker.state])}</td><td>{Object.entries(worker.labels).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</td>
           <td>{workerComputeType(worker) === "cpu" ? `${worker.hardware.cpu_count || "?"} ${t($ => $.cpu)}` : `${worker.gpu_count} ${t($ => $.gpu)}`}</td><td>{workerComputeType(worker) === "cpu" ? "—" : formatBytes(worker.hardware.gpus.reduce((sum, gpu) => sum + gpu.free_memory_bytes, 0))}</td>
           <td>{worker.active_jobs}/{worker.max_parallel_jobs}</td><td>{worker.worker_version || "—"}</td><td>{worker.last_heartbeat_at || "—"}</td>
           <td className="space-x-1 whitespace-nowrap">{administrator && <>

@@ -150,7 +150,7 @@ describe("TrainingWorkersTab", () => {
     setApiInstance({ ...configDefaults, listTrainingWorkers, listTrainingWorkerOnboardings: vi.fn(async () => ({ items: [] })), registerTrainingWorker, rotateTrainingWorkerToken } as unknown as ApiClient);
     mount();
 
-    expect(await screen.findByText("revoked")).toBeVisible();
+    expect(await screen.findByText("Revoked")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Rotate token" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Node name" }), { target: { value: "new-worker" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Occupied slots" }), { target: { value: "65" } });

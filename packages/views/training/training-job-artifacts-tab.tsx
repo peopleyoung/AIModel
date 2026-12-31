@@ -12,10 +12,18 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../i18n";
 import { AppLink } from "../navigation";
+import { trainingDatasetLabel } from "./training-display";
 import { downloadURL } from "../platform/download-url";
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 const BEST_ONNX_RE = /(?:^|\/)best\.onnx$/i;
+
+// Only omit identifiers from the displayed snapshots. Downloads use the original metadata.
+function snapshotField(key: string, value: unknown) {
+  if (/(^|_)(id|digest|sha256)$/.test(key)) return undefined;
+  if (typeof value === "string" && SHA256_RE.test(value)) return undefined;
+  return value;
+}
 
 export function safeReportUrl(raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "";
@@ -40,9 +48,13 @@ export function isBestOnnxValidated(job: TrainingJob): boolean {
   );
 }
 
+function formatExactBytes(value: number) {
+  return `${value} B`;
+}
+
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value < 0) return "—";
-  if (value < 1024) return `${value} B`;
+  if (value < 1024) return formatExactBytes(value);
   const units = ["KiB", "MiB", "GiB"];
   let current = value / 1024;
   let index = 0;
@@ -150,7 +162,10 @@ export function TrainingJobArtifactsTab({
   const result = job.result;
   const reportUrl = safeReportUrl(result.report.report_url) || safeReportUrl(result.report.url);
   const reportEntries = useMemo(
-    () => Object.entries(result.report).filter(([key]) => key !== "report_url" && key !== "url"),
+    () => Object.entries(result.report).filter(([key, value]) =>
+      !["report_url", "url", "status", "outputs", "device", "protocol"].includes(key) &&
+      snapshotField(key, value) !== undefined,
+    ),
     [result.report],
   );
   const assetFileItems = assetFiles.data?.items ?? [];
@@ -193,7 +208,6 @@ export function TrainingJobArtifactsTab({
                   <th className="py-2 pr-3 font-medium">{t($ => $.artifact_view.path)}</th>
                   <th className="py-2 pr-3 font-medium">{t($ => $.artifact_view.role)}</th>
                   <th className="py-2 pr-3 font-medium">{t($ => $.artifact_view.size)}</th>
-                  <th className="py-2 pr-3 font-medium">{t($ => $.artifact_view.sha256)}</th>
                   <th className="py-2 font-medium text-right">{t($ => $.artifact_view.actions)}</th>
                 </tr>
               </thead>
@@ -211,11 +225,8 @@ export function TrainingJobArtifactsTab({
                     <tr key={rowKey}>
                       <td className="py-2 pr-3 font-mono">{output.relative_path}</td>
                       <td className="py-2 pr-3">{output.role || "—"}</td>
-                      <td className="py-2 pr-3 tabular-nums" title={`${output.size} B`}>
+                      <td className="py-2 pr-3 tabular-nums" title={formatExactBytes(output.size)}>
                         {formatBytes(output.size)}
-                      </td>
-                      <td className="max-w-44 truncate py-2 pr-3 font-mono" title={output.sha256 || undefined}>
-                        {output.sha256 || "—"}
                       </td>
                       <td className="py-2 text-right">
                         {canDownload ? (
@@ -285,34 +296,17 @@ export function TrainingJobArtifactsTab({
           <>
             <dl className="grid gap-3 text-caption sm:grid-cols-2">
               <div>
-                <dt className="text-muted-foreground">{t($ => $.artifact_view.asset_id)}</dt>
-                <dd className="break-all font-mono">
-                  {outputAssetDetail?.asset.name
-                    ? `${outputAssetDetail.asset.name} (${job.output_asset_id})`
-                    : job.output_asset_id}
-                </dd>
+                <dt className="text-muted-foreground">{t($ => $.artifact_view.asset)}</dt>
+                <dd className="truncate">{outputAssetDetail?.asset.name || "—"}</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">{t($ => $.artifact_view.version_id)}</dt>
-                <dd className="break-all font-mono">
-                  {outputAssetDetail?.version.label
-                    ? `${outputAssetDetail.version.label} (${outputVersionId || "—"})`
-                    : outputVersionId || "—"}
-                </dd>
+                <dt className="text-muted-foreground">{t($ => $.artifact_view.version)}</dt>
+                <dd className="truncate">{outputAssetDetail?.version.label || "—"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t($ => $.artifact_view.source_dataset)}</dt>
-                <dd className="break-words">
-                  {job.dataset_name || job.dataset_asset_id || "—"}
-                  {job.dataset_version_label ? ` · ${job.dataset_version_label}` : ""}
-                </dd>
+                <dd className="truncate">{trainingDatasetLabel(job)}</dd>
               </div>
-              {job.recipe?.base_model_version_id && (
-                <div>
-                  <dt className="text-muted-foreground">{t($ => $.artifact_view.base_model)}</dt>
-                  <dd className="break-all font-mono">{job.recipe.base_model_version_id}</dd>
-                </div>
-              )}
             </dl>
             <p className="text-caption text-muted-foreground">
               {archived ? t($ => $.detail.asset_archived) : t($ => $.detail.downstream_issue_note)}
@@ -336,7 +330,7 @@ export function TrainingJobArtifactsTab({
           )}
         </div>
 
-        <dl className="grid gap-3 text-caption sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-3 text-caption sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <dt className="text-muted-foreground">{t($ => $.artifact_view.protocol)}</dt>
             <dd>{String(result.report.protocol ?? "—")}</dd>
@@ -345,40 +339,29 @@ export function TrainingJobArtifactsTab({
             <dt className="text-muted-foreground">{t($ => $.artifact_view.device)}</dt>
             <dd>{String(result.report.device ?? "—")}</dd>
           </div>
-          <div>
-            <dt className="text-muted-foreground">{t($ => $.artifact_view.evaluation_context)}</dt>
-            <dd>{result.evaluation_context || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">{t($ => $.artifact_view.split_digest)}</dt>
-            <dd className="truncate font-mono" title={result.split_manifest_digest || undefined}>
-              {result.split_manifest_digest ? result.split_manifest_digest.slice(0, 16) : "—"}
-            </dd>
-          </div>
+          {result.evaluation_context && !SHA256_RE.test(result.evaluation_context) && (
+            <div>
+              <dt className="text-muted-foreground">{t($ => $.artifact_view.evaluation_context)}</dt>
+              <dd>{result.evaluation_context}</dd>
+            </div>
+          )}
         </dl>
 
         {reportEntries.length === 0 ? (
           <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.report_empty)}</p>
         ) : (
           <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-3 font-mono text-caption">
-            {JSON.stringify(Object.fromEntries(reportEntries), null, 2)}
+            {JSON.stringify(Object.fromEntries(reportEntries), snapshotField, 2)}
           </pre>
         )}
       </section>
 
       <section className="space-y-3 rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-body font-medium">{t($ => $.artifact_view.recipe_title)}</h3>
-          {job.recipe_digest && (
-            <span className="font-mono text-caption text-muted-foreground" title={job.recipe_digest}>
-              {t($ => $.artifact_view.recipe_digest)}: {job.recipe_digest.slice(0, 16)}
-            </span>
-          )}
-        </div>
+        <h3 className="text-body font-medium">{t($ => $.artifact_view.recipe_title)}</h3>
         <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.recipe_readonly)}</p>
         {job.recipe ? (
           <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-3 font-mono text-caption">
-            {JSON.stringify(job.recipe, null, 2)}
+            {JSON.stringify(job.recipe, snapshotField, 2)}
           </pre>
         ) : (
           <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.recipe_unavailable)}</p>

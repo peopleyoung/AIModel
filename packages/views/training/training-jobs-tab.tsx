@@ -9,6 +9,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useDebouncedValue } from "../common/use-debounced-value";
+import { trainingDatasetLabel, trainingProgress, trainingStage } from "./training-display";
 import { useT } from "../i18n";
 import { AppLink } from "../navigation";
 
@@ -71,7 +72,7 @@ export function TrainingJobsTab({ wsId, workers }: { wsId: string; workers: Trai
         onChange={event => update({ status: event.target.value || undefined })}>
         <option value="">{t($ => $.center.status)}</option>
         <option value="active">{t($ => $.center.active)}</option>
-        {TrainingJobStatusSchema.unwrap().options.map(status => <option key={status}>{status}</option>)}
+        {TrainingJobStatusSchema.unwrap().options.map(status => <option key={status} value={status}>{t($ => $.job_status[status])}</option>)}
       </select>
       <select className={selectStyle} aria-label={t($ => $.compute_device)} value={filters.device_type ?? ""}
         onChange={({ target: { value } }) => update({ device_type: value === "cpu" || value === "gpu" ? value : undefined })}>
@@ -119,26 +120,27 @@ function TrainingRow({ job, node }: { job: TrainingJob; node?: string }) {
   const updated = new Date(job.updated_at);
   const metric = recipe?.task_type === "yolo_seg" ? "mask_map50_95" : "map50_95";
   const value = job.result.metrics[metric];
+  const { progress, stage } = trainingProgress(job);
   return <AppLink href={paths.trainingJob(job.id)}
     className="grid items-center gap-2 p-3 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[2fr_1.4fr_1.4fr_1fr_1fr]">
     <div className="min-w-0">
-      <p className="truncate font-medium">{job.title || job.id}</p>
+      <p className="truncate font-medium">{job.title || t($ => $.title)}</p>
       <p className="truncate text-caption text-muted-foreground">
         {source === "member" || source === "agent" ? t($ => $.center[source]) : "—"} · {recipe?.model_spec ?? "—"}
       </p>
     </div>
     <div className="min-w-0 text-label">
-      <p className="truncate">{job.status}{job.progress_stage && job.progress_stage !== job.status && " · " + job.progress_stage}</p>
-      {job.total_epochs > 0 && <p className="text-caption tabular-nums text-muted-foreground">{t($ => $.epoch)} {job.current_epoch}/{job.total_epochs}</p>}
+      <p className="truncate">{t($ => $.job_status[job.status])}{stage && " · " + trainingStage(t, stage)}</p>
+      {progress && <p className="text-caption tabular-nums text-muted-foreground">{t($ => $.epoch)} {progress}</p>}
       {job.pending_cancel_proposal && <p className="text-caption font-medium">{t($ => $.center.pending_cancel)}</p>}
     </div>
     <div className="min-w-0 text-label">
-      <p className="truncate">{job.dataset_name || job.dataset_version_id} {job.dataset_version_label}</p>
+      <p className="truncate">{trainingDatasetLabel(job)}</p>
       <p className="truncate text-caption text-muted-foreground">{recipe?.task_type ?? job.dataset_task_type}</p>
     </div>
     <div className="min-w-0 text-label">
       <p>{!device ? "—" : device.device_type === "cpu" ? `CPU × ${device.cpu_count ?? 4}` : `GPU × ${device.gpu_count}`}</p>
-      <p className="truncate text-caption text-muted-foreground">{node || job.worker_id || "—"}</p>
+      <p className="truncate text-caption text-muted-foreground">{node || "—"}</p>
     </div>
     <div className="min-w-0 text-caption text-muted-foreground md:text-right">
       {value !== undefined && <p className="tabular-nums">{metric} · {value.toFixed(3)}</p>}

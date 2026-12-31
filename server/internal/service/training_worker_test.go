@@ -215,3 +215,21 @@ func TestTrainingCancellationAndRedaction(t *testing.T) {
 }
 
 func nowForTrainingTest() time.Time { return time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC) }
+
+func TestReleaseTrainingJobProgress(t *testing.T) {
+	for _, tc := range []struct {
+		status      string
+		epoch, want int32
+		stage       string
+	}{
+		{"succeeded", 0, 100, "succeeded"},
+		{"succeeded", 36, 36, "succeeded"},
+		{"failed", 36, 36, "publishing"},
+	} {
+		j := db.TrainingJob{Status: tc.status, TotalEpochs: 100, CurrentEpoch: tc.epoch, ProgressCurrent: tc.epoch, ProgressStage: "publishing"}
+		releaseTrainingJob(&j, time.Now())
+		if j.ProgressStage != tc.stage || j.CurrentEpoch != tc.want || j.ProgressCurrent != tc.want || (tc.status == "succeeded" && j.ProgressTotal != 100) {
+			t.Errorf("%s at %d: got %s epoch %d progress %d/%d", tc.status, tc.epoch, j.ProgressStage, j.CurrentEpoch, j.ProgressCurrent, j.ProgressTotal)
+		}
+	}
+}

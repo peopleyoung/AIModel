@@ -101,12 +101,14 @@ function AssetFilePreviewDrawer({
   assetId,
   versionId,
   file,
+  showHash,
   onClose,
 }: {
   wsId: string;
   assetId: string;
   versionId: string;
   file: AssetFile | null;
+  showHash: boolean;
   onClose: () => void;
 }) {
   const { t } = useT("assets");
@@ -181,10 +183,12 @@ function AssetFilePreviewDrawer({
                     <dd className="mt-0.5 break-all">{file.contentType || t($ => $.unknown)}</dd>
                   </div>
                 </div>
-                <div>
-                  <dt className="text-caption text-muted-foreground">{t($ => $.sha256)}</dt>
-                  <dd className="mt-0.5 break-all font-mono text-caption">{file.sha256 ?? t($ => $.unknown)}</dd>
-                </div>
+                {showHash && (
+                  <div>
+                    <dt className="text-caption text-muted-foreground">{t($ => $.sha256)}</dt>
+                    <dd className="mt-0.5 break-all font-mono text-caption">{file.sha256 ?? t($ => $.unknown)}</dd>
+                  </div>
+                )}
               </dl>
               {file.managed ? (
                 <div className="pt-2">
@@ -219,6 +223,7 @@ export function AssetFileBrowser({
   const wsId = useWorkspaceId();
   const nav = useNavigation();
   const { asset, version } = detail;
+  const showHash = !(asset.kind === "model" && asset.tags.includes("trained"));
 
   const urlView = nav.searchParams.get("file_view") === "grid" ? "grid" : "list";
   const urlRole = nav.searchParams.get("file_role") ?? "";
@@ -439,7 +444,7 @@ export function AssetFileBrowser({
                   t($ => $.relative_path),
                   t($ => $.role),
                   t($ => $.size),
-                  t($ => $.sha256),
+                  ...(showHash ? [t($ => $.sha256)] : []),
                   t($ => $.verification),
                   t($ => $.download),
                 ].map((title) => (
@@ -463,9 +468,11 @@ export function AssetFileBrowser({
                   <td className="px-3 py-2 tabular-nums">
                     {f.sizeBytes != null ? formatAssetBytes(f.sizeBytes) : t($ => $.unknown)}
                   </td>
-                  <td className="max-w-64 break-all px-3 py-2 font-mono text-caption">
-                    {f.sha256 ?? t($ => $.unknown)}
-                  </td>
+                  {showHash && (
+                    <td className="max-w-64 break-all px-3 py-2 font-mono text-caption">
+                      {f.sha256 ?? t($ => $.unknown)}
+                    </td>
+                  )}
                   <td className="px-3 py-2">{label(f.verificationStatus)}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -541,6 +548,7 @@ export function AssetFileBrowser({
         assetId={asset.id}
         versionId={version.id}
         file={previewFile}
+        showHash={showHash}
         onClose={() => setPreviewFile(null)}
       />
     </section>

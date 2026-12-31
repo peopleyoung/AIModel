@@ -3,10 +3,13 @@
 import { Activity, Cpu, Database, Layers } from "lucide-react";
 import type { TrainingJob, TrainingWorker } from "@multica/core/api/training-schemas";
 import { Badge } from "@multica/ui/components/ui/badge";
+import { useAssetLabels } from "../assets/asset-controls";
 import { useT } from "../i18n";
 import { isOnline } from "./training-capacity";
+import { trainingDatasetLabel, trainingProgress, trainingStage } from "./training-display";
 
 type OverviewProps = {
+  metricEpoch: number;
   job: TrainingJob;
   worker?: TrainingWorker;
   workersUpdatedAt: number;
@@ -24,7 +27,7 @@ function formatDuration(seconds: number) {
   return minutes >= 60 ? `${(minutes / 60).toFixed(1)} h` : `${minutes} min`;
 }
 
-export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewProps) {
+export function TrainingJobOverview({ job, worker, workersUpdatedAt, metricEpoch }: OverviewProps) {
   const { t } = useT("training");
   const recipe = job.recipe;
   const resources = recipe?.resources;
@@ -35,11 +38,8 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
       ? t($ => $.object_detection)
       : taskType || "—";
 
-  const epochProgress = job.total_epochs > 0
-    ? `${job.current_epoch}/${job.total_epochs}`
-    : job.progress_total > 0
-      ? `${job.progress_current}/${job.progress_total}`
-      : "—";
+  const { progress, stage } = trainingProgress(job, metricEpoch);
+  const assetLabel = useAssetLabels();
 
   const deviceSummary = !resources
     ? "—"
@@ -52,15 +52,15 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
     : "—";
 
   const workerStatus = worker
-    ? `${isOnline(worker, workersUpdatedAt) ? t($ => $.center.online) : t($ => $.center.offline)} · ${worker.state}`
+    ? `${isOnline(worker, workersUpdatedAt) ? t($ => $.center.online) : t($ => $.center.offline)} · ${t($ => $.worker_state[worker.state])}`
     : job.status === "queued"
       ? t($ => $.waiting_worker)
       : "—";
 
   const datasetStatus = [
-    job.dataset_publication_status,
-    job.dataset_verification_status,
-    job.dataset_review_status,
+    job.dataset_publication_status && assetLabel(job.dataset_publication_status),
+    job.dataset_verification_status && assetLabel(job.dataset_verification_status),
+    job.dataset_review_status && assetLabel(job.dataset_review_status, "review"),
   ].filter(Boolean).join(" · ") || "—";
 
   const splitSummary = recipe
@@ -72,29 +72,25 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
       aria-label={t($ => $.detail.overview)}
       className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
-      <article className="space-y-2 rounded-lg border bg-card p-3">
+      <article className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
         <h2 className="flex items-center gap-1.5 text-label font-medium text-muted-foreground">
           <Activity aria-hidden className="size-4" />
           {t($ => $.detail.status_card)}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={job.status === "failed" ? "destructive" : "secondary"}>{job.status}</Badge>
-          {job.progress_stage && job.progress_stage !== job.status && (
-            <span className="text-caption text-muted-foreground">{job.progress_stage}</span>
+          <Badge variant={job.status === "failed" ? "destructive" : "secondary"}>{t($ => $.job_status[job.status])}</Badge>
+          {stage && (
+            <span className="text-caption text-muted-foreground">{trainingStage(t, stage)}</span>
           )}
         </div>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-caption">
           <div>
             <dt className="text-muted-foreground">{t($ => $.detail.progress)}</dt>
-            <dd className="font-mono tabular-nums">{epochProgress}</dd>
+            <dd className="font-mono tabular-nums">{progress || "—"}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">{t($ => $.center.updated)}</dt>
             <dd className="truncate" title={job.updated_at || undefined}>{formatTime(job.updated_at)}</dd>
-          </div>
-          <div className="col-span-2">
-            <dt className="text-muted-foreground">{t($ => $.job_id)}</dt>
-            <dd className="truncate font-mono" title={job.id}>{job.id}</dd>
           </div>
           {job.finished_at && (
             <div className="col-span-2">
@@ -105,15 +101,12 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
         </dl>
       </article>
 
-      <article className="space-y-2 rounded-lg border bg-card p-3">
+      <article className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
         <h2 className="flex items-center gap-1.5 text-label font-medium text-muted-foreground">
           <Database aria-hidden className="size-4" />
           {t($ => $.detail.dataset_card)}
         </h2>
-        <p className="truncate font-medium" title={job.dataset_name || job.dataset_version_id || undefined}>
-          {job.dataset_name || job.dataset_version_id || "—"}
-          {job.dataset_version_label ? ` · ${job.dataset_version_label}` : ""}
-        </p>
+        <p className="truncate font-medium">{trainingDatasetLabel(job)}</p>
         <dl className="space-y-1 text-caption">
           <div>
             <dt className="text-muted-foreground">{t($ => $.classes)}</dt>
@@ -127,16 +120,10 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
             <dt className="text-muted-foreground">{t($ => $.review_status)}</dt>
             <dd className="truncate">{datasetStatus}</dd>
           </div>
-          <div>
-            <dt className="text-muted-foreground">{t($ => $.detail.digest)}</dt>
-            <dd className="truncate font-mono" title={job.dataset_manifest_digest || undefined}>
-              {job.dataset_manifest_digest ? job.dataset_manifest_digest.slice(0, 16) : "—"}
-            </dd>
-          </div>
         </dl>
       </article>
 
-      <article className="space-y-2 rounded-lg border bg-card p-3">
+      <article className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
         <h2 className="flex items-center gap-1.5 text-label font-medium text-muted-foreground">
           <Layers aria-hidden className="size-4" />
           {t($ => $.detail.model_card)}
@@ -174,7 +161,7 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
         </dl>
       </article>
 
-      <article className="space-y-2 rounded-lg border bg-card p-3">
+      <article className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
         <h2 className="flex items-center gap-1.5 text-label font-medium text-muted-foreground">
           <Cpu aria-hidden className="size-4" />
           {t($ => $.detail.compute_card)}
@@ -185,8 +172,8 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt }: OverviewP
         <dl className="space-y-1 text-caption">
           <div>
             <dt className="text-muted-foreground">{t($ => $.node_name)}</dt>
-            <dd className="truncate" title={worker?.node_name || job.worker_id || undefined}>
-              {worker?.node_name || job.worker_id || "—"}
+            <dd className="truncate" title={worker?.node_name || undefined}>
+              {worker?.node_name || "—"}
             </dd>
           </div>
           <div>

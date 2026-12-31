@@ -483,6 +483,17 @@ func requestTrainingCancel(j *db.TrainingJob, reason string, now time.Time) erro
 	return nil
 }
 func releaseTrainingJob(j *db.TrainingJob, now time.Time) {
+	if j.Status == "succeeded" {
+		j.ProgressStage = j.Status
+		if j.TotalEpochs > 0 {
+			// Preserve early stopping when the worker reported an actual epoch.
+			if j.CurrentEpoch == 0 {
+				j.CurrentEpoch = j.TotalEpochs
+			}
+			j.ProgressCurrent = j.CurrentEpoch
+			j.ProgressTotal = j.TotalEpochs
+		}
+	}
 	j.AllocatedGpuIndices = []int32{}
 	j.AllocatedGpuUuids = []string{}
 	j.ExecutionTokenHash = ""

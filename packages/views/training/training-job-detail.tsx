@@ -32,6 +32,7 @@ import { useT } from "../i18n";
 import { CollectionPageHeader } from "../layout/collection-page";
 import { AppLink } from "../navigation";
 import { TrainingCreateDrawer } from "./training-create-drawer";
+import { trainingStage } from "./training-display";
 import { TrainingJobArtifactsTab } from "./training-job-artifacts-tab";
 import { TrainingJobLogsTab } from "./training-job-logs-tab";
 import { TrainingJobMetricsTab } from "./training-job-metrics-tab";
@@ -191,6 +192,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
       <div className="min-h-0 flex-1 space-y-5 overflow-auto p-4 md:p-6">
         <TrainingJobOverview
           job={currentJob}
+          metricEpoch={metrics.data?.items.reduce((epoch, metric) => Math.max(epoch, metric.epoch), 0) ?? 0}
           worker={assignedWorker}
           workersUpdatedAt={workers.dataUpdatedAt}
         />
@@ -253,7 +255,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
               </div>
               <div>
                 <dt className="text-muted-foreground">{t($ => $.detail.stage)}</dt>
-                <dd>{currentJob.progress_stage || "—"}</dd>
+                <dd>{trainingStage(t, currentJob.progress_stage) || "—"}</dd>
               </div>
               <div className="sm:col-span-2">
                 <dt className="text-muted-foreground">{t($ => $.detail.error_message)}</dt>

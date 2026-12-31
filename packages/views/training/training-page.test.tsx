@@ -71,7 +71,7 @@ describe("TrainingPage", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     renderWithI18n(<QueryClientProvider client={client}><TrainingPage jobId={jobId} /></QueryClientProvider>);
 
-    await waitFor(() => expect(screen.getByText("succeeded")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Succeeded")).toBeVisible());
     fireEvent.click(screen.getByRole("tab", { name: "Artifacts & recipe" }));
     expect(screen.queryByRole("link", { name: "View report" })).not.toBeInTheDocument();
     expect(client.getQueryCache().find({ queryKey: trainingKeys.workers("workspace-1") })?.options).toHaveProperty("refetchInterval", false);

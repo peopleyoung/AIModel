@@ -77,6 +77,31 @@ func TestTrainingContainerLogLevelAndErrorSummary(t *testing.T) {
 	}
 }
 
+func TestTrainingStderrProgressDoesNotMaskErrors(t *testing.T) {
+	summary := &trainingContainerLogSummary{}
+	for _, message := range []string{"Traceback (most recent call last):", "640: 67%|██ | 2/3\rRuntimeError: CUDA out of memory", "OOM"} {
+		if got := summary.record(trainingContainerLogLine{stderr: true, message: message}); got != "error" {
+			t.Errorf("lost error %q", message)
+		}
+	}
+	for _, message := range []string{
+		"\r 36/100 0G 1.2 0.3 0.9 15 640: 67%|████ | 2/3 [00:02<00:01, 1.12it/s]\r 36/100 0G 1.2 0.3 0.9 15 640: 100%|██████| 3/3",
+		"Class Images Instances Box(P R mAP50 mAP50-95): 100%|██| 1/1",
+		"Class Images Instances Box(P R mAP50 mAP50-95)",
+		"all 42 51 0.87 0.76 0.81 0.65",
+		"scratch 42 51 0.87 0.76 0.81 0.65",
+		"Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size",
+		"---------------------",
+	} {
+		if got := summary.record(trainingContainerLogLine{stderr: true, message: message}); got != "info" {
+			t.Errorf("misclassified %q as %s", message, got)
+		}
+	}
+	if got := summary.lastError(); got != "OOM" {
+		t.Errorf("progress replaced error summary: %q", got)
+	}
+}
+
 func TestTrainingContainerLogSummaryKeepsErrorAcrossBlankStderr(t *testing.T) {
 	summary := &trainingContainerLogSummary{}
 	if level := summary.record(trainingContainerLogLine{message: "first container error", stderr: true}); level != "error" {
@@ -227,7 +252,7 @@ func (r *integrationDockerRunner) Logs(context.Context, string, string) (dockerL
 			stderr: "2026-01-01T00:00:02Z traceback in /var/lib/private/item\n",
 		}, nil
 	}
-	return dockerLogOutput{stdout: "2026-01-01T00:00:01Z {\"sequence\":1,\"epoch\":1,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.9}\n"}, nil
+	return dockerLogOutput{stdout: "2026-01-01T00:00:01Z {\"sequence\":1,\"epoch\":35,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.7}\n2026-01-01T00:00:02Z {\"sequence\":2,\"epoch\":36,\"split\":\"val\",\"metric_name\":\"map50\",\"metric_value\":0.9}\n2026-01-01T00:00:03Z {\"sequence\":3,\"epoch\":36,\"split\":\"val\",\"metric_name\":\"precision\",\"metric_value\":0.8}\n2026-01-01T00:00:04Z {\"sequence\":4,\"epoch\":35,\"split\":\"val\",\"metric_name\":\"recall\",\"metric_value\":0.8}\n"}, nil
 }
 
 func TestWorkerHTTPTrainingPublishEndToEnd(t *testing.T) {
@@ -250,6 +275,7 @@ func testWorkerHTTPTraining(t *testing.T, waitErr error) {
 	status := "queued"
 	claimSeen, runningSeen, logSeen, metricSeen, completeSeen := false, false, false, false, false
 	var logs []TrainingLog
+	var epochUpdates []string
 	var errorCode, errorMessage string
 	completedUploads := map[string]bool{}
 	artifactRoles := map[string]string{}
@@ -264,7 +290,7 @@ func testWorkerHTTPTraining(t *testing.T, waitErr error) {
 			claimSeen = true
 			currentVersion := version
 			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(Claim{Job: Job{ID: "job-1", Version: currentVersion, Status: "running", Recipe: json.RawMessage(`{"framework":"ultralytics"}`), TotalEpochs: 1, AllocatedGPUIndices: []int32{2}}, ClaimToken: "claim-token", ExecutionToken: "execution-token"})
+			_ = json.NewEncoder(w).Encode(Claim{Job: Job{ID: "job-1", Version: currentVersion, Status: "running", Recipe: json.RawMessage(`{"framework":"ultralytics"}`), TotalEpochs: 100, AllocatedGPUIndices: []int32{2}}, ClaimToken: "claim-token", ExecutionToken: "execution-token"})
 			return
 		}
 		if r.URL.Path == "/api/training-workers/v1/jobs/job-1/inputs/manifest" {
@@ -302,6 +328,9 @@ func testWorkerHTTPTraining(t *testing.T, waitErr error) {
 					if progress["status"] == "running" {
 						runningSeen = true
 					}
+					if status == "running" || status == "uploading" {
+						epochUpdates = append(epochUpdates, fmt.Sprintf("%s:%v:%v/%v", progress["progress_stage"], progress["current_epoch"], progress["progress_current"], progress["progress_total"]))
+					}
 					if progress["status"] == "uploading" {
 						status = "uploading"
 					}
@@ -317,7 +346,7 @@ func testWorkerHTTPTraining(t *testing.T, waitErr error) {
 				if strings.HasSuffix(r.URL.Path, "/metrics") {
 					metricSeen = true
 				}
-				job := Job{ID: "job-1", Version: version, Status: status}
+				job := Job{ID: "job-1", Version: version, Status: status, TotalEpochs: 100}
 				mu.Unlock()
 				_ = json.NewEncoder(w).Encode(job)
 				return
@@ -422,6 +451,9 @@ func testWorkerHTTPTraining(t *testing.T, waitErr error) {
 			t.Fatalf("worker failure logs = %+v", logs)
 		}
 	} else {
+		if got := strings.Join(epochUpdates, ","); got != "training:0:0/100,training:35:35/100,training:36:36/100,publishing:36:36/100" {
+			t.Errorf("epoch progress = %s", got)
+		}
 		if status != "succeeded" || !metricSeen {
 			t.Fatalf("training status=%q metrics=%v", status, metricSeen)
 		}

@@ -13,6 +13,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@multica/ui/components/ui/sheet";
+import { useAssetLabels } from "../assets/asset-controls";
 import { useT } from "../i18n";
 import { useNavigation } from "../navigation";
 import { recommendedDevice } from "./training-capacity";
@@ -74,6 +75,7 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
   close: () => void;
 }) {
   const { t } = useT("training");
+  const assetLabel = useAssetLabels();
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
   const datasets = useInfiniteQuery(trainingDatasetsOptions(wsId));
@@ -202,7 +204,7 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
                 <span className="block text-caption text-muted-foreground">
                   {item.task_type} · {t($ => $.create.samples, { total: item.sample_count })} · {item.classes.join(", ") || "—"}
                 </span>
-                <span className="block text-caption text-muted-foreground">{item.publication_status} · {item.verification_status} · {item.review_status}</span>
+                <span className="block text-caption text-muted-foreground">{assetLabel(item.publication_status)} · {assetLabel(item.verification_status)} · {assetLabel(item.review_status, "review")}</span>
                 {!item.eligible && <BlockingReasons reasons={[...new Set(item.blocking_reasons)].map(code => ({ code }))} />}
               </span>
             </label>)}

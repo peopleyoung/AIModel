@@ -5,8 +5,10 @@ import { Check, Copy, Search } from "lucide-react";
 import type { TrainingLog } from "@multica/core/api/training-schemas";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import { trainingStage } from "./training-display";
 import { useT } from "../i18n";
 import {
+  displayLogLevel,
   filterTrainingLogs,
   findFirstErrorLog,
   formatLogLine,
@@ -58,11 +60,15 @@ export function TrainingJobLogsTab({
   const handledTokenRef = useRef(0);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
-  const { items: retainedLogs, truncated } = useMemo(
+  const { items, truncated } = useMemo(
     () => sliceRetainedLogs(logs, serverTruncated),
     [logs, serverTruncated],
   );
 
+  const retainedLogs = useMemo(
+    () => items.map(line => ({ ...line, level: displayLogLevel(line), stage: trainingStage(t, line.stage) })),
+    [items, t],
+  );
   const filteredLogs = useMemo(
     () => filterTrainingLogs(retainedLogs, query, level),
     [retainedLogs, query, level],
