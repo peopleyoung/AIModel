@@ -116,6 +116,8 @@ WITH queued_training_cleanup AS (
  DELETE FROM training_cancel_proposal WHERE workspace_id=$1
 ), cleared_training_jobs AS (
  DELETE FROM training_job WHERE workspace_id=$1
+), cleared_training_worker_onboardings AS (
+ DELETE FROM training_worker_onboarding WHERE workspace_id=$1
 ), cleared_training_workers AS (
  DELETE FROM training_worker WHERE workspace_id=$1
 ), queued_asset_cleanup AS (
@@ -177,6 +179,9 @@ WITH queued_training_cleanup AS (
 ),
 cleared_workspace_models AS (
     DELETE FROM workspace_model WHERE workspace_id = $1
+),
+cleared_workspace_model_channels AS (
+    DELETE FROM workspace_model_channel WHERE workspace_id = $1
 ),
 ws_installations AS (
     SELECT id FROM channel_installation WHERE workspace_id = $1

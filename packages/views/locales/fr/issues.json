@@ -1441,5 +1441,28 @@
     "overview_close": "Fermer",
     "overview_empty": "Aucun livrable de ce type.",
     "group_comment_by": "Commentaire de {{name}}"
+  },
+  "linked_assets": {
+    "title": "Ressources liées",
+    "inputs": "Entrées",
+    "outputs": "Sorties",
+    "empty": "Aucune ressource liée",
+    "loading": "Chargement des ressources liées…",
+    "load_error": "Échec du chargement des ressources liées",
+    "view_asset": "Ouvrir la ressource",
+    "kinds": {
+      "dataset": "Jeu de données",
+      "model": "Modèle",
+      "unknown": "Ressource"
+    },
+    "sources": {
+      "asset_location": "Lié",
+      "asset_import_proposal": "Importation",
+      "annotation_task": "Annotation",
+      "dataset_processing_job": "Traitement des données",
+      "training_job": "Entraînement",
+      "evaluation_job": "Évaluation",
+      "conversion_job": "Conversion"
+    }
   }
 }

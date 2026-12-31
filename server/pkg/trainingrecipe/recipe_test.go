@@ -35,3 +35,58 @@ func TestCanonicalRecipe(t *testing.T) {
 		}
 	}
 }
+
+func TestCPURecipeNormalizesWithoutChangingLegacyGPUShape(t *testing.T) {
+	cpu := strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":0`, 1)
+	r, digest, err := Normalize([]byte(cpu))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Resources.DeviceType != "cpu" || r.Resources.GPUCount != 0 || r.Resources.CPUCount != 4 || len(digest) != 64 {
+		t.Fatalf("unexpected CPU resources: %+v", r.Resources)
+	}
+
+	legacy, legacyDigest, err := Normalize([]byte(validRecipe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Resources.DeviceType != "" || legacy.Resources.CPUCount != 0 || len(legacyDigest) != 64 {
+		t.Fatalf("legacy GPU recipe was not normalized to the historical shape: %+v %q", legacy.Resources, legacyDigest)
+	}
+}
+
+func TestCPURecipeRejectsGPUAllocation(t *testing.T) {
+	for _, raw := range []string{
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":1`, 1),
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"cpu","gpu_count":0,"cpu_count":65`, 1),
+		strings.Replace(validRecipe, `"gpu_count":1`, `"device_type":"tpu","gpu_count":0`, 1),
+	} {
+		if _, _, err := Normalize([]byte(raw)); err == nil {
+			t.Fatalf("accepted invalid CPU resource selection %s", raw)
+		}
+	}
+}
+
+func TestResourceBoundsAndDeviceExclusivity(t *testing.T) {
+	for _, tc := range []struct {
+		resources string
+		valid     bool
+	}{
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":1`, true},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":64`, true},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":0`, false},
+		{`"gpu_count":0,"device_type":"cpu","cpu_count":65`, false},
+		{`"gpu_count":1,"device_type":"cpu","cpu_count":4`, false},
+		{`"gpu_count":1,"device_type":"gpu"`, true},
+		{`"gpu_count":8`, true},
+		{`"gpu_count":9`, false},
+		{`"gpu_count":0,"device_type":"gpu"`, false},
+		{`"gpu_count":1,"cpu_count":4`, false},
+		{`"gpu_count":1,"device_type":"gpu","cpu_count":4`, false},
+	} {
+		_, _, err := Normalize([]byte(strings.Replace(validRecipe, `"gpu_count":1`, tc.resources, 1)))
+		if (err == nil) != tc.valid {
+			t.Errorf("resources %s: valid = %v, want %v", tc.resources, err == nil, tc.valid)
+		}
+	}
+}

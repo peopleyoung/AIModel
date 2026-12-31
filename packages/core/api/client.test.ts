@@ -13,7 +13,7 @@ afterEach(() => {
 
 describe("ApiClient model connection tests", () => {
   const input: ModelConnectionInput = {
-    base_url: "https://model.example.test/v1", model: "probe",
+    channel_id: "channel-1", model: "probe",
     capabilities: { api: "responses", streaming_tool_calls: false, json_object: false, image_input: false, context_tokens: 32000, max_output_tokens: 1000, max_tool_argument_bytes: 4096, max_tools: 32 },
   };
   it.each([undefined, "model-1"])("tests draft or saved credentials without saving (%s)", async (id) => {
@@ -3251,7 +3251,7 @@ describe("ApiClient workspace models", () => {
     })));
     const client = new ApiClient("https://api.example.test");
     expect(await client.testWorkspaceModel("ws-1", {
-      base_url: "https://example.test/v1", model: "embed", purpose: "embedding",
+      channel_id: "channel-1", model: "embed", purpose: "embedding",
       capabilities: { streaming_tool_calls: false, json_object: false, image_input: false, context_tokens: 0, max_output_tokens: 0, max_tool_argument_bytes: 0, max_tools: 0 },
     })).toBeNull();
     vi.restoreAllMocks();
@@ -3261,8 +3261,12 @@ describe("ApiClient workspace models", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: 23, api_key: "never-return-this" }), { status: 200, headers: { "Content-Type": "application/json" } })));
     const client = new ApiClient("https://api.example.test");
     expect(await client.listWorkspaceModels("ws-1")).toEqual([]);
+    await expect(client.listWorkspaceModelChannels("ws-1")).rejects.toThrow("Invalid channel list");
+    await expect(client.saveWorkspaceModelChannel("ws-1", { name: "A", base_url: "https://example.test" })).rejects.toThrow("Invalid saved channel");
+    await expect(client.discoverWorkspaceModels("ws-1", "ch", new AbortController().signal)).rejects.toThrow("Invalid model discovery response");
+    await expect(client.batchCreateWorkspaceModels("ws-1", { channel_id: "ch", purpose: "chat", model_ids: ["a"] })).rejects.toThrow("Invalid batch model response");
     expect(await client.saveWorkspaceModel("ws-1", {
-      name: "Model", base_url: "https://example.test/v1", model: "model-a", enabled: true, is_default: true,
+      name: "Model", channel_id: "channel-1", model: "model-a", enabled: true, is_default: true,
       capabilities: { streaming_tool_calls: true, json_object: false, image_input: false, context_tokens: 32000, max_output_tokens: 1000, max_tool_argument_bytes: 4096, max_tools: 32 },
     })).toBeNull();
     vi.restoreAllMocks();

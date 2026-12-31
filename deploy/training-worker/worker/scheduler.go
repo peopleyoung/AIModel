@@ -45,10 +45,17 @@ func (d DockerRunner) Wait(ctx context.Context, name string) error {
 	}
 	output, err := runner.Run(ctx, "docker", "wait", name)
 	if err != nil {
-		return err
+		if detail := strings.TrimSpace(string(output)); detail != "" {
+			return fmt.Errorf("docker wait failed: %s: %w", detail, err)
+		}
+		return fmt.Errorf("docker wait failed: %w", err)
 	}
-	if strings.TrimSpace(string(output)) != "0" {
-		return fmt.Errorf("training container exited unsuccessfully")
+	exitCode := strings.TrimSpace(string(output))
+	if exitCode != "0" {
+		if exitCode == "" {
+			exitCode = "unknown"
+		}
+		return fmt.Errorf("training container exited with code %s", exitCode)
 	}
 	return nil
 }
@@ -70,7 +77,12 @@ func trainingContainerArgsForPaths(image, name, hostCache, cacheMount, hostPretr
 		}
 		visible = strings.Join(parts, ",")
 	}
-	args := []string{"--label", "aimodel.training=true", "--label", "aimodel.training.job=" + name, "--gpus", fmt.Sprintf("\"device=%s\"", visible), "--ipc", "host", "--env", "NVIDIA_VISIBLE_DEVICES=" + visible, "--env", "TRAINING_ALLOW_NETWORK=false"}
+	args := []string{"--label", "aimodel.training=true", "--label", "aimodel.training.job=" + name, "--ipc", "host", "--env", "TRAINING_ALLOW_NETWORK=false"}
+	if visible != "" {
+		args = append(args, "--gpus", fmt.Sprintf("\"device=%s\"", visible), "--env", "NVIDIA_VISIBLE_DEVICES="+visible)
+	} else if cpuCount := strings.TrimSpace(env["TRAINING_CPU_COUNT"]); cpuCount != "" {
+		args = append(args, "--cpus", cpuCount)
+	}
 	for key, value := range env {
 		args = append(args, "--env", key+"="+value)
 	}

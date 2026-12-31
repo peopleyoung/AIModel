@@ -5,13 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -66,7 +71,7 @@ func (h *Handler) TrainingCapabilities(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := h.trainingWorkspace(w, r, false, false); !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "recipe_schema": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "timeout_seconds": 604800}})
+	writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "recipe_schema": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "cpu_count": 64, "timeout_seconds": 604800}})
 }
 
 func (h *Handler) TrainingListDatasets(w http.ResponseWriter, r *http.Request) {
@@ -98,11 +103,37 @@ func (h *Handler) TrainingListDatasets(w http.ResponseWriter, r *http.Request) {
 	}
 	items, e := s.ListDatasets(r.Context(), ws, project, cursor, limit)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": nextTrainingDatasetCursor(items, limit)})
 }
+
+func (h *Handler) TrainingDeriveYOLODataset(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.trainingService(w)
+	if !ok {
+		return
+	}
+	ws, actor, ok := h.trainingWorkspace(w, r, true, true)
+	if !ok {
+		return
+	}
+	asset, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "assetId"), "asset_id")
+	if !ok {
+		return
+	}
+	version, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "versionId"), "version_id")
+	if !ok {
+		return
+	}
+	derived, err := s.DeriveYOLODataset(r.Context(), ws, pgtype.UUID{}, actor, asset, version)
+	if err != nil {
+		trainingHTTPError(w, err, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, derived)
+}
+
 func nextTrainingDatasetCursor(items []service.TrainingDatasetView, limit int32) string {
 	if len(items) < int(limit) || len(items) == 0 {
 		return ""
@@ -140,7 +171,7 @@ func (h *Handler) TrainingPreflight(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.Preflight(r.Context(), ws, pgtype.UUID{}, in.Recipe)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, out)
@@ -157,7 +188,7 @@ func (h *Handler) TrainingListWorkers(w http.ResponseWriter, r *http.Request) {
 	}
 	items, e := s.ListWorkers(r.Context(), ws)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	member, found := trainingWorkspaceMember(r)
@@ -170,7 +201,7 @@ func (h *Handler) TrainingListWorkers(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		view, err := trainingPublicWorker(r.Context(), s, ws, item.Worker, found && roleAllowed(member.Role, "owner", "admin"), item.ActiveJobs)
 		if err != nil {
-			trainingHTTPError(w, err)
+			trainingHTTPError(w, err, r)
 			return
 		}
 		views = append(views, view)
@@ -192,7 +223,7 @@ func (h *Handler) TrainingGetWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	item, e := s.Worker(r.Context(), ws, id)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	member, found := trainingWorkspaceMember(r)
@@ -201,7 +232,7 @@ func (h *Handler) TrainingGetWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := trainingPublicWorker(r.Context(), s, ws, item.Worker, found && roleAllowed(member.Role, "owner", "admin"), item.ActiveJobs)
 	if err != nil {
-		trainingHTTPError(w, err)
+		trainingHTTPError(w, err, r)
 		return
 	}
 	writeJSON(w, 200, view)
@@ -254,7 +285,7 @@ func (h *Handler) TrainingRegisterWorker(w http.ResponseWriter, r *http.Request)
 	}
 	out, e := s.RegisterWorker(r.Context(), ws, actor, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 201, trainingWorkerCredentialView{Worker: publicTrainingWorker(out.Worker, true), Token: out.Token})
@@ -307,7 +338,7 @@ func (h *Handler) TrainingWorkerAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, publicTrainingWorker(out, true))
@@ -338,12 +369,12 @@ func (h *Handler) TrainingCreateProposal(w http.ResponseWriter, r *http.Request)
 	}
 	out, e := s.ProposeJob(r.Context(), ws, actor, pgtype.UUID{}, actorType, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	view, e := s.JobView(r.Context(), out)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	status := 201
@@ -389,23 +420,19 @@ func (h *Handler) TrainingCreateDatasetJob(w http.ResponseWriter, r *http.Reques
 		writeErrorCode(w, 409, "dataset_version_mismatch", "recipe dataset does not match route")
 		return
 	}
-	view, _, e := s.GetDataset(r.Context(), ws, pgtype.UUID{}, asset, version)
+	_, _, e := s.GetDataset(r.Context(), ws, pgtype.UUID{}, asset, version)
 	if e != nil {
-		trainingHTTPError(w, e)
-		return
-	}
-	if !view.Eligible {
-		writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
+		trainingHTTPError(w, e, r)
 		return
 	}
 	out, e := s.ProposeJob(r.Context(), ws, actor, pgtype.UUID{}, actorType, in)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	jobView, e := s.JobView(r.Context(), out)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	status := 201
@@ -428,20 +455,36 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	status := r.URL.Query().Get("status")
+	params := r.URL.Query()
+	search := strings.TrimSpace(params.Get("q"))
+	device := params.Get("device_type")
+	source := params.Get("created_by_type")
+	if len(search) > 1024 || strings.ContainsRune(search, 0) {
+		writeError(w, 400, "invalid search")
+		return
+	}
+	if device != "" && device != "cpu" && device != "gpu" {
+		writeError(w, 400, "invalid device_type")
+		return
+	}
+	if source != "" && source != "member" && source != "agent" {
+		writeError(w, 400, "invalid created_by_type")
+		return
+	}
+	status := params.Get("status")
 	if len(status) > 24 {
 		writeError(w, 400, "invalid status")
 		return
 	}
 	project := pgtype.UUID{}
 	cursor := pgtype.UUID{}
-	if raw := r.URL.Query().Get("project_id"); raw != "" {
+	if raw := params.Get("project_id"); raw != "" {
 		project, ok = parseUUIDOrBadRequest(w, raw, "project_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("cursor"); raw != "" {
+	if raw := params.Get("cursor"); raw != "" {
 		cursor, ok = parseUUIDOrBadRequest(w, raw, "cursor")
 		if !ok {
 			return
@@ -450,43 +493,52 @@ func (h *Handler) TrainingListJobs(w http.ResponseWriter, r *http.Request) {
 	var dataset pgtype.UUID
 	var session pgtype.UUID
 	var issue pgtype.UUID
-	if raw := r.URL.Query().Get("dataset_version_id"); raw != "" {
+	if raw := params.Get("dataset_version_id"); raw != "" {
 		dataset, ok = parseUUIDOrBadRequest(w, raw, "dataset_version_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("chat_session_id"); raw != "" {
+	if raw := params.Get("chat_session_id"); raw != "" {
 		session, ok = parseUUIDOrBadRequest(w, raw, "chat_session_id")
 		if !ok {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("issue_id"); raw != "" {
+	if raw := params.Get("issue_id"); raw != "" {
 		issue, ok = parseUUIDOrBadRequest(w, raw, "issue_id")
 		if !ok {
 			return
 		}
 	}
-	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, ChatSessionID: session, IssueID: issue, Status: status, Cursor: cursor, PageLimit: limit})
+	rows, e := s.Queries.ListTrainingJobs(r.Context(), db.ListTrainingJobsParams{
+		WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, ChatSessionID: session, IssueID: issue,
+		Status: status, Search: search, DeviceType: device, CreatedByType: source, Cursor: cursor, PageLimit: limit + 1,
+	})
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
+	}
+	summary, e := s.Queries.TrainingJobSummary(r.Context(), ws)
+	if e != nil {
+		trainingHTTPError(w, e, r)
+		return
+	}
+	next := ""
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		next = rows[len(rows)-1].ID.String()
 	}
 	items := make([]service.TrainingJobView, 0, len(rows))
 	for _, row := range rows {
 		view, e := s.JobView(r.Context(), row)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		items = append(items, view)
 	}
-	next := ""
-	if len(rows) == int(limit) {
-		next = rows[len(rows)-1].ID.String()
-	}
-	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": next})
+	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": next, "summary": summary})
 }
 
 func (h *Handler) TrainingGetJob(w http.ResponseWriter, r *http.Request) {
@@ -504,12 +556,12 @@ func (h *Handler) TrainingGetJob(w http.ResponseWriter, r *http.Request) {
 	}
 	row, e := s.Queries.GetTrainingJob(r.Context(), db.GetTrainingJobParams{WorkspaceID: ws, ID: id})
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	view, e := s.JobView(r.Context(), row)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, view)
@@ -557,12 +609,12 @@ func (h *Handler) TrainingJobAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	view, e := s.JobView(r.Context(), out)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, view)
@@ -601,12 +653,12 @@ func (h *Handler) TrainingCancelProposalAction(w http.ResponseWriter, r *http.Re
 	canManage := hasMember && roleAllowed(member.Role, "owner", "admin")
 	out, e := s.DecideCancelProposal(r.Context(), ws, id, pid, actor, canManage, in.Version, action == "confirm")
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	view, e := s.JobView(r.Context(), out)
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	writeJSON(w, 200, view)
@@ -646,7 +698,7 @@ func (h *Handler) trainingJobSequence(w http.ResponseWriter, r *http.Request, me
 	if metrics {
 		items, e := s.Queries.ListTrainingMetrics(r.Context(), db.ListTrainingMetricsParams{WorkspaceID: ws, JobID: id, Sequence: after, Limit: limit})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		next := after
@@ -660,7 +712,7 @@ func (h *Handler) trainingJobSequence(w http.ResponseWriter, r *http.Request, me
 	}
 	items, e := s.Queries.ListTrainingLogs(r.Context(), db.ListTrainingLogsParams{WorkspaceID: ws, JobID: id, Sequence: after, Limit: limit})
 	if e != nil {
-		trainingHTTPError(w, e)
+		trainingHTTPError(w, e, r)
 		return
 	}
 	next := after
@@ -685,8 +737,26 @@ func trainingLimit(w http.ResponseWriter, r *http.Request, defaultValue int32) (
 	return int32(n), true
 }
 
-func trainingHTTPError(w http.ResponseWriter, e error) {
+var trainingHTTPSecretPattern = regexp.MustCompile(`(?i)\b[0-9a-f]{64}\b`)
+var trainingHTTPBootstrapCodePattern = regexp.MustCompile(`(?i)(\bbootstrap[_ -]?code\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)`)
+var trainingHTTPPrivateKeyPattern = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
+
+func trainingHTTPError(w http.ResponseWriter, e error, requests ...*http.Request) {
+	if e == nil {
+		return
+	}
+	var request *http.Request
+	if len(requests) > 0 {
+		request = requests[0]
+		if request != nil && request.Context().Err() != nil {
+			return
+		}
+	}
 	switch {
+	case errors.Is(e, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "training operation timed out")
+	case errors.Is(e, context.Canceled):
+		writeError(w, http.StatusInternalServerError, "training operation failed")
 	case errors.Is(e, service.ErrTrainingInvalid):
 		writeErrorCode(w, 400, "invalid_training_input", "training input is invalid")
 	case errors.Is(e, service.ErrTrainingForbidden):
@@ -696,7 +766,11 @@ func trainingHTTPError(w http.ResponseWriter, e error) {
 	case errors.Is(e, service.ErrTrainingConflict):
 		writeErrorCode(w, 409, "training_conflict", "training state changed; refresh and retry")
 	case errors.Is(e, service.ErrTrainingDatasetIneligible):
-		writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
+		if payload, ok := service.TrainingDatasetIneligiblePayload(e); ok {
+			writeJSON(w, 409, payload)
+		} else {
+			writeErrorCode(w, 409, "dataset_ineligible", "dataset is not eligible for training")
+		}
 	case errors.Is(e, service.ErrTrainingUnauthorized):
 		writeErrorCode(w, 401, "training_unauthorized", "worker credentials are invalid")
 	case errors.Is(e, service.ErrTrainingArtifactInvalid):
@@ -704,6 +778,18 @@ func trainingHTTPError(w http.ResponseWriter, e error) {
 	case errors.Is(e, pgx.ErrNoRows):
 		writeError(w, 404, "training resource not found")
 	default:
+		message := trainingHTTPPrivateKeyPattern.ReplaceAllString(e.Error(), "[redacted private key]")
+		message = service.RedactTrainingText(message)
+		message = trainingHTTPBootstrapCodePattern.ReplaceAllString(message, "${1}[redacted]")
+		message = trainingHTTPSecretPattern.ReplaceAllString(message, "[redacted]")
+		attributes := []any{
+			"error_type", fmt.Sprintf("%T", e),
+			"error", message,
+		}
+		if request != nil {
+			attributes = append(attributes, logger.RequestAttrs(request)...)
+		}
+		slog.Error("training request failed", attributes...)
 		writeError(w, 500, "training operation failed")
 	}
 }
@@ -747,23 +833,24 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 	case "training_list_workers":
 		var a struct {
 			Labels             map[string]string `json:"labels"`
+			ComputeType        string            `json:"compute_type"`
 			MinFreeMemoryBytes int64             `json:"min_free_memory_bytes"`
 			GPUCount           int32             `json:"gpu_count"`
 		}
-		if !decodeTrainingToolArgs(req.Arguments, &a) || a.MinFreeMemoryBytes < 0 || a.GPUCount < 0 || a.GPUCount > 8 {
+		if !decodeTrainingToolArgs(req.Arguments, &a) || (a.ComputeType != "" && a.ComputeType != "cpu" && a.ComputeType != "gpu") || a.MinFreeMemoryBytes < 0 || a.GPUCount < 0 || a.GPUCount > 8 {
 			writeError(w, 400, "invalid arguments")
 			return
 		}
 		items, e := s.ListWorkers(ctx, ws)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		items = onlineTrainingWorkers(items, time.Now())
 		for i := range items {
 			items[i].Worker.Hostname = ""
 		}
-		if a.MinFreeMemoryBytes > 0 || a.GPUCount > 0 || len(a.Labels) > 0 {
+		if a.ComputeType != "" || a.MinFreeMemoryBytes > 0 || a.GPUCount > 0 || len(a.Labels) > 0 {
 			requiredGPUs := a.GPUCount
 			if a.MinFreeMemoryBytes > 0 && requiredGPUs == 0 {
 				requiredGPUs = 1
@@ -786,6 +873,16 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 				}
 				var hardware service.TrainingHardware
 				if json.Unmarshal(item.Worker.Hardware, &hardware) != nil {
+					continue
+				}
+				computeType := hardware.ComputeType
+				if computeType == "" {
+					computeType = "cpu"
+					if len(hardware.GPUs) > 0 {
+						computeType = "gpu"
+					}
+				}
+				if a.ComputeType != "" && computeType != a.ComputeType {
 					continue
 				}
 				available := make(map[int32]bool, len(hardware.AvailableIndices))
@@ -852,7 +949,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		items, e := s.ListDatasets(ctx, ws, project, cursor, limit)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		nextCursor := nextTrainingDatasetCursor(items, limit)
@@ -881,10 +978,15 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 			}
 			items = filtered
 		}
-		if a.TaskType != "" {
+		if taskType := strings.TrimSpace(a.TaskType); taskType != "" {
+			normalizedTaskType, supported := service.NormalizeTrainingTaskType(taskType)
+			if !supported {
+				writeError(w, 400, "invalid task_type")
+				return
+			}
 			filtered := items[:0]
 			for _, item := range items {
-				if item.TaskType == a.TaskType {
+				if item.TaskType == normalizedTaskType {
 					filtered = append(filtered, item)
 				}
 			}
@@ -912,7 +1014,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		item, manifest, e := s.GetDataset(ctx, ws, project, asset, version)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		files := make([]map[string]any, 0, len(manifest.Files))
@@ -920,8 +1022,39 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 			files = append(files, map[string]any{"relative_path": file.RelativePath, "size": file.Size, "sha256": file.SHA256, "role": file.Role})
 		}
 		writeJSON(w, 200, map[string]any{"dataset": item, "files_summary": map[string]any{"count": len(files), "items": files}, "split_summary": map[string]any{"split": item.Split, "manifest_digest": item.ManifestDigest}, "eligibility": item.Eligible, "blocking_reasons": item.BlockingReasons})
+	case "training_derive_yolo_dataset":
+		if snap == nil || !snap.IsStrict() {
+			writeErrorCode(w, http.StatusForbidden, "training_forbidden", "deriving a dataset requires an explicit training tool grant")
+			return
+		}
+		if _, granted := snap.CustomToolMaxCalls("training", req.Tool); !granted {
+			writeErrorCode(w, http.StatusForbidden, "training_forbidden", "deriving a dataset requires an explicit training tool grant")
+			return
+		}
+		var a struct {
+			AssetID   string `json:"asset_id"`
+			VersionID string `json:"version_id"`
+		}
+		if !decodeTrainingToolArgs(req.Arguments, &a) {
+			writeError(w, http.StatusBadRequest, "invalid arguments")
+			return
+		}
+		asset, valid := parseUUIDOrBadRequest(w, a.AssetID, "asset_id")
+		if !valid {
+			return
+		}
+		version, valid := parseUUIDOrBadRequest(w, a.VersionID, "version_id")
+		if !valid {
+			return
+		}
+		derived, e := s.DeriveYOLODataset(ctx, ws, project, agent.ID, asset, version)
+		if e != nil {
+			trainingHTTPError(w, e, r)
+			return
+		}
+		writeJSON(w, http.StatusCreated, derived)
 	case "training_get_capabilities":
-		writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "hyperparameters": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "timeout_seconds": 604800}, "protocol_version": 1})
+		writeJSON(w, 200, map[string]any{"frameworks": []string{"ultralytics"}, "models": []string{"yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"}, "task_types": []string{"yolo_detect", "yolo_seg"}, "hyperparameters": trainingrecipe.Schema(), "limits": map[string]any{"epochs": 300, "batch": 256, "gpu_count": 8, "cpu_count": 64, "timeout_seconds": 604800}, "protocol_version": 1})
 	case "training_preview_recipe":
 		var a struct {
 			Recipe json.RawMessage `json:"recipe"`
@@ -932,7 +1065,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		out, e := s.Preflight(ctx, ws, project, a.Recipe)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		writeJSON(w, 200, out)
@@ -955,12 +1088,12 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		job, e := s.ProposeJob(ctx, ws, agent.ID, project, "agent", service.TrainingProposalInput{Recipe: a.Recipe, Title: a.Title, IssueID: a.IssueID, ChatSessionID: a.ChatSessionID, OperationID: a.OperationID})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		view, e := s.JobView(ctx, job)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		writeJSON(w, 201, view)
@@ -1002,14 +1135,14 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, e := s.Queries.ListTrainingJobs(ctx, db.ListTrainingJobsParams{WorkspaceID: ws, ProjectID: project, DatasetVersionID: dataset, Status: a.Status, Cursor: cursor, PageLimit: limit})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		items := make([]service.TrainingJobView, 0, len(rows))
 		for _, row := range rows {
 			view, e := s.JobView(ctx, row)
 			if e != nil {
-				trainingHTTPError(w, e)
+				trainingHTTPError(w, e, r)
 				return
 			}
 			items = append(items, view)
@@ -1030,7 +1163,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		job, e := s.Queries.GetTrainingJob(ctx, db.GetTrainingJobParams{WorkspaceID: ws, ID: id})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		if project.Valid && job.ProjectID != project {
@@ -1039,7 +1172,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		view, e := s.JobView(ctx, job)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		writeJSON(w, 200, view)
@@ -1060,7 +1193,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		job, e := s.Queries.GetTrainingJob(ctx, db.GetTrainingJobParams{WorkspaceID: ws, ID: id})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		if project.Valid && job.ProjectID != project {
@@ -1078,7 +1211,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		if req.Tool == "training_get_logs" {
 			items, e := s.Queries.ListTrainingLogs(ctx, db.ListTrainingLogsParams{WorkspaceID: ws, JobID: id, Sequence: a.AfterSeq, Limit: limit})
 			if e != nil {
-				trainingHTTPError(w, e)
+				trainingHTTPError(w, e, r)
 				return
 			}
 			next := a.AfterSeq
@@ -1092,7 +1225,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		items, e := s.Queries.ListTrainingMetrics(ctx, db.ListTrainingMetricsParams{WorkspaceID: ws, JobID: id, Sequence: a.AfterSeq, Limit: limit})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		next := a.AfterSeq
@@ -1119,7 +1252,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		job, e := s.Queries.GetTrainingJob(ctx, db.GetTrainingJobParams{WorkspaceID: ws, ID: id})
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		if project.Valid && job.ProjectID != project {
@@ -1128,7 +1261,7 @@ func (h *Handler) HarnessTraining(w http.ResponseWriter, r *http.Request) {
 		}
 		proposal, e := s.ProposeCancel(ctx, ws, id, agent.ID, a.Reason, a.OperationID)
 		if e != nil {
-			trainingHTTPError(w, e)
+			trainingHTTPError(w, e, r)
 			return
 		}
 		writeJSON(w, 201, map[string]any{"proposal_id": proposal.ID, "status": proposal.Status, "job_id": id})

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS training_worker_onboarding_ws_created_idx;

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,8 +9,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,6 +49,7 @@ type Worker struct {
 	Cache        *CacheManager
 	DataRoot     string
 	mu           sync.Mutex
+	pretrainedMu sync.Mutex
 	active       int
 	claims       map[string]struct{}
 	unauthorized bool
@@ -256,11 +260,20 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 		return
 	}
 	job = claim.jobSnapshot()
+	if err := w.ensurePretrained(workCtx, claim, job.Recipe); err != nil {
+		if workCtx.Err() == nil {
+			finish("failed", "pretrained_sync_failed", "pretrained weights could not be synchronized")
+		} else {
+			finishCancellation()
+		}
+		return
+	}
+	job = claim.jobSnapshot()
 	if job.Status == "cancelling" {
 		finishCancellation()
 		return
 	}
-	if err := w.Client.Progress(workCtx, claim, map[string]any{"status": "running", "progress_current": 0, "progress_total": job.TotalEpochs, "progress_stage": "training", "current_epoch": 0}); err != nil {
+	if err := w.Client.Progress(workCtx, claim, epochProgress("running", "training", 0, job.TotalEpochs)); err != nil {
 		w.stopContainer(context.Background(), claim)
 		if errors.Is(err, errCancellationRequested) || claim.jobSnapshot().Status == "cancelling" {
 			finishCancellation()
@@ -295,8 +308,18 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 		return
 	}
 	containerName := "aimodel-training-" + shortID(job.ID)
-	command := []string{"--recipe", "/var/lib/aimodel/training/view/recipe.json", "--split-manifest", "/var/lib/aimodel/training/view/split_manifest.json", "--data-yaml", "/var/lib/aimodel/training/view/data.yaml", "--output-dir", "/var/lib/aimodel/training/output", "--device", localGPUDeviceList(job.AllocatedGPUIndices)}
-	args := trainingContainerArgsForPaths(w.Config.RuntimeImage, containerName, hostCache, "/var/lib/aimodel/training/cache", hostPretrained, "/var/lib/aimodel/training/pretrained", hostView, "/var/lib/aimodel/training/view", hostOutput, "/var/lib/aimodel/training/output", job.AllocatedGPUIndices, job.AllocatedGPUUUIDs, map[string]string{"TRAINING_JOB_ID": job.ID, "RECIPE_DIGEST": job.RecipeDigest, "DATASET_MANIFEST_DIGEST": job.DatasetManifestDigest, "TRAINING_DEVICE": strings.Join(job.AllocatedGPUUUIDs, ",")}, command)
+	device := localGPUDeviceList(job.AllocatedGPUIndices)
+	trainingDevice := strings.Join(job.AllocatedGPUUUIDs, ",")
+	if len(job.AllocatedGPUIndices) == 0 {
+		device = "cpu"
+		trainingDevice = "cpu"
+	}
+	trainingEnv := map[string]string{"TRAINING_JOB_ID": job.ID, "RECIPE_DIGEST": job.RecipeDigest, "DATASET_MANIFEST_DIGEST": job.DatasetManifestDigest, "TRAINING_DEVICE": trainingDevice}
+	if cpuCount := trainingRecipeCPUCount(job.Recipe); cpuCount > 0 {
+		trainingEnv["TRAINING_CPU_COUNT"] = fmt.Sprintf("%d", cpuCount)
+	}
+	command := []string{"--recipe", "/var/lib/aimodel/training/view/recipe.json", "--split-manifest", "/var/lib/aimodel/training/view/split_manifest.json", "--data-yaml", "/var/lib/aimodel/training/view/data.yaml", "--output-dir", "/var/lib/aimodel/training/output", "--device", device}
+	args := trainingContainerArgsForPaths(w.Config.RuntimeImage, containerName, hostCache, "/var/lib/aimodel/training/cache", hostPretrained, "/var/lib/aimodel/training/pretrained", hostView, "/var/lib/aimodel/training/view", hostOutput, "/var/lib/aimodel/training/output", job.AllocatedGPUIndices, job.AllocatedGPUUUIDs, trainingEnv, command)
 	if claim.jobSnapshot().Status == "cancelling" || workCtx.Err() != nil {
 		finishCancellation()
 		return
@@ -311,7 +334,7 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 		return
 	}
 	defer w.stopContainer(context.Background(), claim)
-	logCancel, logWG := w.streamContainerOutput(ctx, claim, containerName)
+	logCancel, logWG, logSummary := w.streamContainerOutput(ctx, claim, containerName)
 	wait := make(chan error, 1)
 	go func() { wait <- w.Docker.Wait(workCtx, containerName) }()
 	select {
@@ -343,10 +366,10 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 				finishCancellation()
 				return
 			}
-			finish("failed", "training_failed", "training container failed")
+			finish("failed", "training_failed", trainingContainerFailureMessage(err, logSummary.lastError()))
 			return
 		}
-		if err := w.Client.Progress(workCtx, claim, map[string]any{"status": "uploading", "progress_stage": "publishing"}); err != nil {
+		if err := w.Client.Progress(workCtx, claim, epochProgress("uploading", "publishing", logSummary.epoch, job.TotalEpochs)); err != nil {
 			if errors.Is(err, errCancellationRequested) || claim.jobSnapshot().Status == "cancelling" {
 				finishCancellation()
 			} else if !isLeaseLost(err) {
@@ -389,13 +412,77 @@ func (w *Worker) execute(parent context.Context, claim *Claim) {
 	}
 }
 
-func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name string) (context.CancelFunc, *sync.WaitGroup) {
+func trainingRecipeCPUCount(raw json.RawMessage) int32 {
+	var recipe struct {
+		Resources struct {
+			DeviceType string `json:"device_type"`
+			CPUCount   int32  `json:"cpu_count"`
+		} `json:"resources"`
+	}
+	if json.Unmarshal(raw, &recipe) != nil || recipe.Resources.DeviceType != "cpu" {
+		return 0
+	}
+	if recipe.Resources.CPUCount < 1 {
+		return 4
+	}
+	return recipe.Resources.CPUCount
+}
+
+type dockerLogOutput struct {
+	stdout, stderr string
+}
+
+type trainingContainerLogLine struct {
+	message string
+	stderr  bool
+	stamp   time.Time
+}
+
+func epochProgress(status, stage string, epoch, total int32) map[string]any {
+	return map[string]any{"status": status, "progress_stage": stage, "progress_current": epoch, "progress_total": total, "current_epoch": epoch}
+}
+
+type trainingContainerLogSummary struct {
+	epoch      int32
+	mu         sync.Mutex
+	structured string
+	stderr     string
+}
+
+func (s *trainingContainerLogSummary) record(line trainingContainerLogLine) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if summary := trainingContainerErrorSummary(line.message); summary != "" {
+		s.structured = summary
+		return "error"
+	}
+	if line.stderr && !isTrainingProgressLine(line.message) {
+		if text := boundedTrainingContainerError(line.message); text != "" {
+			s.stderr = text
+		}
+		return "error"
+	}
+	return "info"
+}
+
+func (s *trainingContainerLogSummary) lastError() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.structured != "" {
+		return s.structured
+	}
+	return s.stderr
+}
+
+func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name string) (context.CancelFunc, *sync.WaitGroup, *trainingContainerLogSummary) {
+	summary := &trainingContainerLogSummary{}
 	runner, ok := w.Docker.(interface {
-		Logs(context.Context, string, string) (string, error)
+		Logs(context.Context, string, string) (dockerLogOutput, error)
 	})
 	if !ok {
-		return func() {}, &sync.WaitGroup{}
+		return func() {}, &sync.WaitGroup{}, summary
 	}
+	total := claim.jobSnapshot().TotalEpochs
 	logCtx, cancel := context.WithCancel(ctx)
 	var group sync.WaitGroup
 	group.Add(1)
@@ -404,6 +491,7 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		sequence, metricSequence := int64(0), int64(0)
+		var reportedEpoch int32
 		lastTimestamp := ""
 		flush := func(flushCtx context.Context) {
 			logs, err := runner.Logs(flushCtx, name, lastTimestamp)
@@ -411,19 +499,24 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 				return
 			}
 			lines, newest := incrementalDockerLogLines(logs, lastTimestamp)
-			if newest != "" {
-				lastTimestamp = newest
-			}
 			for _, line := range lines {
-				for _, part := range splitLogMessage(line, 16<<10) {
+				level := summary.record(line)
+				for _, part := range splitLogMessage(redactWorkerText(line.message), 16<<10) {
 					sequence++
-					_ = w.Client.Logs(flushCtx, claim, []TrainingLog{{Sequence: sequence, Level: "info", Stage: "training", Message: redactWorkerText(part)}})
+					_ = w.Client.Logs(flushCtx, claim, []TrainingLog{{Sequence: sequence, Level: level, Stage: "training", Message: part}})
 				}
-				for _, metric := range parseTrainingMetrics(line, metricSequence) {
+				for _, metric := range parseTrainingMetrics(line.message, metricSequence) {
 					metricSequence = metric.Sequence
 					_ = w.Client.Metrics(flushCtx, claim, []TrainingMetric{metric})
+					if metric.Epoch > summary.epoch && metric.Epoch <= total {
+						summary.epoch = metric.Epoch
+					}
+					if summary.epoch > reportedEpoch && w.Client.Progress(flushCtx, claim, epochProgress("running", "training", summary.epoch, total)) == nil {
+						reportedEpoch = summary.epoch
+					}
 				}
 			}
+			lastTimestamp = newest
 		}
 		for {
 			select {
@@ -437,7 +530,51 @@ func (w *Worker) streamContainerOutput(ctx context.Context, claim *Claim, name s
 			}
 		}
 	}()
-	return cancel, &group
+	return cancel, &group, summary
+}
+
+func trainingContainerErrorSummary(line string) string {
+	var value struct {
+		ErrorCode    string `json:"error_code"`
+		ErrorMessage string `json:"error_message"`
+		Error        string `json:"error"`
+		Message      string `json:"message"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(line)), &value) != nil || strings.TrimSpace(value.ErrorCode) == "" {
+		return ""
+	}
+	result := "error_code=" + strings.TrimSpace(value.ErrorCode)
+	for _, field := range []string{value.ErrorMessage, value.Error, value.Message} {
+		if message := strings.TrimSpace(field); message != "" {
+			result += ": " + message
+			break
+		}
+	}
+	return boundedTrainingContainerError(result)
+}
+
+func trainingContainerFailureMessage(waitErr error, logSummary string) string {
+	message := "training container failed"
+	if waitErr != nil {
+		message = truncateTrainingContainerError(redactWorkerText(waitErr.Error()), 240)
+	}
+	if logSummary != "" {
+		message += "; last container error: " + boundedTrainingContainerError(logSummary)
+	}
+	return boundedTrainingContainerError(message)
+}
+
+func boundedTrainingContainerError(value string) string {
+	value = strings.TrimSpace(redactWorkerText(value))
+	return truncateTrainingContainerError(value, 1000)
+}
+
+func truncateTrainingContainerError(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) > limit {
+		value = string(runes[:limit])
+	}
+	return value
 }
 
 func parseTrainingMetrics(raw string, lastSequence int64) []TrainingMetric {
@@ -467,36 +604,33 @@ func parseTrainingMetrics(raw string, lastSequence int64) []TrainingMetric {
 	return metrics
 }
 
-func incrementalDockerLogLines(raw, since string) ([]string, string) {
-	lines := make([]string, 0)
-	newest := since
-	for _, line := range strings.Split(strings.TrimRight(raw, "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		stamp, message, ok := strings.Cut(line, " ")
-		if !ok {
-			message = line
-			stamp = ""
-		}
-		if stamp != "" {
-			parsed, err := time.Parse(time.RFC3339Nano, stamp)
-			if err == nil {
-				if since != "" {
-					prior, priorErr := time.Parse(time.RFC3339Nano, since)
-					if priorErr == nil && !parsed.After(prior) {
+func incrementalDockerLogLines(output dockerLogOutput, since string) ([]trainingContainerLogLine, string) {
+	lines := make([]trainingContainerLogLine, 0)
+	prior, _ := time.Parse(time.RFC3339Nano, since)
+	newest, latest := since, prior
+	add := func(raw string, stderr bool) {
+		for _, line := range strings.Split(raw, "\n") {
+			if line == "" {
+				continue
+			}
+			entry := trainingContainerLogLine{message: line, stderr: stderr}
+			if stamp, message, ok := strings.Cut(line, " "); ok {
+				if parsed, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+					if !parsed.After(prior) {
 						continue
 					}
-				}
-				if newest == "" {
-					newest = stamp
-				} else if current, err := time.Parse(time.RFC3339Nano, newest); err == nil && parsed.After(current) {
-					newest = stamp
+					entry.message, entry.stamp = message, parsed
+					if parsed.After(latest) {
+						newest, latest = stamp, parsed
+					}
 				}
 			}
+			lines = append(lines, entry)
 		}
-		lines = append(lines, message)
 	}
+	add(output.stdout, false)
+	add(output.stderr, true)
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].stamp.Before(lines[j].stamp) })
 	return lines, newest
 }
 
@@ -565,18 +699,31 @@ func shortID(id string) string {
 	}
 	return fmt.Sprintf("%s", id)
 }
-func (d DockerRunner) Logs(ctx context.Context, name, since string) (string, error) {
-	runner := d.Runner
-	if runner == nil {
-		runner = execRunner{}
-	}
+func (d DockerRunner) Logs(ctx context.Context, name, since string) (dockerLogOutput, error) {
 	args := []string{"logs", "--timestamps"}
 	if since != "" {
 		args = append(args, "--since", since)
 	}
 	args = append(args, name)
+	runner := d.Runner
+	if runner == nil {
+		runner = execRunner{}
+	}
+	if separate, ok := runner.(interface {
+		RunSeparate(context.Context, string, ...string) (dockerLogOutput, error)
+	}); ok {
+		return separate.RunSeparate(ctx, "docker", args...)
+	}
 	output, err := runner.Run(ctx, "docker", args...)
-	return string(output), err
+	return dockerLogOutput{stdout: string(output)}, err
+}
+
+func (execRunner) RunSeparate(ctx context.Context, name string, args ...string) (dockerLogOutput, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	return dockerLogOutput{stdout: stdout.String(), stderr: stderr.String()}, err
 }
 
 func (w *Worker) finishLeaseCancellation(claim *Claim) {

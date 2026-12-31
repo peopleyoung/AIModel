@@ -192,10 +192,21 @@
         "timeout_seconds"
       ],
       "properties": {
+        "device_type": {
+          "enum": [
+            "gpu",
+            "cpu"
+          ]
+        },
         "gpu_count": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 8
+        },
+        "cpu_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
         },
         "node_selector": {
           "type": "object",

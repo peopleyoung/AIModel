@@ -448,7 +448,10 @@ func (s *TrainingService) DatasetManifest(ctx context.Context, ws, jobID pgtype.
 	for _, f := range files {
 		for _, r := range receipts {
 			if r.FileID == f.ID && r.StoreID == s.Store.ID() {
-				out.Files = append(out.Files, TrainingManifestFile{FileID: f.ID, RelativePath: path.Clean(f.RelativePath), Size: f.SizeBytes.Int64, SHA256: f.Sha256.String, Role: f.Role, StoreID: r.StoreID, ObjectKey: r.ObjectKey})
+				candidate := TrainingManifestFile{FileID: f.ID, RelativePath: path.Clean(f.RelativePath), Size: f.SizeBytes.Int64, SHA256: f.Sha256.String, Role: f.Role, StoreID: r.StoreID, ObjectKey: r.ObjectKey}
+				if isYOLOTrainingFile(candidate) {
+					out.Files = append(out.Files, candidate)
+				}
 			}
 		}
 	}

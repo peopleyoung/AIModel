@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import { assetKeys, emptyAssetMetadata, type AssetDetail, type AssetFile, type AssetFileInput, type AssetLocationInput, type AssetRelationInput, type AssetVersionInput } from "@multica/core/assets";
+import { assetKeys, emptyAssetMetadata, isManagedIssueLocation, type AssetDetail, type AssetFile, type AssetFileInput, type AssetLocationInput, type AssetRelationInput, type AssetVersionInput } from "@multica/core/assets";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -21,17 +21,34 @@ const commaValues = (s: string) => s.split(/[,，]/).map(v => v.trim()).filter(B
 const initialVersion = (detail?: AssetDetail, isNew?: boolean): AssetVersionInput => ({
   label: isNew ? "" : detail?.version.label ?? "v1", revision: isNew ? undefined : detail?.version.revision,
   metadata: detail?.version.metadata ?? { ...emptyAssetMetadata }, sourceSummary: detail?.version.sourceSummary ?? "",
-  files: [], locations: detail?.locations.map(l => ({ ...l, referenceId: l.referenceId ?? "" })) ?? [],
+  files: [],
+  locations: detail?.locations
+    .filter((l) => !isManagedIssueLocation(l))
+    .map((l) => ({ ...l, referenceId: l.referenceId ?? "" })) ?? [],
   relations: detail?.relations.map(r => ({ kind: r.kind, sourceVersionId: r.sourceVersionId })) ?? [],
 });
 
-export function AssetFormDialog({ detail, newVersion = false }: { detail?: AssetDetail; newVersion?: boolean }) {
+export function AssetFormDialog({
+  detail,
+  newVersion = false,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  hideTrigger = false,
+}: {
+  detail?: AssetDetail;
+  newVersion?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+}) {
   const { t } = useT("assets");
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [busy, setBusy] = useState(false);
   const title = detail ? newVersion ? t($ => $.new_version) : t($ => $.edit) : t($ => $.create);
   return <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
-    <DialogTrigger render={<Button size="sm" variant={detail ? "outline" : "default"} />}>{title}</DialogTrigger>
+    {!hideTrigger && <DialogTrigger render={<Button size="sm" variant={detail ? "outline" : "default"} />}>{title}</DialogTrigger>}
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
       <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{t($ => $.shared_drafts)}</DialogDescription></DialogHeader>
       {open && <AssetForm key={detail?.version.id ?? "create"} detail={detail} newVersion={newVersion} onBusy={setBusy} onSaved={() => setOpen(false)} />}
@@ -104,7 +121,12 @@ function AssetForm({ detail, newVersion, onSaved, onBusy }: { detail?: AssetDeta
     }
     const metricValues: Record<string, number> = {};
     for (const [k, v] of Object.entries(parsed)) if (typeof v === "number") metricValues[k] = v;
-    save.mutate({ ...version, files, metadata: { ...version.metadata, classes: commaValues(classes), metrics: metricValues } });
+    save.mutate({
+      ...version,
+      files,
+      locations: version.locations.filter((l) => !isManagedIssueLocation(l)),
+      metadata: { ...version.metadata, classes: commaValues(classes), metrics: metricValues },
+    });
   };
   const input = (text: string, value: string, onChange: (v: string) => void, required = false, maxLength = 2000) =>
     <AssetField label={text}>{id => <Input id={id} value={value} onChange={e => onChange(e.target.value)} required={required} maxLength={maxLength} />}</AssetField>;

@@ -27,6 +27,36 @@ func TestTrainingGPUClaimSelectsAFreeContiguousRange(t *testing.T) {
 	}
 }
 
+func TestTrainingCPUClaimUsesCPUWorkerWithoutGPUSlots(t *testing.T) {
+	hw := TrainingHardware{ComputeType: "cpu", CPUCount: 8}
+	r := trainingrecipe.Recipe{TaskType: "yolo_detect", ModelSpec: "yolo11n", Resources: trainingrecipe.Resources{DeviceType: "cpu", GPUCount: 0, CPUCount: 4}}
+	indices, ids, ok := allocateTrainingResources(hw, nil, 0, r, nil)
+	if !ok || len(indices) != 0 || len(ids) != 0 {
+		t.Fatalf("CPU allocation = %v %v %t", indices, ids, ok)
+	}
+	gpu := TrainingHardware{ComputeType: "gpu", OrderedIndices: []int32{0}, GPUs: []TrainingGPU{{Index: 0, UUID: "gpu-a", FreeMemoryBytes: 32 << 30}}, P2PMatrix: [][]bool{{true}}}
+	if _, _, ok := allocateTrainingResources(gpu, nil, 0, r, nil); ok {
+		t.Fatal("CPU recipe was assigned to a GPU worker")
+	}
+	if _, _, ok := allocateTrainingResources(TrainingHardware{ComputeType: "cpu", CPUCount: 2}, nil, 0, r, nil); ok {
+		t.Fatal("CPU recipe exceeded the worker CPU capacity")
+	}
+	if _, _, ok := allocateTrainingResources(hw, nil, 6, r, nil); ok {
+		t.Fatal("CPU recipe exceeded remaining worker CPU capacity")
+	}
+	second := r
+	second.Resources.CPUCount = 2
+	if _, _, ok := allocateTrainingResources(hw, nil, 7, second, nil); ok {
+		t.Fatal("CPU recipe was allocated after all worker CPU capacity was reserved")
+	}
+}
+
+func TestTrainingHardwareAcceptsCPURegistration(t *testing.T) {
+	if !validTrainingWorkerInput(TrainingWorkerRegistration{NodeName: "cpu-node", Labels: map[string]string{}, MaxParallelJobs: 1, Hardware: TrainingHardware{ComputeType: "cpu", CPUCount: 8}}) {
+		t.Fatal("rejected CPU worker registration")
+	}
+}
+
 func TestTrainingHardwareRejectsDuplicateGPUIdentity(t *testing.T) {
 	if validTrainingWorkerInput(TrainingWorkerRegistration{NodeName: "node", Labels: map[string]string{}, MaxParallelJobs: 1, Hardware: TrainingHardware{OrderedIndices: []int32{0, 1}, GPUs: []TrainingGPU{{Index: 0, UUID: "same"}, {Index: 1, UUID: "same"}}}}) {
 		t.Fatal("accepted duplicate physical GPU identity")
@@ -185,3 +215,21 @@ func TestTrainingCancellationAndRedaction(t *testing.T) {
 }
 
 func nowForTrainingTest() time.Time { return time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC) }
+
+func TestReleaseTrainingJobProgress(t *testing.T) {
+	for _, tc := range []struct {
+		status      string
+		epoch, want int32
+		stage       string
+	}{
+		{"succeeded", 0, 100, "succeeded"},
+		{"succeeded", 36, 36, "succeeded"},
+		{"failed", 36, 36, "publishing"},
+	} {
+		j := db.TrainingJob{Status: tc.status, TotalEpochs: 100, CurrentEpoch: tc.epoch, ProgressCurrent: tc.epoch, ProgressStage: "publishing"}
+		releaseTrainingJob(&j, time.Now())
+		if j.ProgressStage != tc.stage || j.CurrentEpoch != tc.want || j.ProgressCurrent != tc.want || (tc.status == "succeeded" && j.ProgressTotal != 100) {
+			t.Errorf("%s at %d: got %s epoch %d progress %d/%d", tc.status, tc.epoch, j.ProgressStage, j.CurrentEpoch, j.ProgressCurrent, j.ProgressTotal)
+		}
+	}
+}

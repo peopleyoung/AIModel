@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -680,10 +681,33 @@ func (h *Handler) ConfirmAssetImportProposal(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	h.publish(protocol.EventAssetChanged, uuidToString(ws), "member", uuidToString(actor), map[string]any{
+	if proposal.IssueID.Valid {
+		if locErr := h.Queries.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+			ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			WorkspaceID: ws,
+			AssetID:     assetRow.ID,
+			VersionID:   updatedVersion.ID,
+			ReferenceID: proposal.IssueID,
+			Description: "output:import",
+		}); locErr != nil {
+			slog.Warn("insert output:import asset issue location failed",
+				"workspace_id", uuidToString(ws),
+				"asset_id", uuidToString(assetRow.ID),
+				"version_id", uuidToString(updatedVersion.ID),
+				"issue_id", uuidToString(proposal.IssueID),
+				"proposal_id", uuidToString(proposal.ID),
+				"error", locErr)
+		}
+	}
+
+	assetEventPayload := map[string]any{
 		"asset_id":   uuidToString(assetRow.ID),
 		"version_id": uuidToString(updatedVersion.ID),
-	})
+	}
+	if proposal.IssueID.Valid {
+		assetEventPayload["issue_id"] = uuidToString(proposal.IssueID)
+	}
+	h.publish(protocol.EventAssetChanged, uuidToString(ws), "member", uuidToString(actor), assetEventPayload)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"proposal":            formatAssetImportProposal(confirmed),
 		"asset_id":            uuidToString(assetRow.ID),

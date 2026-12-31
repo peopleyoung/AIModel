@@ -11,7 +11,6 @@ interface ModelConnectionTestProps {
   wsId: string;
   modelId?: string;
   config: ModelConnectionInput;
-  apiKey?: string;
   disabled?: boolean;
   name?: string;
   actions?: ReactNode;
@@ -21,7 +20,6 @@ export function ModelConnectionTest({
   wsId,
   modelId,
   config,
-  apiKey,
   disabled = false,
   name,
   actions,
@@ -31,13 +29,12 @@ export function ModelConnectionTest({
   const abort = useRef<AbortController | null>(null);
   const input = useMemo(
     () => ({
-      base_url: config.base_url,
+      channel_id: config.channel_id,
       model: config.model,
       capabilities: config.capabilities,
       ...(config.purpose && config.purpose !== "unknown" ? { purpose: config.purpose } : {}),
-      ...(apiKey !== undefined ? { api_key: apiKey } : {}),
     }),
-    [config, apiKey],
+    [config],
   );
   const { reset } = test;
   useEffect(() => {
@@ -105,7 +102,7 @@ export function ModelConnectionTest({
           type="button"
           variant="outline"
           disabled={
-            disabled || pending || !input.base_url.trim() || !input.model.trim()
+            disabled || pending || !input.channel_id || !input.model.trim()
           }
           aria-busy={pending}
           className="relative shrink-0"
@@ -129,43 +126,45 @@ export function ModelConnectionTest({
         </Button>
         {actions}
       </div>
-      <div className="h-24 min-w-0 overflow-y-auto break-words [overflow-wrap:anywhere]" data-slot="model-connection-result" tabIndex={pending || result || failed ? 0 : undefined}>
-        {pending && (
-          <p role="status" className="text-caption text-muted-foreground">
-            {embedding ? t(($) => $.models.connection.embedding_wait) : t(($) => $.models.connection.wait)}
-          </p>
-        )}
-        {result && (
-          <p
-            role={result.ok ? "status" : "alert"}
-            className={`text-caption ${result.ok ? "text-muted-foreground" : "text-destructive"}`}
-          >
-            {result.ok
-              ? result.dimensions
-                ? t(($) => $.models.connection.embedding_success, { dimensions: result.dimensions, ms: result.duration_ms })
-                : t(($) => $.models.connection.success, { ms: result.duration_ms })
-              : t(($) => $.models.connection.failure_detail, {
-                  stage: stageName(result.stage),
-                  message: failureMessage(result.code),
-                  ms: result.duration_ms,
-                })}
-          </p>
-        )}
-        {result?.checks && (
-          <ul className="text-caption text-muted-foreground">
-            {result.checks.map((check, index) => (
-              <li key={`${check.stage}-${index}`}>
-                {t(($) => $.models.connection.check_detail, { stage: stageName(check.stage), result: check.ok ? t(($) => $.models.connection.passed) : t(($) => $.models.connection.not_passed), ms: check.duration_ms })}
-              </li>
-            ))}
-          </ul>
-        )}
-        {failed && (
-          <p role="alert" className="max-w-sm text-caption text-destructive">
-            {t(($) => $.models.connection.failed)}
-          </p>
-        )}
-      </div>
+      {(pending || result || failed) && (
+        <div className="max-h-24 min-w-0 overflow-y-auto [overflow-wrap:anywhere]" data-slot="model-connection-result" tabIndex={0}>
+          {pending && (
+            <p role="status" className="text-caption text-muted-foreground">
+              {embedding ? t(($) => $.models.connection.embedding_wait) : t(($) => $.models.connection.wait)}
+            </p>
+          )}
+          {result && (
+            <p
+              role={result.ok ? "status" : "alert"}
+              className={`text-caption ${result.ok ? "text-muted-foreground" : "text-destructive"}`}
+            >
+              {result.ok
+                ? result.dimensions
+                  ? t(($) => $.models.connection.embedding_success, { dimensions: result.dimensions, ms: result.duration_ms })
+                  : t(($) => $.models.connection.success, { ms: result.duration_ms })
+                : t(($) => $.models.connection.failure_detail, {
+                    stage: stageName(result.stage),
+                    message: failureMessage(result.code),
+                    ms: result.duration_ms,
+                  })}
+            </p>
+          )}
+          {result?.checks && (
+            <ul className="text-caption text-muted-foreground">
+              {result.checks.map((check, index) => (
+                <li key={`${check.stage}-${index}`}>
+                  {t(($) => $.models.connection.check_detail, { stage: stageName(check.stage), result: check.ok ? t(($) => $.models.connection.passed) : t(($) => $.models.connection.not_passed), ms: check.duration_ms })}
+                </li>
+              ))}
+            </ul>
+          )}
+          {failed && (
+            <p role="alert" className="max-w-sm text-caption text-destructive">
+              {t(($) => $.models.connection.failed)}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

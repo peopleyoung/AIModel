@@ -96,6 +96,32 @@ type IssueCreateParams struct {
 	// Its immutable snapshot and cloned attachment rows commit in the same
 	// transaction as the new issue.
 	SourceContext *SourceContextCapture
+	// RejectTerminalStatus refuses initial statuses whose lifecycle category is
+	// done or closed (re-verified under the custom status lock inside Create).
+	RejectTerminalStatus bool
+	// AssetBindings atomically links the created issue to one or more assets in
+	// the same transaction (locking assets strictly after AllocateIssueNumber to
+	// maintain the global workspace -> asset lock order).
+	AssetBindings []IssueAssetBinding
+}
+
+// IssueAssetBinding specifies an asset/version to bind atomically to a newly created issue.
+type IssueAssetBinding struct {
+	AssetID     pgtype.UUID
+	VersionID   pgtype.UUID
+	Description string
+	ActorID     pgtype.UUID
+}
+
+// CreatedAssetIssueLocation describes an asset_location row created during IssueService.Create.
+type CreatedAssetIssueLocation struct {
+	ID           pgtype.UUID `json:"id"`
+	Kind         string      `json:"kind"`
+	ReferenceID  pgtype.UUID `json:"reference_id"`
+	AssetID      pgtype.UUID `json:"asset_id"`
+	VersionID    pgtype.UUID `json:"version_id"`
+	Availability string      `json:"availability"`
+	Description  string      `json:"description"`
 }
 
 // IssueCreateOpts groups optional knobs for IssueService.Create. Most
@@ -187,6 +213,10 @@ func (e *IssuePropertyValidationError) Error() string { return e.Message }
 var ErrIssueStatusUnavailable = errors.New("issue status is no longer available")
 
 var ErrSourceContextAlreadyAttached = errors.New("source context is already attached")
+var ErrTerminalIssueStatus = errors.New("initial status cannot be terminal")
+var ErrAssetNotFound = errors.New("asset not found in this workspace")
+var ErrAssetArchived = errors.New("asset is archived")
+var ErrAssetVersionNotFound = errors.New("asset version not found")
 
 // IssueCreateResult is the typed return from IssueService.Create.
 //
@@ -198,7 +228,7 @@ type IssueCreateResult struct {
 	Issue       db.Issue
 	Attachments []db.Attachment
 	// AssignedTaskID is populated when Create enqueues the automatic task for
-	// an agent assignee, including a task deferred by AssignedAgentRunFireAt.
+	// an agent or squad assignee, including a task deferred by AssignedAgentRunFireAt.
 	AssignedTaskID pgtype.UUID
 	// Labels is the authoritative set of labels attached to the new issue in
 	// the create transaction (empty when none were requested). Callers echo it
@@ -206,6 +236,7 @@ type IssueCreateResult struct {
 	// new issue already labeled and a new client can detect that the backend
 	// understood label_ids (see the create handler's compatibility contract).
 	Labels         []db.IssueLabel
+	AssetLocations []CreatedAssetIssueLocation
 	DuplicateIssue *db.Issue
 }
 
@@ -285,12 +316,18 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 		if err := qtx.LockIssueStatusCatalogShared(ctx, p.WorkspaceID); err != nil {
 			return IssueCreateResult{}, err
 		}
-		if _, err := issuestatus.Resolve(ctx, qtx, p.WorkspaceID, p.Status); err != nil {
+		entry, err := issuestatus.Resolve(ctx, qtx, p.WorkspaceID, p.Status)
+		if err != nil {
 			if errors.Is(err, issuestatus.ErrUnknownStatus) {
 				return IssueCreateResult{}, ErrIssueStatusUnavailable
 			}
 			return IssueCreateResult{}, err
 		}
+		if p.RejectTerminalStatus && (entry.Category == issuestatus.CategoryDone || entry.Category == issuestatus.CategoryClosed) {
+			return IssueCreateResult{}, ErrTerminalIssueStatus
+		}
+	} else if p.RejectTerminalStatus && (p.Status == issuestatus.Done || p.Status == issuestatus.Cancelled) {
+		return IssueCreateResult{}, ErrTerminalIssueStatus
 	}
 
 	// Resolve and validate parent / project before reading from the
@@ -344,6 +381,75 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 	issueNumber, err := AllocateIssueNumber(ctx, qtx, p.WorkspaceID, issueCountPolicy)
 	if err != nil {
 		return IssueCreateResult{}, fmt.Errorf("allocate issue number: %w", err)
+	}
+
+	// Strictly after AllocateIssueNumber (which holds the workspace row lock),
+	// lock any bound assets in deterministic ID order so global lock ordering
+	// stays workspace -> asset (matching AssetService.SaveVersion / Archive).
+	type resolvedAssetBinding struct {
+		assetID     pgtype.UUID
+		versionID   pgtype.UUID
+		description string
+		actorID     pgtype.UUID
+	}
+	var resolvedBindings []resolvedAssetBinding
+	if len(p.AssetBindings) > 0 {
+		bindings := append([]IssueAssetBinding(nil), p.AssetBindings...)
+		sort.Slice(bindings, func(i, j int) bool {
+			return util.UUIDToString(bindings[i].AssetID) < util.UUIDToString(bindings[j].AssetID)
+		})
+		resolvedBindings = make([]resolvedAssetBinding, 0, len(bindings))
+		for _, b := range bindings {
+			assetRow, lerr := qtx.LockAsset(ctx, db.LockAssetParams{
+				WorkspaceID: p.WorkspaceID,
+				ID:          b.AssetID,
+			})
+			if lerr != nil {
+				if errors.Is(lerr, pgx.ErrNoRows) {
+					return IssueCreateResult{}, ErrAssetNotFound
+				}
+				return IssueCreateResult{}, fmt.Errorf("lock asset: %w", lerr)
+			}
+			if assetRow.ArchivedAt.Valid {
+				return IssueCreateResult{}, ErrAssetArchived
+			}
+			verID := b.VersionID
+			if verID.Valid {
+				if _, verr := qtx.GetAssetVersion(ctx, db.GetAssetVersionParams{
+					WorkspaceID: p.WorkspaceID,
+					AssetID:     b.AssetID,
+					ID:          verID,
+				}); verr != nil {
+					if errors.Is(verr, pgx.ErrNoRows) {
+						return IssueCreateResult{}, ErrAssetVersionNotFound
+					}
+					return IssueCreateResult{}, fmt.Errorf("verify asset version: %w", verr)
+				}
+			} else {
+				vs, verr := qtx.ListAssetVersions(ctx, db.ListAssetVersionsParams{
+					WorkspaceID: p.WorkspaceID,
+					AssetID:     b.AssetID,
+					PageLimit:   1,
+				})
+				if verr != nil {
+					return IssueCreateResult{}, fmt.Errorf("resolve latest asset version: %w", verr)
+				}
+				if len(vs) == 0 {
+					return IssueCreateResult{}, ErrAssetVersionNotFound
+				}
+				verID = vs[0].ID
+			}
+			actorID := b.ActorID
+			if !actorID.Valid {
+				actorID = p.CreatorID
+			}
+			resolvedBindings = append(resolvedBindings, resolvedAssetBinding{
+				assetID:     b.AssetID,
+				versionID:   verID,
+				description: b.Description,
+				actorID:     actorID,
+			})
+		}
 	}
 
 	// New issues sort to the top of their (workspace, status) column for
@@ -488,6 +594,47 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 		}
 	}
 
+	var createdAssetLocations []CreatedAssetIssueLocation
+	for _, b := range resolvedBindings {
+		locID := dbid.NewV7()
+		if err := qtx.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+			ID:          locID,
+			WorkspaceID: p.WorkspaceID,
+			AssetID:     b.assetID,
+			VersionID:   b.versionID,
+			ReferenceID: issue.ID,
+			Description: b.description,
+		}); err != nil {
+			return IssueCreateResult{}, fmt.Errorf("insert asset issue location: %w", err)
+		}
+		if err := qtx.CreateAssetAudit(ctx, db.CreateAssetAuditParams{
+			ID:          dbid.NewV7(),
+			WorkspaceID: p.WorkspaceID,
+			AssetID:     b.assetID,
+			VersionID:   b.versionID,
+			ActorID:     b.actorID,
+			Action:      "collaboration_issue_created",
+			Revision:    pgtype.Int8{},
+		}); err != nil {
+			return IssueCreateResult{}, fmt.Errorf("create asset collaboration audit: %w", err)
+		}
+		if err := qtx.TouchAsset(ctx, db.TouchAssetParams{
+			WorkspaceID: p.WorkspaceID,
+			ID:          b.assetID,
+		}); err != nil {
+			return IssueCreateResult{}, fmt.Errorf("touch bound asset: %w", err)
+		}
+		createdAssetLocations = append(createdAssetLocations, CreatedAssetIssueLocation{
+			ID:           locID,
+			Kind:         "issue",
+			ReferenceID:  issue.ID,
+			AssetID:      b.assetID,
+			VersionID:    b.versionID,
+			Availability: "available",
+			Description:  b.description,
+		})
+	}
+
 	if !opts.AssignedAgentRunFireAt.IsZero() && s.shouldEnqueueAgentTaskWithQueries(ctx, qtx, issue) {
 		// The issue must never become visible without its media-gated assigned
 		// task. Inserting both rows through qtx makes the unique-index winner
@@ -530,7 +677,7 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 			// AssignedAgentRunFireAt currently belongs to channel /issue, which
 			// always resolves an agent assignee. Preserve the ordinary squad path
 			// for any future caller that supplies the option with a squad.
-			s.enqueueSquadLeaderTask(ctx, issue, pgtype.UUID{}, p.CreatorType, actorID)
+			assignedTaskID = s.enqueueSquadLeaderTask(ctx, issue, pgtype.UUID{}, p.CreatorType, actorID)
 		}
 	}
 
@@ -540,7 +687,7 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 		assignedTaskID = s.maybeEnqueueOnAssign(ctx, issue, p.CreatorType, actorID, opts.AssignedAgentRunFireAt)
 	}
 
-	return IssueCreateResult{Issue: issue, Attachments: attachments, Labels: labels, AssignedTaskID: assignedTaskID}, nil
+	return IssueCreateResult{Issue: issue, Attachments: attachments, Labels: labels, AssignedTaskID: assignedTaskID, AssetLocations: createdAssetLocations}, nil
 }
 
 // validateIssueCreateProperties returns the canonical JSONB bag to put on the
@@ -865,7 +1012,7 @@ func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue,
 		}
 	}
 	if s.shouldEnqueueSquadLeaderOnAssign(ctx, issue) {
-		s.enqueueSquadLeaderTask(ctx, issue, pgtype.UUID{}, creatorType, actorID)
+		return s.enqueueSquadLeaderTask(ctx, issue, pgtype.UUID{}, creatorType, actorID)
 	}
 	return pgtype.UUID{}
 }
@@ -945,13 +1092,13 @@ func (s *IssueService) isSquadLeaderReady(ctx context.Context, issue db.Issue) b
 	return verdict.Ready()
 }
 
-func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, authorType, authorID string) {
+func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, authorType, authorID string) pgtype.UUID {
 	squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
 		ID:          issue.AssigneeID,
 		WorkspaceID: issue.WorkspaceID,
 	})
 	if err != nil {
-		return
+		return pgtype.UUID{}
 	}
 	hasPending, err := s.Queries.HasPendingTaskForIssueAndAgent(ctx, db.HasPendingTaskForIssueAndAgentParams{
 		IssueID: issue.ID,
@@ -960,13 +1107,16 @@ func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issu
 		HeadSha: headShaText(s.TaskService.ResolveIssueReviewSHA(ctx, issue.ID)),
 	})
 	if err != nil || hasPending {
-		return
+		return pgtype.UUID{}
 	}
-	if _, err := s.TaskService.EnqueueTaskForSquadLeader(ctx, issue, squad.LeaderID, squad.ID, triggerCommentID, OriginDerived); err != nil {
+	task, err := s.TaskService.EnqueueTaskForSquadLeader(ctx, issue, squad.LeaderID, squad.ID, triggerCommentID, OriginDerived)
+	if err != nil {
 		slog.Warn("enqueue squad leader task on create failed",
 			"issue_id", util.UUIDToString(issue.ID),
 			"squad_id", util.UUIDToString(squad.ID),
 			"leader_id", util.UUIDToString(squad.LeaderID),
 			"error", err)
+		return pgtype.UUID{}
 	}
+	return task.ID
 }

@@ -8,7 +8,7 @@ import types
 from unittest.mock import patch
 from pathlib import Path
 
-from entrypoint import build_ddp_command, load_pretrained_weight, load_split_manifest, normalize_metrics, parse_args, report_outputs, run_training, validate_recipe
+from entrypoint import build_ddp_command, configure_cpu_environment, load_pretrained_weight, load_split_manifest, normalize_metrics, parse_args, report_outputs, run_training, validate_recipe
 
 
 def recipe():
@@ -29,6 +29,33 @@ class TrainingImageTests(unittest.TestCase):
         value["shell"] = "unsafe"
         with self.assertRaises(ValueError):
             validate_recipe(value)
+
+    def test_cpu_recipe_is_valid_without_gpu_allocation(self):
+        value = recipe()
+        value["resources"] = {"device_type": "cpu", "gpu_count": 0, "cpu_count": 4, "timeout_seconds": 600}
+        self.assertIs(validate_recipe(value), value)
+
+    def test_cpu_recipe_rejects_gpu_allocation(self):
+        value = recipe()
+        value["resources"] = {"device_type": "cpu", "gpu_count": 1, "cpu_count": 4, "timeout_seconds": 600}
+        with self.assertRaisesRegex(ValueError, "recipe_resources_invalid"):
+            validate_recipe(value)
+
+    def test_cpu_recipe_configures_thread_environment(self):
+        value = recipe()
+        value["resources"] = {"device_type": "cpu", "gpu_count": 0, "cpu_count": 6, "timeout_seconds": 600}
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(configure_cpu_environment(value), 6)
+            for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+                self.assertEqual(os.environ[name], "6")
+
+    def test_cpu_recipe_does_not_build_ddp_command(self):
+        value = recipe()
+        value["resources"] = {"device_type": "cpu", "gpu_count": 0, "cpu_count": 4, "timeout_seconds": 600}
+        command = build_ddp_command(value, Path("data.yaml"), Path("out"), 4)
+        self.assertNotIn("torchrun", command)
+        self.assertIn("--device", command)
+        self.assertEqual(command[command.index("--device") + 1], "cpu")
 
     def test_split_manifest_uses_declared_control_plane_digest(self):
         with tempfile.TemporaryDirectory() as directory:

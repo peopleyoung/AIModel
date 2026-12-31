@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -516,6 +517,40 @@ func (h *Handler) createDataJobRecord(
 	})
 	if err != nil {
 		return db.DatasetProcessingJob{}, http.StatusInternalServerError, fmt.Sprintf("failed to create processing job: %v", err)
+	}
+	if row.IssueID.Valid {
+		inputRefs := service.ExtractDataProcessingInputRefs(row.JobType, row.SourceRefs, row.Params, row.PreviewSummary, nil)
+		if row.JobType == service.DataJobTypeModelPreannotate && row.TargetAnnotationTaskID.Valid {
+			if task, terr := h.Queries.GetAnnotationTask(ctx, db.GetAnnotationTaskParams{
+				WorkspaceID: ws, ID: row.TargetAnnotationTaskID,
+			}); terr == nil && task.AssetID.Valid && task.VersionID.Valid {
+				inputRefs = append(inputRefs, service.AssetVersionPair{
+					AssetID:   task.AssetID,
+					VersionID: task.VersionID,
+				})
+			}
+		}
+		for _, pair := range inputRefs {
+			if !pair.AssetID.Valid || !pair.VersionID.Valid {
+				continue
+			}
+			if locErr := h.Queries.InsertAssetIssueLocation(ctx, db.InsertAssetIssueLocationParams{
+				ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+				WorkspaceID: ws,
+				AssetID:     pair.AssetID,
+				VersionID:   pair.VersionID,
+				ReferenceID: row.IssueID,
+				Description: "input:data_processing",
+			}); locErr != nil {
+				slog.Warn("insert input:data_processing asset issue location failed",
+					"workspace_id", uuidToString(ws),
+					"asset_id", uuidToString(pair.AssetID),
+					"version_id", uuidToString(pair.VersionID),
+					"issue_id", uuidToString(row.IssueID),
+					"job_id", uuidToString(row.ID),
+					"error", locErr)
+			}
+		}
 	}
 	h.publishDataJobEvent(row)
 	if status == service.DataJobStatusQueued {

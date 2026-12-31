@@ -58,9 +58,37 @@ def validate_recipe(recipe: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("recipe_split_invalid")
     if abs(float(split["train"]) + float(split["val"]) + float(split["test"]) - 1.0) > 1e-9 or int(split["seed"]) != hyper["seed"]:
         raise ValueError("recipe_split_seed_or_ratio_invalid")
-    if not isinstance(recipe.get("resources"), dict) or int(recipe["resources"].get("gpu_count", 0)) < 1:
+    resources = recipe.get("resources")
+    if not isinstance(resources, dict):
         raise ValueError("recipe_resources_invalid")
+    device_type = resources.get("device_type", "gpu")
+    gpu_count = resources.get("gpu_count", 0)
+    if device_type not in {"gpu", "cpu"} or not isinstance(gpu_count, int) or isinstance(gpu_count, bool):
+        raise ValueError("recipe_resources_invalid")
+    if device_type == "gpu" and not 1 <= gpu_count <= 8:
+        raise ValueError("recipe_resources_invalid")
+    if device_type == "cpu":
+        cpu_count = resources.get("cpu_count", 4)
+        if gpu_count != 0 or not isinstance(cpu_count, int) or isinstance(cpu_count, bool) or not 1 <= cpu_count <= 64:
+            raise ValueError("recipe_resources_invalid")
     return recipe
+
+
+def cpu_count_for_recipe(recipe: dict[str, Any]) -> int | None:
+    resources = recipe.get("resources")
+    if not isinstance(resources, dict) or resources.get("device_type", "gpu") != "cpu":
+        return None
+    value = resources.get("cpu_count", 4)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 4
+
+
+def configure_cpu_environment(recipe: dict[str, Any]) -> int | None:
+    cpu_count = cpu_count_for_recipe(recipe)
+    if cpu_count is None:
+        return None
+    for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[name] = str(cpu_count)
+    return cpu_count
 
 
 def load_pretrained_weight(recipe: dict[str, Any], weights_dir: Path, manifest_path: Path | None = None) -> Path | None:
@@ -110,12 +138,15 @@ def load_split_manifest(path: Path) -> tuple[dict[str, Any], str]:
 def build_training_command(recipe: dict[str, Any], data_yaml: Path, output_dir: Path, device_indices: list[int], entrypoint: Path | None = None) -> list[str]:
     hyper = recipe["hyperparameters"]
     command = [sys.executable, str(entrypoint or Path(__file__)), "--recipe", "${RECIPE_PATH}", "--data-yaml", str(data_yaml), "--output-dir", str(output_dir), "--run-training"]
-    command += ["--device", ",".join(str(index) for index in device_indices)]
+    device = "cpu" if cpu_count_for_recipe(recipe) is not None else ",".join(str(index) for index in device_indices)
+    command += ["--device", device]
     command += ["--epochs", str(hyper["epochs"]), "--batch", str(hyper["batch"]), "--imgsz", str(hyper["imgsz"]), "--seed", str(hyper["seed"])]
     return command
 
 
 def build_ddp_command(recipe: dict[str, Any], data_yaml: Path, output_dir: Path, device_count: int) -> list[str]:
+    if cpu_count_for_recipe(recipe) is not None:
+        return build_training_command(recipe, data_yaml, output_dir, [], entrypoint=Path(__file__))
     if device_count < 2:
         return build_training_command(recipe, data_yaml, output_dir, [0])
     return ["torchrun", f"--nproc_per_node={device_count}", str(Path(__file__))] + build_training_command(recipe, data_yaml, output_dir, list(range(device_count)))[2:]
@@ -152,6 +183,7 @@ def report_outputs(output_dir: Path, recipe: dict[str, Any], split_digest: str, 
 
 def run_training(args: argparse.Namespace) -> int:
     recipe = validate_recipe(json.loads(args.recipe.read_text(encoding="utf-8")))
+    cpu_count = configure_cpu_environment(recipe)
     split_manifest, split_digest = load_split_manifest(args.split_manifest)
     expected_recipe_digest = os.environ.get("RECIPE_DIGEST", "").strip()
     if not expected_recipe_digest or len(expected_recipe_digest) != 64 or any(char not in "0123456789abcdefABCDEF" for char in expected_recipe_digest):
@@ -169,6 +201,11 @@ def run_training(args: argparse.Namespace) -> int:
         report_outputs(args.output_dir, recipe, split_digest, "dry_run", recipe_digest=expected_recipe_digest or None)
         return 0
     try:
+        if cpu_count is not None:
+            import torch
+
+            torch.set_num_threads(cpu_count)
+            torch.set_num_interop_threads(max(1, min(4, cpu_count)))
         from ultralytics import YOLO
     except ImportError as exc:
         raise RuntimeError("training_backend_unavailable") from exc

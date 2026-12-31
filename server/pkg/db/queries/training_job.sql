@@ -13,14 +13,33 @@ SELECT * FROM training_job WHERE workspace_id = $1 AND id = $2 FOR UPDATE;
 SELECT * FROM training_job WHERE workspace_id=$1 AND operation_id=$2;
 
 -- name: ListTrainingJobs :many
-SELECT j.* FROM training_job j WHERE j.workspace_id=sqlc.arg(workspace_id)
+SELECT j.* FROM training_job j
+LEFT JOIN asset a ON a.workspace_id=j.workspace_id AND a.id=j.dataset_asset_id
+LEFT JOIN asset_version v ON v.workspace_id=j.workspace_id AND v.asset_id=j.dataset_asset_id AND v.id=j.dataset_version_id
+LEFT JOIN training_worker w ON w.workspace_id=j.workspace_id AND w.id=j.worker_id
+LEFT JOIN issue i ON i.workspace_id=j.workspace_id AND i.id=j.issue_id
+LEFT JOIN workspace ws ON ws.id=i.workspace_id
+WHERE j.workspace_id=sqlc.arg(workspace_id)
 AND (sqlc.narg(project_id)::uuid IS NULL OR j.project_id=sqlc.narg(project_id))
 AND (sqlc.narg(dataset_version_id)::uuid IS NULL OR j.dataset_version_id=sqlc.narg(dataset_version_id))
 AND (sqlc.narg(chat_session_id)::uuid IS NULL OR j.chat_session_id=sqlc.narg(chat_session_id))
 AND (sqlc.narg(issue_id)::uuid IS NULL OR j.issue_id=sqlc.narg(issue_id))
-AND (sqlc.arg(status)::text='' OR j.status=sqlc.arg(status))
+AND (sqlc.arg(status)::text='' OR j.status=sqlc.arg(status)
+    OR (sqlc.arg(status)='active' AND j.status IN ('queued','claimed','preparing','running','uploading','cancelling')))
+AND (sqlc.arg(device_type)::text='' OR COALESCE(j.recipe->'resources'->>'device_type','gpu')=sqlc.arg(device_type))
+AND (sqlc.arg(created_by_type)::text='' OR j.created_by_type=sqlc.arg(created_by_type))
+AND (sqlc.arg(search)::text='' OR strpos(lower(concat_ws(chr(10),
+    j.title, a.name, v.label, j.dataset_version_id::text, j.recipe->>'model_spec',
+    ws.issue_prefix || '-' || i.number::text, w.node_name)), lower(sqlc.arg(search)::text)) > 0)
 AND (sqlc.narg(cursor)::uuid IS NULL OR (j.created_at,j.id) < (SELECT created_at,id FROM training_job WHERE workspace_id=sqlc.arg(workspace_id) AND id=sqlc.narg(cursor)))
 ORDER BY j.created_at DESC,j.id DESC LIMIT sqlc.arg(page_limit);
+
+-- name: TrainingJobSummary :one
+SELECT count(*) FILTER (WHERE status='proposed') AS proposed,
+       count(*) FILTER (WHERE status IN ('queued','claimed','preparing','running','uploading','cancelling')) AS active,
+       count(*) FILTER (WHERE status='succeeded') AS succeeded,
+       count(*) FILTER (WHERE status='failed') AS failed
+FROM training_job WHERE workspace_id=sqlc.arg(workspace_id);
 
 -- name: LockTrainingQueue :many
 SELECT * FROM training_job WHERE workspace_id=$1 AND status='queued'

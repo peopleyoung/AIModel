@@ -495,10 +495,6 @@ func streamDatasetExportZIP(
 		}
 
 	case annotation.FormatYOLO, annotation.FormatYOLOSeg:
-		catIdx := make(map[int]int, len(cats))
-		for i, c := range cats {
-			catIdx[c.ID] = i
-		}
 		maskPrefix := "annotation-masks/" + uuidToString(ws) + "/"
 		maskLoader := func(objectKey string) ([]byte, error) {
 			if !strings.HasPrefix(objectKey, maskPrefix) {
@@ -511,24 +507,18 @@ func streamDatasetExportZIP(
 			defer rc.Close()
 			return io.ReadAll(io.LimitReader(rc, maxExternalMaskBytes+1))
 		}
-		for _, img := range plan.cocoDoc.Images {
-			stem := annotation.ImageStem(img.FileName)
-			if plan.format == annotation.FormatYOLO {
-				if err := writeDeflate("labels/"+stem+".txt", func(out io.Writer) error {
-					return annotation.WriteYOLODetectionLabel(out, img, annsByImage[img.ID], catIdx)
-				}); err != nil {
-					return err
-				}
-			} else {
-				var imgWarnings []annotation.ExportWarning
-				if err := writeDeflate("labels/"+stem+".txt", func(out io.Writer) error {
-					var err error
-					imgWarnings, err = annotation.WriteYOLOSegLabel(out, img, annsByImage[img.ID], catIdx, maskLoader)
-					return err
-				}); err != nil {
-					return err
-				}
-				warnings = append(warnings, imgWarnings...)
+		labelFiles, imgWarnings, err := annotation.CocoYOLOLabelFiles(plan.cocoDoc, plan.format == annotation.FormatYOLOSeg, maskLoader)
+		if err != nil {
+			return err
+		}
+		warnings = append(warnings, imgWarnings...)
+		for _, label := range labelFiles {
+			label := label
+			if err := writeDeflate(label.RelativePath, func(out io.Writer) error {
+				_, err := out.Write(label.Data)
+				return err
+			}); err != nil {
+				return err
 			}
 		}
 		if err := writeDeflate("data.yaml", func(out io.Writer) error {

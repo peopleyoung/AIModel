@@ -1585,8 +1585,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	// Daemon API routes (require daemon token or valid user token)
 	r.Route("/api/training-workers/v1", func(r chi.Router) {
+		r.Get("/install.sh", h.TrainingWorkerInstallScript)
+		r.Post("/bootstrap/exchange", h.TrainingWorkerBootstrapExchange)
 		r.Group(func(r chi.Router) {
 			r.Use(h.TrainingWorkerAuth)
+			r.Get("/bundles/images/manifest", h.TrainingImageBundleManifest)
+			r.Get("/bundles/images/{name}", h.TrainingImageBundle)
+			r.Get("/pretrained/manifest", h.TrainingPretrainedManifest)
+			r.Get("/pretrained/files/{filename}", h.TrainingPretrainedFile)
 			r.Post("/register", h.TrainingWorkerHeartbeat)
 			r.Post("/heartbeat", h.TrainingWorkerHeartbeat)
 			r.Post("/claim", h.TrainingWorkerClaim)
@@ -1793,6 +1799,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
 					r.Get("/training/capabilities", h.TrainingCapabilities)
 					r.Get("/training/datasets", h.TrainingListDatasets)
+					r.Post("/training/datasets/{assetId}/versions/{versionId}/derive-yolo", h.TrainingDeriveYOLODataset)
 					r.Get("/training/workers", h.TrainingListWorkers)
 					r.Post("/training/workers", h.TrainingRegisterWorker)
 					r.Get("/training/workers/{workerId}", h.TrainingGetWorker)
@@ -1835,10 +1842,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Delete("/", h.CancelAssetUpload)
 					})
 					r.Get("/models", h.ListWorkspaceModels)
+					r.Get("/model-channels", h.ListWorkspaceModelChannels)
 					r.Route("/assets", func(r chi.Router) {
+						r.Use(middleware.TaskPolicyGuard(queries))
 						r.Get("/", h.ListAssets)
 						r.Post("/", h.CreateAsset)
 						r.Get("/{assetId}", h.GetAsset)
+						r.With(handler.RequireHumanActor).Get("/{assetId}/workflow", h.GetAssetWorkflow)
+						r.With(handler.RequireHumanActor).Post("/{assetId}/collaboration-issues", h.CreateAssetCollaborationIssue)
 						r.Post("/{assetId}/archive", h.ArchiveAsset)
 						r.Get("/{assetId}/versions", h.ListAssetVersions)
 						r.Post("/{assetId}/versions", h.SaveAssetVersion)
@@ -1875,6 +1886,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// Admin-level access
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireWorkspaceRoleFromURL(queries, "id", "owner", "admin"))
+					r.Get("/training/workers/onboarding/config", h.TrainingWorkerOnboardingConfig)
+					r.Post("/training/workers/onboarding", h.TrainingWorkerOnboardingCreate)
+					r.Get("/training/workers/onboarding", h.TrainingWorkerOnboardingList)
+					r.Get("/training/workers/onboarding/{onboardingId}", h.TrainingWorkerOnboardingGet)
+					r.Delete("/training/workers/onboarding/{onboardingId}", h.TrainingWorkerOnboardingDelete)
+					r.Post("/training/workers/onboarding/{onboardingId}/cancel", h.TrainingWorkerOnboardingCancel)
 					r.Put("/", h.UpdateWorkspace)
 					r.Patch("/", h.UpdateWorkspace)
 					r.Post("/members", h.CreateInvitation)
@@ -1887,7 +1904,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.
 					r.Post("/mcp-servers", h.CreateWorkspaceMcpServer)
+					r.Post("/model-channels", h.SaveWorkspaceModelChannel)
+					r.Put("/model-channels/{channelId}", h.SaveWorkspaceModelChannel)
+					r.Delete("/model-channels/{channelId}", h.DeleteWorkspaceModelChannel)
+					r.Post("/model-channels/{channelId}/discover", h.DiscoverWorkspaceModelChannelModels)
 					r.Post("/models", h.SaveWorkspaceModel)
+					r.Post("/models/batch", h.BatchCreateWorkspaceModels)
 					r.Post("/models/test", h.TestWorkspaceModel)
 					r.Post("/models/{modelId}/test", h.TestWorkspaceModel)
 					r.Put("/models/{modelId}", h.SaveWorkspaceModel)
@@ -2247,6 +2269,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/reactions", h.AddIssueReaction)
 					r.Delete("/reactions", h.RemoveIssueReaction)
 					r.Get("/attachments", h.ListAttachments)
+					r.Get("/assets", h.GetIssueAssets)
 					r.Get("/children", h.ListChildIssues)
 					r.Get("/duplicates", h.ListIssueDuplicates)
 					r.Get("/labels", h.ListLabelsForIssue)

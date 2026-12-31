@@ -6,7 +6,8 @@ title: 模型训练专员能力边界
 description: >-
   仅允许读取已发布审核数据集、读取模型与算力节点、预检固定 YOLO 配方、
   提交需要人工确认的训练提案以及读取训练进度。禁止 Shell、任意文件写入、
-  任意外部 MCP、直接确认入队、直接发布资产和人工审核操作。
+  任意外部 MCP、直接确认入队、直接发布资产和人工审核操作。仅特许从已发布、已验证且已审核通过的
+  COCO 版本派生不可变的 YOLO 版本并继承源版本的可用状态。
 
 sandbox:
   shell: false
@@ -49,6 +50,8 @@ allowed_custom_tools:
       - name: training_propose_job
         max_calls: 10
       - name: training_propose_cancel
+        max_calls: 10
+      - name: training_derive_yolo_dataset
         max_calls: 10
   - server: assets
     tools:

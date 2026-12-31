@@ -61,6 +61,21 @@ describe("TrainingProposalCard", () => {
     expect(action).toHaveBeenCalledWith("workspace-1", jobId, "confirm", expect.objectContaining({ version: 9, recipe_digest: recipeDigest, recipe: expect.objectContaining({ hyperparameters: expect.objectContaining({ epochs: 120 }) }) }));
   });
 
+  it("preflights a CPU recipe with the requested core count", async () => {
+    const preflight = vi.fn(async (_wsId: string, recipe: unknown) => ({ normalized_recipe: recipe, recipe_digest: recipeDigest, dataset_manifest_digest: "a".repeat(64), split_manifest_digest: "c".repeat(64), warnings: [], errors: [], estimate: { gpu_memory_bytes: 0, cpu_count: 6, disk_bytes: 1, timeout_seconds: 60, matching_workers: 1 } }));
+    setApiInstance({ trainingPreflight: preflight } as unknown as ApiClient);
+    mount(makeJob());
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Compute device" }), { target: { value: "cpu" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "CPU" }), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check settings" }));
+
+    await waitFor(() => expect(preflight).toHaveBeenCalledTimes(1));
+    expect(preflight.mock.calls[0]?.[1]).toMatchObject({ resources: { device_type: "cpu", gpu_count: 0, cpu_count: 6 } });
+    expect(screen.getByText(/CPU threads 6/)).toBeVisible();
+    expect(screen.getByText(/CPU training is supported/)).toBeVisible();
+  });
+
   it("dismisses a proposal with its job version", async () => {
     const action = vi.fn(async () => makeJob({ status: "cancelled", version: 10 }));
     setApiInstance({ trainingJobAction: action } as unknown as ApiClient);

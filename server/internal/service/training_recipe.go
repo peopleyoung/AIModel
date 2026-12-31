@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -60,6 +61,123 @@ type TrainingPreflight struct {
 	Manifest              TrainingDatasetManifest `json:"-"`
 }
 
+type TrainingPreflightReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Count   int    `json:"count,omitempty"`
+}
+
+// TrainingDatasetIneligibleError keeps a stable sentinel for existing callers
+// while carrying actionable, safe-to-return preflight reasons.
+type TrainingDatasetIneligibleError struct {
+	Reasons []TrainingPreflightReason
+}
+
+func (e *TrainingDatasetIneligibleError) Error() string { return ErrTrainingDatasetIneligible.Error() }
+
+func (e *TrainingDatasetIneligibleError) Unwrap() error { return ErrTrainingDatasetIneligible }
+
+// TrainingDatasetIneligiblePayload returns the legacy error fields and any
+// structured preflight reasons for an ineligible dataset error.
+func TrainingDatasetIneligiblePayload(err error) (map[string]any, bool) {
+	if !errors.Is(err, ErrTrainingDatasetIneligible) {
+		return nil, false
+	}
+
+	payload := map[string]any{
+		"error": "dataset is not eligible for training",
+		"code":  "dataset_ineligible",
+	}
+	var ineligible *TrainingDatasetIneligibleError
+	if errors.As(err, &ineligible) && len(ineligible.Reasons) > 0 {
+		payload["reasons"] = ineligible.Reasons
+	}
+	return payload, true
+}
+
+type trainingDatasetEligibility struct {
+	PublicationStatus  string
+	VerificationStatus string
+	ReviewStatus       string
+	ManifestDigestOK   bool
+	HasClasses         bool
+	Format             string
+	HasYOLOLayout      bool
+	TaskType           string
+}
+
+func NormalizeTrainingTaskType(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "detection", "yolo_detect":
+		return "yolo_detect", true
+	case "segmentation", "yolo_seg":
+		return "yolo_seg", true
+	default:
+		return "", false
+	}
+}
+
+func trainingDatasetPreflightReasons(dataset trainingDatasetEligibility, expectedTaskType string) []TrainingPreflightReason {
+	reasons := make([]TrainingPreflightReason, 0, 7)
+	add := func(code, message string) {
+		reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: code, Message: message})
+	}
+	if dataset.PublicationStatus != "published" {
+		add("not_published", "数据集版本尚未发布")
+	}
+	if dataset.VerificationStatus != "verified" {
+		add("not_verified", "数据集版本尚未验证通过")
+	}
+	if dataset.ReviewStatus != "approved" {
+		add("not_approved", "数据集版本尚未审核通过")
+	}
+	if !dataset.ManifestDigestOK {
+		add("manifest_missing", "数据集版本缺少有效清单摘要")
+	}
+	if !dataset.HasClasses {
+		add("classes_missing", "数据集缺少训练类别信息")
+	}
+	if strings.EqualFold(strings.TrimSpace(dataset.Format), "coco") || !dataset.HasYOLOLayout {
+		add("format_not_yolo", "当前数据集不是可直接训练的 YOLO 图片/标签布局，请先派生 YOLO 格式数据集版本后再训练")
+	}
+	if expectedTaskType != "" && strings.TrimSpace(dataset.TaskType) != "" {
+		actualTaskType, supported := NormalizeTrainingTaskType(dataset.TaskType)
+		if !supported || actualTaskType != expectedTaskType {
+			add("task_type_mismatch", "数据集任务类型与配方要求的 "+expectedTaskType+" 不匹配")
+		}
+	}
+	return reasons
+}
+
+func trainingDatasetIneligible(reasons []TrainingPreflightReason) error {
+	if len(reasons) == 0 {
+		return ErrTrainingDatasetIneligible
+	}
+	deduplicated := make([]TrainingPreflightReason, 0, len(reasons))
+	for _, reason := range reasons {
+		deduplicated = appendTrainingPreflightReason(deduplicated, reason)
+	}
+	return &TrainingDatasetIneligibleError{Reasons: deduplicated}
+}
+
+func appendTrainingPreflightReason(reasons []TrainingPreflightReason, reason TrainingPreflightReason) []TrainingPreflightReason {
+	for index := range reasons {
+		if reasons[index].Code != reason.Code {
+			continue
+		}
+		reasons[index].Count += reason.Count
+		return reasons
+	}
+	return append(reasons, reason)
+}
+
+func normalizedTrainingDatasetTaskType(value string) string {
+	if normalized, ok := NormalizeTrainingTaskType(value); ok {
+		return normalized
+	}
+	return value
+}
+
 type TrainingDatasetView struct {
 	AssetID            pgtype.UUID `json:"asset_id"`
 	VersionID          pgtype.UUID `json:"version_id"`
@@ -68,6 +186,7 @@ type TrainingDatasetView struct {
 	PublicationStatus  string      `json:"publication_status"`
 	VerificationStatus string      `json:"verification_status"`
 	ReviewStatus       string      `json:"review_status"`
+	Format             string      `json:"format"`
 	TaskType           string      `json:"task_type"`
 	Split              string      `json:"split,omitempty"`
 	ManifestDigest     string      `json:"manifest_digest"`
@@ -93,28 +212,11 @@ func (s *TrainingService) ListDatasets(ctx context.Context, ws, project, cursor 
 		}
 		var metadata AssetMetadata
 		_ = json.Unmarshal(v.Metadata, &metadata)
-		item := TrainingDatasetView{AssetID: v.AssetID, VersionID: v.ID, Name: a.Name, VersionLabel: v.Label, PublicationStatus: v.PublicationStatus, VerificationStatus: v.VerificationStatus, ReviewStatus: v.ReviewStatus, TaskType: metadata.TaskType, Split: metadata.Split, ManifestDigest: v.ManifestDigest.String, Classes: metadata.Classes, BlockingReasons: []string{}}
 		files, err := s.Queries.ListTrainingDatasetFiles(ctx, db.ListTrainingDatasetFilesParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
 		if err != nil {
 			return nil, err
 		}
-		item.SampleCount = len(files)
-		if v.PublicationStatus != "published" {
-			item.BlockingReasons = append(item.BlockingReasons, "not_published")
-		}
-		if v.VerificationStatus != "verified" {
-			item.BlockingReasons = append(item.BlockingReasons, "not_verified")
-		}
-		if v.ReviewStatus != "approved" {
-			item.BlockingReasons = append(item.BlockingReasons, "not_approved")
-		}
-		if !v.ManifestDigest.Valid || !trainingDigestValid(v.ManifestDigest.String) {
-			item.BlockingReasons = append(item.BlockingReasons, "manifest_missing")
-		}
-		if len(metadata.Classes) == 0 {
-			item.BlockingReasons = append(item.BlockingReasons, "classes_missing")
-		}
-		item.Eligible = len(item.BlockingReasons) == 0
+		item := trainingDatasetViewForFiles(a, v, metadata, files)
 		out = append(out, item)
 	}
 	return out, nil
@@ -126,7 +228,7 @@ func (s *TrainingService) GetDataset(ctx context.Context, ws, project, assetID, 
 		return TrainingDatasetView{}, TrainingDatasetManifest{}, err
 	}
 	if v.AssetID != assetID {
-		return TrainingDatasetView{}, TrainingDatasetManifest{}, ErrTrainingDatasetIneligible
+		return TrainingDatasetView{}, TrainingDatasetManifest{}, trainingDatasetIneligible([]TrainingPreflightReason{{Code: "dataset_asset_mismatch", Message: "数据集版本与请求的数据集资产不匹配"}})
 	}
 	a, err := s.Queries.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: assetID})
 	if err != nil {
@@ -141,20 +243,7 @@ func (s *TrainingService) GetDataset(ctx context.Context, ws, project, assetID, 
 	if err != nil {
 		return TrainingDatasetView{}, TrainingDatasetManifest{}, err
 	}
-	item := TrainingDatasetView{AssetID: assetID, VersionID: versionID, Name: a.Name, VersionLabel: v.Label, PublicationStatus: v.PublicationStatus, VerificationStatus: v.VerificationStatus, ReviewStatus: v.ReviewStatus, TaskType: metadata.TaskType, Split: metadata.Split, ManifestDigest: v.ManifestDigest.String, Classes: metadata.Classes, SampleCount: len(files), BlockingReasons: []string{}}
-	if v.PublicationStatus != "published" {
-		item.BlockingReasons = append(item.BlockingReasons, "not_published")
-	}
-	if v.VerificationStatus != "verified" {
-		item.BlockingReasons = append(item.BlockingReasons, "not_verified")
-	}
-	if v.ReviewStatus != "approved" {
-		item.BlockingReasons = append(item.BlockingReasons, "not_approved")
-	}
-	if !v.ManifestDigest.Valid {
-		item.BlockingReasons = append(item.BlockingReasons, "manifest_missing")
-	}
-	item.Eligible = len(item.BlockingReasons) == 0
+	item := trainingDatasetViewForFiles(a, v, metadata, files)
 	receipts, err := s.Queries.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: assetID, VersionID: versionID})
 	if err != nil {
 		return item, TrainingDatasetManifest{}, err
@@ -168,6 +257,35 @@ func (s *TrainingService) GetDataset(ctx context.Context, ws, project, assetID, 
 		}
 	}
 	return item, manifest, nil
+}
+
+func trainingDatasetViewForFiles(asset db.Asset, version db.AssetVersion, metadata AssetMetadata, files []db.AssetFile) TrainingDatasetView {
+	item := TrainingDatasetView{
+		AssetID: version.AssetID, VersionID: version.ID, Name: asset.Name, VersionLabel: version.Label,
+		PublicationStatus: version.PublicationStatus, VerificationStatus: version.VerificationStatus, ReviewStatus: version.ReviewStatus,
+		Format: normalizedTrainingDatasetFormat(metadata.Format), TaskType: normalizedTrainingDatasetTaskType(metadata.TaskType),
+		Split: metadata.Split, ManifestDigest: version.ManifestDigest.String, Classes: metadata.Classes,
+		BlockingReasons: []string{},
+	}
+	if metadata.SampleCount != nil && *metadata.SampleCount >= 0 {
+		item.SampleCount = int(*metadata.SampleCount)
+	} else {
+		for _, file := range files {
+			if file.Role == "image" {
+				item.SampleCount++
+			}
+		}
+	}
+
+	for _, reason := range trainingDatasetPreflightReasons(trainingDatasetEligibility{
+		PublicationStatus: version.PublicationStatus, VerificationStatus: version.VerificationStatus, ReviewStatus: version.ReviewStatus,
+		ManifestDigestOK: version.ManifestDigest.Valid && trainingDigestValid(version.ManifestDigest.String),
+		HasClasses:       len(metadata.Classes) > 0, Format: metadata.Format, HasYOLOLayout: trainingFilesHaveYOLOLayout(files), TaskType: metadata.TaskType,
+	}, "") {
+		item.BlockingReasons = append(item.BlockingReasons, reason.Code)
+	}
+	item.Eligible = len(item.BlockingReasons) == 0
+	return item
 }
 
 func (s *TrainingService) Preflight(ctx context.Context, ws, project pgtype.UUID, raw json.RawMessage) (TrainingPreflight, error) {
@@ -192,27 +310,38 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 	if project.Valid && a.ProjectID != project {
 		return out, ErrTrainingForbidden
 	}
-	if v.PublicationStatus != "published" || v.VerificationStatus != "verified" || v.ReviewStatus != "approved" || !v.ManifestDigest.Valid || !trainingDigestValid(v.ManifestDigest.String) {
-		return out, ErrTrainingDatasetIneligible
-	}
+	var metadata AssetMetadata
+	metadataValid := json.Unmarshal(v.Metadata, &metadata) == nil
 	files, err := q.ListTrainingDatasetFiles(ctx, db.ListTrainingDatasetFilesParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
 	if err != nil {
 		return out, err
+	}
+	reasons := trainingDatasetPreflightReasons(trainingDatasetEligibility{
+		PublicationStatus:  v.PublicationStatus,
+		VerificationStatus: v.VerificationStatus,
+		ReviewStatus:       v.ReviewStatus,
+		ManifestDigestOK:   v.ManifestDigest.Valid && trainingDigestValid(v.ManifestDigest.String),
+		HasClasses:         metadataValid && len(metadata.Classes) > 0,
+		Format:             metadata.Format,
+		HasYOLOLayout:      trainingFilesHaveYOLOLayout(files),
+		TaskType:           metadata.TaskType,
+	}, r.TaskType)
+	if len(reasons) > 0 {
+		return out, trainingDatasetIneligible(reasons)
 	}
 	receipts, err := q.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: v.AssetID, VersionID: v.ID})
 	if err != nil {
 		return out, err
 	}
 	actual, verified, err := assetManifest("dataset", v.Metadata, files, receipts)
-	if err != nil || !verified || actual != v.ManifestDigest.String || len(files) == 0 {
-		return out, ErrTrainingDatasetIneligible
+	if err != nil || !verified || actual != v.ManifestDigest.String {
+		reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: "manifest_invalid", Message: "数据集清单未通过完整性校验"})
 	}
-	var metadata AssetMetadata
-	if json.Unmarshal(v.Metadata, &metadata) != nil || len(metadata.Classes) == 0 {
-		return out, ErrTrainingDatasetIneligible
+	if len(files) == 0 {
+		reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: "files_missing", Message: "数据集没有可训练文件"})
 	}
-	if metadata.TaskType != "" && metadata.TaskType != r.TaskType {
-		return out, ErrTrainingDatasetIneligible
+	if len(reasons) > 0 {
+		return out, trainingDatasetIneligible(reasons)
 	}
 	manifest := TrainingDatasetManifest{AssetID: v.AssetID, VersionID: v.ID, ManifestDigest: actual, Classes: metadata.Classes, Files: []TrainingManifestFile{}}
 	byFile := map[pgtype.UUID]db.AssetObjectReceipt{}
@@ -222,11 +351,26 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 	var size int64
 	for _, file := range files {
 		receipt, ok := byFile[file.ID]
-		if !ok || s.Store == nil || receipt.StoreID != s.Store.ID() || !safeTrainingPath(file.RelativePath) {
-			return out, ErrTrainingDatasetIneligible
+		if !ok {
+			reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: "object_receipt_missing", Message: "数据文件缺少有效的托管存储收据", Count: 1})
+			continue
 		}
-		manifest.Files = append(manifest.Files, TrainingManifestFile{FileID: file.ID, RelativePath: file.RelativePath, Size: file.SizeBytes.Int64, SHA256: file.Sha256.String, Role: file.Role, StoreID: receipt.StoreID, ObjectKey: receipt.ObjectKey})
+		if s.Store == nil || receipt.StoreID != s.Store.ID() {
+			reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: "object_store_mismatch", Message: "数据文件不在当前受管存储中", Count: 1})
+			continue
+		}
+		if !safeTrainingPath(file.RelativePath) {
+			reasons = appendTrainingPreflightReason(reasons, TrainingPreflightReason{Code: "file_path_invalid", Message: "数据集包含无效文件路径", Count: 1})
+			continue
+		}
+		candidate := TrainingManifestFile{FileID: file.ID, RelativePath: file.RelativePath, Size: file.SizeBytes.Int64, SHA256: file.Sha256.String, Role: file.Role, StoreID: receipt.StoreID, ObjectKey: receipt.ObjectKey}
+		if isYOLOTrainingFile(candidate) {
+			manifest.Files = append(manifest.Files, candidate)
+		}
 		size += file.SizeBytes.Int64
+	}
+	if len(reasons) > 0 {
+		return out, trainingDatasetIneligible(reasons)
 	}
 	manifest.Files, manifest.SplitManifestDigest = splitTrainingManifest(actual, r.Split, manifest.Files)
 	if err := decorateTrainingManifest(&manifest); err != nil {
@@ -247,7 +391,7 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 			return out, e
 		}
 		if base.Kind != "model" || base.ArchivedAt.Valid || (project.Valid && base.ProjectID != project) || bv.PublicationStatus != "published" || bv.VerificationStatus != "verified" || bv.ReviewStatus == "rejected" {
-			return out, ErrTrainingDatasetIneligible
+			return out, trainingDatasetIneligible([]TrainingPreflightReason{{Code: "base_model_ineligible", Message: "基础模型版本不满足训练条件"}})
 		}
 	}
 	workers, err := q.ListTrainingWorkers(ctx, ws)
@@ -265,14 +409,19 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 				continue
 			}
 			used := make([]int32, 0, len(active))
+			usedCPU := int32(0)
 			for _, job := range active {
 				used = append(used, job.AllocatedGpuIndices...)
+				var activeRecipe trainingrecipe.Recipe
+				if json.Unmarshal(job.Recipe, &activeRecipe) == nil {
+					usedCPU += trainingRequestedCPU(activeRecipe)
+				}
 			}
 			var hw TrainingHardware
 			var labels map[string]string
 			_ = json.Unmarshal(worker.Hardware, &hw)
 			_ = json.Unmarshal(worker.Labels, &labels)
-			if _, _, ok := allocateTrainingGPUs(hw, used, r, labels); ok {
+			if _, _, ok := allocateTrainingResources(hw, used, usedCPU, r, labels); ok {
 				matching++
 			}
 		}
@@ -285,12 +434,31 @@ func (s *TrainingService) preflight(ctx context.Context, q *db.Queries, ws, proj
 	out.Manifest = manifest
 	out.DatasetManifestDigest = actual
 	out.SplitManifestDigest = manifest.SplitManifestDigest
-	out.Estimate = TrainingEstimate{GPUMemoryBytes: trainingMinMemory(r), CPUCount: 4 * r.Resources.GPUCount, DiskBytes: size*2 + (1 << 30), TimeoutSeconds: r.Resources.TimeoutSeconds, MatchingWorkers: matching}
+	cpuCount := r.Resources.CPUCount
+	if cpuCount == 0 {
+		cpuCount = 4 * r.Resources.GPUCount
+	}
+	out.Estimate = TrainingEstimate{GPUMemoryBytes: trainingMinMemory(r), CPUCount: cpuCount, DiskBytes: size*2 + (1 << 30), TimeoutSeconds: r.Resources.TimeoutSeconds, MatchingWorkers: matching}
 	return out, nil
 }
 
 func decorateTrainingManifest(manifest *TrainingDatasetManifest) error {
 	manifest.SplitManifest = append([]TrainingManifestFile(nil), manifest.Files...)
+	trainImages, valImages := 0, 0
+	for _, file := range manifest.Files {
+		if file.Role != "image" || !strings.HasPrefix(path.Clean(file.RelativePath), "images/") {
+			continue
+		}
+		switch file.Split {
+		case "train":
+			trainImages++
+		case "val":
+			valImages++
+		}
+	}
+	if trainImages == 0 || valImages == 0 {
+		return trainingDatasetIneligible([]TrainingPreflightReason{{Code: "split_empty", Message: "训练切分后 train 与 val 均须至少包含一张图片，请调整数据量或切分比例"}})
+	}
 	categories := make([]annotation.CocoCategory, 0, len(manifest.Classes))
 	for i, name := range manifest.Classes {
 		categories = append(categories, annotation.CocoCategory{ID: i + 1, Name: name})
@@ -313,7 +481,12 @@ func decorateTrainingManifest(manifest *TrainingDatasetManifest) error {
 }
 
 func splitTrainingManifest(manifestDigest string, split trainingrecipe.Split, files []TrainingManifestFile) ([]TrainingManifestFile, string) {
-	out := append([]TrainingManifestFile(nil), files...)
+	out := make([]TrainingManifestFile, 0, len(files))
+	for _, file := range files {
+		if isYOLOTrainingFile(file) {
+			out = append(out, file)
+		}
+	}
 	groups := map[string][]int{}
 	for i := range out {
 		relative := strings.TrimPrefix(path.Clean(out[i].RelativePath), "./")
@@ -356,6 +529,69 @@ func splitTrainingManifest(manifestDigest string, split trainingrecipe.Split, fi
 		Files    []TrainingManifestFile `json:"files"`
 	}{manifestDigest, split, out}
 	return out, trainingrecipe.Digest(trainingJSON(splitInput))
+}
+
+func normalizedTrainingDatasetFormat(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func isYOLOTrainingFile(file TrainingManifestFile) bool {
+	if !safeTrainingPath(file.RelativePath) {
+		return false
+	}
+	relative := file.RelativePath
+	switch file.Role {
+	case "image":
+		return strings.HasPrefix(relative, "images/") && path.Base(relative) != path.Ext(relative) && isYOLOTrainingImagePath(relative)
+	case "label":
+		return strings.HasPrefix(relative, "labels/") && path.Ext(relative) == ".txt" && path.Base(relative) != ".txt"
+	default:
+		return false
+	}
+}
+
+func isYOLOTrainingImagePath(relative string) bool {
+	switch strings.ToLower(path.Ext(relative)) {
+	case ".bmp", ".dng", ".jpeg", ".jpg", ".mpo", ".png", ".tif", ".tiff", ".webp", ".pfm", ".heic":
+		return true
+	default:
+		return false
+	}
+}
+
+func trainingFilesHaveYOLOLayout(files []db.AssetFile) bool {
+	manifestFiles := make([]TrainingManifestFile, 0, len(files))
+	for _, file := range files {
+		manifestFiles = append(manifestFiles, TrainingManifestFile{RelativePath: file.RelativePath, Role: file.Role})
+	}
+	return trainingManifestHasYOLOLayout(manifestFiles)
+}
+
+func trainingManifestHasYOLOLayout(files []TrainingManifestFile) bool {
+	images := map[string]bool{}
+	labels := map[string]bool{}
+	for _, file := range files {
+		if !isYOLOTrainingFile(file) || !safeTrainingPath(file.RelativePath) {
+			continue
+		}
+		relative := strings.TrimPrefix(path.Clean(file.RelativePath), "./")
+		if file.Role == "image" {
+			stem := strings.TrimSuffix(strings.TrimPrefix(relative, "images/"), path.Ext(relative))
+			images[stem] = true
+		} else if file.Role == "label" {
+			stem := strings.TrimSuffix(strings.TrimPrefix(relative, "labels/"), path.Ext(relative))
+			labels[stem] = true
+		}
+	}
+	if len(images) == 0 || len(labels) == 0 {
+		return false
+	}
+	for stem := range images {
+		if !labels[stem] {
+			return false
+		}
+	}
+	return true
 }
 
 func safeTrainingPath(p string) bool {

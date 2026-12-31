@@ -49,6 +49,10 @@ test("workspace models and native execution settings apply per agent", async ({ 
   daemonAPI.on("upgrade", (_req, socket) => socket.destroy());
   const upstream = createServer(async (req, res) => {
     try {
+      if (req.method === "GET" && req.url === "/v1/models") {
+        res.writeHead(404).end();
+        return;
+      }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
@@ -135,11 +139,14 @@ test("workspace models and native execution settings apply per agent", async ({ 
     await page.waitForURL(url => !url.pathname.startsWith("/login"));
     await page.goto(`/${workspace.slug}/settings?tab=models`);
     for (const [name, upstream, key] of [["Model Alpha", "alpha", "fixture-alpha-key"], ["Model Beta", "beta", "fixture-beta-key"]]) {
-      await page.getByRole("button", { name: "Add model", exact: true }).click();
-      await page.getByLabel("Display name", { exact: true }).fill(name);
+      await page.getByRole("button", { name: "Add channel", exact: true }).click();
+      await page.getByLabel("Channel name", { exact: true }).fill(`Provider ${upstream}`);
       await page.getByLabel("OpenAI-compatible API base URL", { exact: true }).fill(endpoint);
-      await page.getByLabel("Model ID", { exact: true }).fill(upstream);
       await page.getByLabel("API key (optional)", { exact: true }).fill(key);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole("button", { name: "Enter model manually" }).click();
+      await page.getByLabel("Display name", { exact: true }).fill(name);
+      await page.getByLabel("Model ID", { exact: true }).fill(upstream);
       await page.getByLabel("Supports streaming tool calls", { exact: true }).check();
       const saved = page.waitForResponse(r => r.url().endsWith(`/workspaces/${workspace.id}/models`) && r.request().method() === "POST");
       await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -195,7 +202,7 @@ test("workspace models and native execution settings apply per agent", async ({ 
       }
     }
     await page.goto(`/${workspace.slug}/settings?tab=models`);
-    await page.getByRole("button", { name: "Edit Model Alpha", exact: true }).click();
+    await page.getByRole("button", { name: "Edit channel Provider alpha", exact: true }).click();
     await expect(page.getByLabel("API key (optional)", { exact: true })).toHaveValue("");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();

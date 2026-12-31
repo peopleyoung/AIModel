@@ -12,6 +12,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,13 +38,28 @@ var (
 const trainingLeaseDuration = 60 * time.Second
 const trainingExecutionDuration = 15 * time.Minute
 const trainingOfflineAfter = 45 * time.Second
+const trainingLeaseReclaimInterval = 15 * time.Second
 
 type TrainingService struct {
-	Queries   *db.Queries
-	TxStarter TxStarter
-	Store     *assetstore.Store
-	Bus       *events.Bus
-	Now       func() time.Time
+	Queries                          *db.Queries
+	TxStarter                        TxStarter
+	Store                            *assetstore.Store
+	Transfers                        *AssetTransferService
+	Bus                              *events.Bus
+	Now                              func() time.Time
+	Onboarding                       TrainingOnboardingConfig
+	onboardingMu                     sync.Mutex
+	onboardingReconcileMu            sync.Mutex
+	onboardingStops                  map[string]context.CancelFunc
+	onboardingDone                   map[string]chan struct{}
+	onboardingAfterRegister          func(TrainingWorkerCredential)
+	onboardingAfterCancelCommit      func()
+	onboardingAfterCleanupStatusRead func(db.TrainingWorkerOnboarding)
+	onboardingRevokeAttempt          func(context.Context, pgtype.UUID, pgtype.UUID) error
+	onboardingRevokeFlightsMu        sync.Mutex
+	onboardingRevokeFlights          map[string]*trainingOnboardingRevokeFlight
+	onboardingRemoteRuns             map[string]*trainingOnboardingRemoteRun
+	onboardingRevokePolicy           trainingOnboardingRevokePolicy
 }
 
 func (s *TrainingService) now() time.Time {
@@ -173,7 +189,7 @@ func (s *TrainingService) JobView(ctx context.Context, j db.TrainingJob) (Traini
 			v.DatasetPublicationStatus = version.PublicationStatus
 			v.DatasetVerificationStatus = version.VerificationStatus
 			v.DatasetReviewStatus = version.ReviewStatus
-			v.DatasetTaskType = metadata.TaskType
+			v.DatasetTaskType = normalizedTrainingDatasetTaskType(metadata.TaskType)
 			v.DatasetClasses = metadata.Classes
 		}
 	}
@@ -217,10 +233,34 @@ func publicTrainingResult(raw []byte) json.RawMessage {
 	return encoded
 }
 
-func (s *TrainingService) publish(j db.TrainingJob) {
-	if s.Bus != nil {
-		s.Bus.Publish(events.Event{Type: protocol.EventTrainingJobUpdated, WorkspaceID: j.WorkspaceID.String(), ActorType: "system", ChatSessionID: j.ChatSessionID.String(), Payload: map[string]any{"job_id": j.ID, "status": j.Status, "version": j.Version, "progress_current": j.ProgressCurrent, "progress_total": j.ProgressTotal, "progress_stage": j.ProgressStage, "current_epoch": j.CurrentEpoch, "total_epochs": j.TotalEpochs, "last_metric_seq": j.LastMetricSeq, "last_log_seq": j.LastLogSeq, "updated_at": j.UpdatedAt}})
+func (s *TrainingService) publish(j db.TrainingJob, statusChanged bool) {
+	if s.Bus == nil {
+		return
 	}
+	payload := map[string]any{
+		"job_id":           j.ID,
+		"status":           j.Status,
+		"status_changed":   statusChanged,
+		"version":          j.Version,
+		"progress_current": j.ProgressCurrent,
+		"progress_total":   j.ProgressTotal,
+		"progress_stage":   j.ProgressStage,
+		"current_epoch":    j.CurrentEpoch,
+		"total_epochs":     j.TotalEpochs,
+		"last_metric_seq":  j.LastMetricSeq,
+		"last_log_seq":     j.LastLogSeq,
+		"updated_at":       j.UpdatedAt,
+	}
+	if j.IssueID.Valid {
+		payload["issue_id"] = j.IssueID
+	}
+	s.Bus.Publish(events.Event{
+		Type:          protocol.EventTrainingJobUpdated,
+		WorkspaceID:   j.WorkspaceID.String(),
+		ActorType:     "system",
+		ChatSessionID: j.ChatSessionID.String(),
+		Payload:       payload,
+	})
 }
 
 type TrainingProposalInput struct {
@@ -248,6 +288,7 @@ func (s *TrainingService) ProposeJob(ctx context.Context, ws, actor, project pgt
 	if e != nil {
 		return out, e
 	}
+	created := false
 	err := s.transaction(ctx, ws, func(q *db.Queries) error {
 		preview, e := s.preflight(ctx, q, ws, project, in.Recipe)
 		if e != nil {
@@ -303,10 +344,13 @@ func (s *TrainingService) ProposeJob(ctx context.Context, ws, actor, project pgt
 			}
 		}
 		out, e = q.CreateTrainingJob(ctx, db.CreateTrainingJobParams{ID: dbid.NewV7(), WorkspaceID: ws, ProjectID: project, OperationID: op, Status: status, AutoQueue: in.AutoQueue, Title: RedactTrainingText(in.Title), Recipe: trainingJSON(preview.NormalizedRecipe), RecipeDigest: preview.RecipeDigest, DatasetAssetID: preview.Manifest.AssetID, DatasetVersionID: preview.Manifest.VersionID, DatasetManifestDigest: preview.DatasetManifestDigest, BaseModelAssetID: baseAsset, BaseModelVersionID: base, CreatedBy: actor, CreatedByType: actorType, ChatSessionID: chat, IssueID: issue, ConfirmedBy: confirmed, ConfirmedAt: at, TotalEpochs: preview.NormalizedRecipe.Hyperparameters.Epochs, Result: trainingJSON(map[string]any{"warnings": preview.Warnings, "split_manifest_digest": preview.SplitManifestDigest})})
+		if e == nil {
+			created = true
+		}
 		return e
 	})
 	if err == nil {
-		s.publish(out)
+		s.publish(out, created)
 	}
 	return out, err
 }
@@ -439,6 +483,17 @@ func requestTrainingCancel(j *db.TrainingJob, reason string, now time.Time) erro
 	return nil
 }
 func releaseTrainingJob(j *db.TrainingJob, now time.Time) {
+	if j.Status == "succeeded" {
+		j.ProgressStage = j.Status
+		if j.TotalEpochs > 0 {
+			// Preserve early stopping when the worker reported an actual epoch.
+			if j.CurrentEpoch == 0 {
+				j.CurrentEpoch = j.TotalEpochs
+			}
+			j.ProgressCurrent = j.CurrentEpoch
+			j.ProgressTotal = j.TotalEpochs
+		}
+	}
 	j.AllocatedGpuIndices = []int32{}
 	j.AllocatedGpuUuids = []string{}
 	j.ExecutionTokenHash = ""
@@ -448,11 +503,13 @@ func releaseTrainingJob(j *db.TrainingJob, now time.Time) {
 }
 func (s *TrainingService) mutateJob(ctx context.Context, ws, id pgtype.UUID, fn func(*db.Queries, *db.TrainingJob) error) (db.TrainingJob, error) {
 	var out db.TrainingJob
+	var prevStatus string
 	e := s.transaction(ctx, ws, func(q *db.Queries) error {
 		j, e := q.LockTrainingJob(ctx, db.LockTrainingJobParams{WorkspaceID: ws, ID: id})
 		if e != nil {
 			return e
 		}
+		prevStatus = j.Status
 		if e = fn(q, &j); e != nil {
 			return e
 		}
@@ -461,7 +518,7 @@ func (s *TrainingService) mutateJob(ctx context.Context, ws, id pgtype.UUID, fn 
 		return e
 	})
 	if e == nil {
-		s.publish(out)
+		s.publish(out, out.Status != prevStatus)
 	}
 	return out, e
 }
@@ -515,7 +572,7 @@ func (s *TrainingService) ProposeCancel(ctx context.Context, ws, id, actor pgtyp
 		return e
 	})
 	if e == nil && jobChanged {
-		s.publish(changed)
+		s.publish(changed, false)
 	}
 	return out, e
 }
@@ -670,12 +727,84 @@ func (s *TrainingService) AppendLogs(ctx context.Context, ws pgtype.UUID, c Trai
 var trainingSensitivePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(authorization|proxy-authorization)\s*:\s*(?:(?:bearer|basic)\s+)?[^\s,;]+`),
 	regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`),
-	regexp.MustCompile(`(?i)\b((?:[a-z0-9]+[_-])*(?:key|secret|password|passwd|pwd|token)["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`),
 	regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^/@\s:]+:)[^/@\s]+@`),
 	regexp.MustCompile(`(^|[\s"'=(])(?:/home/[^/\s]+|/root|/var/lib/[^/\s]+|/etc/[^/\s]+)(?:/[^\s"']*)?`),
 }
 
+var trainingSensitiveAssignmentPattern = regexp.MustCompile(`(?i)\b(((?:[a-z0-9]+[_-])*(?:key|secret|password|passwd|pwd|token))["']?\s*[=:]\s*)`)
+
+func redactTrainingSensitiveAssignments(text string) string {
+	var output strings.Builder
+	for {
+		lineEnd := strings.IndexByte(text, '\n')
+		line := text
+		if lineEnd >= 0 {
+			line = text[:lineEnd]
+		}
+		for len(line) > 0 {
+			match := trainingSensitiveAssignmentPattern.FindStringSubmatchIndex(line)
+			if match == nil {
+				output.WriteString(line)
+				break
+			}
+			output.WriteString(line[:match[1]])
+			isPassword := false
+			if len(match) >= 6 {
+				keyName := strings.ToLower(line[match[4]:match[5]])
+				isPassword = strings.HasSuffix(keyName, "password") || strings.HasSuffix(keyName, "passwd") || strings.HasSuffix(keyName, "pwd")
+			}
+			line = line[match[1]:]
+			if len(line) > 0 && (line[0] == '\'' || line[0] == '"') {
+				quote := line[0]
+				closingQuote := -1
+				for index := 1; index < len(line); index++ {
+					if line[index] == '\\' {
+						index++
+						continue
+					}
+					if line[index] == quote {
+						closingQuote = index
+						break
+					}
+				}
+				output.WriteString("[redacted]")
+				if closingQuote < 0 {
+					line = ""
+					continue
+				}
+				line = line[closingQuote+1:]
+				continue
+			}
+			output.WriteString("[redacted]")
+			if isPassword {
+				line = ""
+				continue
+			}
+			valueEnd := strings.IndexAny(line, " \t,;")
+			if valueEnd < 0 {
+				line = ""
+			} else if valueEnd == 0 {
+				output.WriteString(line)
+				line = ""
+			} else {
+				line = line[valueEnd:]
+			}
+		}
+		if lineEnd < 0 {
+			break
+		}
+		output.WriteByte('\n')
+		text = text[lineEnd+1:]
+		if text == "" {
+			break
+		}
+	}
+	return output.String()
+}
+
 func RedactTrainingText(text string) string {
+	text = redactTrainingSensitiveAssignments(text)
+	text = strings.ReplaceAll(text, "/var/lib/aimodel/training/view/", "<view>/")
 	text = strings.Map(func(r rune) rune {
 		if r < 32 && r != '\n' && r != '\t' {
 			return -1
@@ -689,10 +818,8 @@ func RedactTrainingText(text string) string {
 		case 1:
 			text = pattern.ReplaceAllString(text, "Bearer [redacted]")
 		case 2:
-			text = pattern.ReplaceAllString(text, "${1}[redacted]")
-		case 3:
 			text = pattern.ReplaceAllString(text, "$1[redacted]@")
-		case 4:
+		case 3:
 			text = pattern.ReplaceAllString(text, "$1[redacted_path]")
 		}
 	}
@@ -778,9 +905,17 @@ func (s *TrainingService) CompleteJob(ctx context.Context, ws pgtype.UUID, c Tra
 		return out, ErrTrainingArtifactInvalid
 	}
 	if err == nil && changed {
-		s.publish(out)
+		s.publish(out, true)
 		if out.Status == "succeeded" && out.OutputAssetID.Valid && s.Bus != nil {
-			s.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: ws.String(), ActorType: "system", Payload: map[string]any{"asset_id": out.OutputAssetID, "version_id": out.OutputVersionID, "action": "training_model_published"}})
+			assetPayload := map[string]any{
+				"asset_id":   out.OutputAssetID,
+				"version_id": out.OutputVersionID,
+				"action":     "training_model_published",
+			}
+			if out.IssueID.Valid {
+				assetPayload["issue_id"] = out.IssueID
+			}
+			s.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: ws.String(), ActorType: "system", Payload: assetPayload})
 		}
 	}
 	return out, err
@@ -788,25 +923,69 @@ func (s *TrainingService) CompleteJob(ctx context.Context, ws pgtype.UUID, c Tra
 
 // Start runs only control-plane reclamation. It never starts training processes.
 func (s *TrainingService) Start(ctx context.Context) {
+	_ = s.startTrainingServiceMaintenance(ctx, trainingLeaseReclaimInterval, trainingOnboardingPendingReconcileInterval)
+}
+
+func (s *TrainingService) startTrainingServiceMaintenance(ctx context.Context, leaseInterval, revocationInterval time.Duration) <-chan struct{} {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if leaseInterval <= 0 {
+		leaseInterval = trainingLeaseReclaimInterval
+	}
+	if revocationInterval <= 0 {
+		revocationInterval = trainingOnboardingPendingReconcileInterval
+	}
+	var maintenance sync.WaitGroup
+	maintenance.Add(2)
 	go func() {
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
+		defer maintenance.Done()
+		leaseTicker := time.NewTicker(leaseInterval)
+		defer leaseTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-leaseTicker.C:
 				func() {
 					defer func() {
 						if recovered := recover(); recovered != nil {
 							slog.Warn("training lease reclamation panicked", "panic", recovered)
 						}
 					}()
-					if err := s.ReclaimExpired(ctx); err != nil {
+					if err := s.ReclaimExpired(ctx); err != nil && !errors.Is(err, context.Canceled) {
 						slog.Warn("training lease reclamation failed", "error", err)
 					}
 				}()
 			}
 		}
 	}()
+	go func() {
+		defer maintenance.Done()
+		revocationTicker := time.NewTicker(revocationInterval)
+		defer revocationTicker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-revocationTicker.C:
+				func() {
+					defer func() {
+						if recovered := recover(); recovered != nil {
+							slog.Warn("training onboarding revocation reconciliation panicked", "panic", recovered)
+						}
+					}()
+					if _, err := s.reconcileTrainingOnboardingPendingRevocations(ctx); err != nil && !errors.Is(err, context.Canceled) {
+						slog.Warn("training onboarding revocation reconciliation failed", "error", err)
+					}
+				}()
+			}
+		}
+	}()
+	done := make(chan struct{})
+	go func() {
+		maintenance.Wait()
+		close(done)
+	}()
+	return done
 }

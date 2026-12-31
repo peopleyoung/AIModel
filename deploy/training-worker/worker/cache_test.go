@@ -131,6 +131,42 @@ func TestBuildReadOnlyViewLinksAcrossIndependentContainerMounts(t *testing.T) {
 	}
 }
 
+func TestBuildReadOnlyViewCreatesStandardYOLOImageAndLabelSplits(t *testing.T) {
+	root := t.TempDir()
+	view := filepath.Join(t.TempDir(), "view")
+	files := []struct {
+		path string
+		data string
+	}{
+		{path: "images/sample.jpg", data: "image"},
+		{path: "labels/sample.txt", data: "0 0.5 0.5 0.2 0.2\n"},
+	}
+	entries := make([]FileEntry, 0, len(files))
+	for _, file := range files {
+		absolute := filepath.Join(root, filepath.FromSlash(file.path))
+		if err := os.MkdirAll(filepath.Dir(absolute), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(absolute, []byte(file.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256([]byte(file.data))
+		entries = append(entries, FileEntry{RelativePath: file.path, Size: int64(len(file.data)), SHA256: hex.EncodeToString(digest[:]), Split: "val"})
+	}
+	if err := BuildReadOnlyView(root, Manifest{Files: entries}, view); err != nil {
+		t.Fatal(err)
+	}
+	for _, relative := range []string{"images/val/sample.jpg", "labels/val/sample.txt"} {
+		got, err := os.ReadFile(filepath.Join(view, filepath.FromSlash(relative)))
+		if err != nil {
+			t.Fatalf("read standard YOLO view path %s: %v", relative, err)
+		}
+		if len(got) == 0 {
+			t.Errorf("standard YOLO view path %s is empty", relative)
+		}
+	}
+}
+
 func TestEvictSkipsActiveStagingDirectory(t *testing.T) {
 	root := t.TempDir()
 	staging := filepath.Join(root, ".staging-active")

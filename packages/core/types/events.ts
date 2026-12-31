@@ -11,6 +11,7 @@ import type { Label } from "./label";
 // WebSocket event types (matching Go server protocol/events.go)
 export type WSEventType =
   | "asset:changed"
+  | "data_job:updated"
   | "training_job:updated"
   | "issue:created"
   | "issue:updated"

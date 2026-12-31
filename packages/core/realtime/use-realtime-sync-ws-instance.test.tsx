@@ -179,18 +179,28 @@ describe("useRealtimeSync — ws instance change", () => {
   it("invalidates workspace asset queries after a catalog change", () => {
     vi.useFakeTimers();
     try {
-      const ws = createMockWs();
+      const handlers = new Map<string, (payload: unknown) => void>();
+      const ws = {
+        ...createMockWs(),
+        on: (event: string, handler: (payload: unknown) => void) => {
+          handlers.set(event, handler);
+          return () => handlers.delete(event);
+        },
+      } as unknown as WSClient;
       renderHook(() => useRealtimeSync(ws, stores), {
         wrapper: createWrapper(qc),
       });
-      const onAny = vi.mocked(ws.onAny).mock.calls[0]?.[0];
-      expect(onAny).toBeDefined();
+      const onAsset = handlers.get("asset:changed");
+      expect(onAsset).toBeDefined();
       invalidateSpy.mockClear();
-      onAny!({ type: "asset:changed", payload: {} } as never);
+      onAsset!({});
       vi.advanceTimersByTime(100);
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: assetKeys.all("ws-1"),
-      });
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: assetKeys.lists("ws-1"),
+          refetchType: "active",
+        }),
+      );
     } finally {
       vi.useRealTimers();
     }

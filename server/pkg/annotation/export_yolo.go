@@ -1,12 +1,52 @@
 package annotation
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// YOLOLabelFile is one deterministic YOLO label artifact rendered from a COCO
+// image and its annotations.
+type YOLOLabelFile struct {
+	RelativePath string
+	Data         []byte
+}
+
+// CocoYOLOLabelFiles converts every COCO image to a YOLO label file while
+// sharing category ordering and mask handling between ZIP export and training
+// dataset derivation. Negative images produce zero-byte label files.
+func CocoYOLOLabelFiles(doc CocoDoc, segmentation bool, maskLoader func(objectKey string) ([]byte, error)) ([]YOLOLabelFile, []ExportWarning, error) {
+	categories := SortedCategories(doc)
+	catIdx := make(map[int]int, len(categories))
+	for index, category := range categories {
+		catIdx[category.ID] = index
+	}
+	annotations := GroupAnnotationsByImage(doc)
+	files := make([]YOLOLabelFile, 0, len(doc.Images))
+	warnings := make([]ExportWarning, 0)
+	for _, image := range doc.Images {
+		stem := ImageStem(image.FileName)
+		if stem == "" {
+			return nil, nil, fmt.Errorf("COCO image %d has an invalid filename", image.ID)
+		}
+		var data bytes.Buffer
+		if segmentation {
+			imageWarnings, err := WriteYOLOSegLabel(&data, image, annotations[image.ID], catIdx, maskLoader)
+			if err != nil {
+				return nil, nil, err
+			}
+			warnings = append(warnings, imageWarnings...)
+		} else if err := WriteYOLODetectionLabel(&data, image, annotations[image.ID], catIdx); err != nil {
+			return nil, nil, err
+		}
+		files = append(files, YOLOLabelFile{RelativePath: "labels/" + stem + ".txt", Data: append([]byte(nil), data.Bytes()...)})
+	}
+	return files, warnings, nil
+}
 
 // WriteYOLODetectionLabel writes a YOLO detection label file (`cls cx cy w h`,
 // normalized to [0,1] with 6 decimal places). Negative images produce an empty
@@ -241,11 +281,13 @@ type YOLOSplitDataYAMLInput struct {
 	Manifest string
 }
 
-// WriteYOLOSplitDataYAML writes a split-aware Ultralytics data.yaml. The
-// third argument accepts YOLOSplitDataYAMLInput. For callers that already have
-// three paths, it also accepts train as the third argument and val/test as the
-// optional fourth and fifth arguments. This keeps the export helper convenient
-// for both control-plane code and small tools while preserving the old helper.
+// WriteYOLOSplitDataYAML writes a split-aware Ultralytics data.yaml. An empty
+// or dot Path is omitted so Ultralytics resolves dataset paths beside the YAML
+// file. Explicit relative Path values are retained. The third argument accepts
+// YOLOSplitDataYAMLInput. For callers that already have three paths, it also
+// accepts train as the third argument and val/test as the optional fourth and
+// fifth arguments. This keeps the export helper convenient for both
+// control-plane code and small tools while preserving the old helper.
 func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, extra ...string) error {
 	spec := YOLOSplitDataYAMLInput{}
 	switch value := input.(type) {
@@ -267,8 +309,9 @@ func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, e
 	default:
 		return fmt.Errorf("unsupported split data yaml input %T", input)
 	}
-	if spec.Path == "" {
-		spec.Path = "."
+	spec.Path = strings.TrimSpace(spec.Path)
+	if spec.Path == "." {
+		spec.Path = ""
 	}
 	for name, value := range map[string]string{"path": spec.Path, "train": spec.Train, "val": spec.Val, "test": spec.Test, "manifest": spec.Manifest} {
 		if value == "" || value == "." {
@@ -288,14 +331,19 @@ func WriteYOLOSplitDataYAML(w io.Writer, categories []CocoCategory, input any, e
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: c.Name},
 		)
 	}
-	content := []*yaml.Node{
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "path"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Path},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "train"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Train},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "val"},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Val},
+	content := []*yaml.Node{}
+	if spec.Path != "" {
+		content = append(content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "path"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Path},
+		)
 	}
+	content = append(content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "train"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Train},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "val"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: spec.Val},
+	)
 	if spec.Test != "" {
 		content = append(content,
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "test"},

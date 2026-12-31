@@ -53,7 +53,7 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 	workerAPI := trainingTestWorkerRouter(testHandler)
 
 	dataset := createVerifiedTrainingDataset(t, scope, store)
-	recipe := []byte(fmt.Sprintf(`{"framework":"ultralytics","task_type":"yolo_detect","model_spec":"yolo11n","dataset_version_id":%q,"split":{"train":0.8,"val":0.1,"test":0.1,"seed":7},"hyperparameters":{"epochs":1,"batch":1,"imgsz":320,"optimizer":"auto","seed":7},"resources":{"gpu_count":1,"timeout_seconds":3600}}`, dataset.ID.String()))
+	recipe := []byte(fmt.Sprintf(`{"framework":"ultralytics","task_type":"yolo_detect","model_spec":"yolo11n","dataset_version_id":%q,"split":{"train":0.5,"val":0.5,"test":0,"seed":7},"hyperparameters":{"epochs":1,"batch":1,"imgsz":320,"optimizer":"auto","seed":7},"resources":{"gpu_count":1,"timeout_seconds":3600}}`, dataset.ID.String()))
 	preview, err := svc.Preflight(ctx, ws, pgUUIDInvalid(), recipe)
 	if err != nil || len(preview.Warnings) != 1 || preview.Warnings[0] != "no_online_worker" {
 		t.Fatalf("no-worker preflight = %+v, %v", preview, err)
@@ -84,6 +84,9 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 		t.Fatalf("stale recipe digest = %v, want conflict", err)
 	}
 	adjustedRecipe := bytes.Replace(recipe, []byte("\"epochs\":1"), []byte("\"epochs\":2"), 1)
+	if _, err = svc.ProposeJob(ctx, ws, actor, pgUUIDInvalid(), "member", service.TrainingProposalInput{Recipe: adjustedRecipe, Title: "Control plane test", OperationID: proposalOperationID}); !errors.Is(err, service.ErrTrainingConflict) {
+		t.Fatalf("changed recipe reused an operation ID: %v", err)
+	}
 	expectedDigest := proposal.RecipeDigest
 	job, err := svc.ConfirmJob(ctx, ws, proposal.ID, actor, proposal.Version, service.TrainingConfirmOptions{Recipe: adjustedRecipe, RecipeDigest: &expectedDigest})
 	if err != nil || job.Status != "queued" || job.TotalEpochs != 2 {
@@ -277,7 +280,7 @@ func TestTrainingFakeWorkerLifecyclePublishesVerifiedModelAndWorkspaceDeleteClea
 	completeTrainingFileHTTP(t, workerAPI, claim.JobID, claimResult.ExecutionToken, "TRAINING_REPORT.json", "report", reportBytes)
 	completeTrainingFileHTTP(t, workerAPI, claim.JobID, claimResult.ExecutionToken, output.RelativePath, output.Role, modelBytes)
 	manifest, err := svc.DatasetManifest(ctx, ws, claim.JobID, claimResult.ExecutionToken)
-	if err != nil || manifest.SplitManifestDigest != preview.SplitManifestDigest || len(manifest.Files) != 1 || manifest.Files[0].Split == "" {
+	if err != nil || manifest.SplitManifestDigest != preview.SplitManifestDigest || len(manifest.Files) != 4 || manifest.Files[0].Split == "" {
 		t.Fatalf("worker dataset manifest split = %+v, %v", manifest, err)
 	}
 	jobForCompletion, err := svc.Queries.GetTrainingJob(ctx, db.GetTrainingJobParams{WorkspaceID: ws, ID: claim.JobID})
@@ -722,20 +725,23 @@ func createVerifiedTrainingDataset(t *testing.T, scope assetTestScope, store *as
 	ctx := context.Background()
 	payload := []byte("synthetic reviewed dataset")
 	digest := digestBytes(payload)
-	sampleCount := int64(1)
+	sampleCount := int64(2)
 	size := int64(len(payload))
+	inputs := []service.AssetFileInput{
+		{RelativePath: "images/a.jpg", Role: "image", SizeBytes: &size, SHA256: digest},
+		{RelativePath: "images/b.jpg", Role: "image", SizeBytes: &size, SHA256: digest},
+		{RelativePath: "labels/a.txt", Role: "label", SizeBytes: &size, SHA256: digest},
+		{RelativePath: "labels/b.txt", Role: "label", SizeBytes: &size, SHA256: digest},
+		{RelativePath: "annotations/metadata.json", Role: "annotation", SizeBytes: &size, SHA256: digest},
+	}
 	assets := &service.AssetService{Queries: testHandler.Queries, TxStarter: testPool}
-	asset, version, err := assets.Register(ctx, parseUUID(scope.ws), parseUUID(scope.member), service.AssetCreateInput{Kind: "dataset", Name: "Training fixture dataset", OwnerID: scope.member, Version: service.AssetVersionInput{Label: "v1", SourceSummary: "Synthetic verified training fixture", Metadata: service.AssetMetadata{Format: "yolo", TaskType: "yolo_detect", Classes: []string{"object"}, SampleCount: &sampleCount}, Files: []service.AssetFileInput{{RelativePath: "dataset.json", Role: "dataset", SizeBytes: &size, SHA256: digest}}}})
+	asset, version, err := assets.Register(ctx, parseUUID(scope.ws), parseUUID(scope.member), service.AssetCreateInput{Kind: "dataset", Name: "Training fixture dataset", OwnerID: scope.member, Version: service.AssetVersionInput{Label: "v1", SourceSummary: "Synthetic verified training fixture", Metadata: service.AssetMetadata{Format: "yolo", TaskType: "yolo_detect", Classes: []string{"object"}, SampleCount: &sampleCount}, Files: inputs}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	transfer := &service.AssetTransferService{Queries: testHandler.Queries, TxStarter: testPool, Bytes: store, Policy: service.DefaultAssetStoragePolicy()}
-	receipt, err := transfer.StoreBytes(ctx, "training-test/"+uuid.NewString(), payload)
-	if err != nil {
-		t.Fatal(err)
-	}
 	files, err := testHandler.Queries.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: parseUUID(scope.ws), AssetID: asset.ID, VersionID: version.ID, PageLimit: 10})
-	if err != nil || len(files) != 1 {
+	if err != nil || len(files) != len(inputs) {
 		t.Fatalf("dataset files = %+v, %v", files, err)
 	}
 	tx, err := testPool.Begin(ctx)
@@ -744,11 +750,17 @@ func createVerifiedTrainingDataset(t *testing.T, scope assetTestScope, store *as
 	}
 	defer tx.Rollback(ctx)
 	q := testHandler.Queries.WithTx(tx)
-	if _, err = q.CreateAssetObjectReceipt(ctx, db.CreateAssetObjectReceiptParams{ID: dbid.NewV7(), WorkspaceID: parseUUID(scope.ws), AssetID: asset.ID, VersionID: version.ID, FileID: files[0].ID, StoreID: receipt.StoreID, ObjectKey: receipt.Key, SizeBytes: receipt.Size, Sha256: receipt.SHA256}); err != nil {
-		t.Fatal(err)
-	}
-	if err = q.VerifyAssetFile(ctx, db.VerifyAssetFileParams{WorkspaceID: parseUUID(scope.ws), ID: files[0].ID, SizeBytes: pgInt64(receipt.Size), Sha256: pgText(receipt.SHA256)}); err != nil {
-		t.Fatal(err)
+	for _, file := range files {
+		receipt, err := transfer.StoreBytes(ctx, "training-test/"+uuid.NewString(), payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = q.CreateAssetObjectReceipt(ctx, db.CreateAssetObjectReceiptParams{ID: dbid.NewV7(), WorkspaceID: parseUUID(scope.ws), AssetID: asset.ID, VersionID: version.ID, FileID: file.ID, StoreID: receipt.StoreID, ObjectKey: receipt.Key, SizeBytes: receipt.Size, Sha256: receipt.SHA256}); err != nil {
+			t.Fatal(err)
+		}
+		if err = q.VerifyAssetFile(ctx, db.VerifyAssetFileParams{WorkspaceID: parseUUID(scope.ws), ID: file.ID, SizeBytes: pgInt64(receipt.Size), Sha256: pgText(receipt.SHA256)}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	verified, err := service.RefreshAssetManifest(ctx, q, version)
 	if err != nil || !verified.ManifestDigest.Valid {
@@ -814,6 +826,62 @@ func trainingWorkerAuthStatus(h *Handler, id pgtype.UUID, generation int32, toke
 		w.WriteHeader(http.StatusNoContent)
 	})).ServeHTTP(response, req)
 	return response.Code
+}
+
+func TestTrainingWorkerAuthRejectsMissingWorkerIdentityAsUnauthorized(t *testing.T) {
+	h := &Handler{Training: &service.TrainingService{}}
+	validID := uuid.NewString()
+	for _, testCase := range []struct {
+		name          string
+		id            string
+		gen           string
+		authorization string
+	}{
+		{name: "missing worker id"},
+		{name: "malformed worker id", id: "not-a-uuid"},
+		{name: "missing generation", id: validID, authorization: "Bearer token"},
+		{name: "missing bearer token", id: validID, gen: "1"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/api/training-workers/v1/pretrained/manifest", nil)
+			if testCase.id != "" {
+				request.Header.Set("X-Training-Worker-ID", testCase.id)
+			}
+			if testCase.gen != "" {
+				request.Header.Set("X-Training-Worker-Generation", testCase.gen)
+			}
+			if testCase.authorization != "" {
+				request.Header.Set("Authorization", testCase.authorization)
+			}
+			response := httptest.NewRecorder()
+			called := false
+			h.TrainingWorkerAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "training_unauthorized") {
+				t.Fatalf("auth response = %d %s, want 401 training_unauthorized", response.Code, response.Body.String())
+			}
+			if called {
+				t.Fatal("pretrained handler ran before worker authentication")
+			}
+		})
+	}
+}
+
+func TestTrainingWorkerAuthRejectsGenerationInt32Overflow(t *testing.T) {
+	h := &Handler{Training: &service.TrainingService{}}
+	request := httptest.NewRequest(http.MethodGet, "/api/training-workers/v1/pretrained/manifest", nil)
+	request.Header.Set("X-Training-Worker-ID", uuid.NewString())
+	request.Header.Set("X-Training-Worker-Generation", "4294967297")
+	request.Header.Set("Authorization", "Bearer token")
+	response := httptest.NewRecorder()
+	called := false
+	h.TrainingWorkerAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "training_unauthorized") {
+		t.Fatalf("overflow generation response = %d %s, want 401 training_unauthorized", response.Code, response.Body.String())
+	}
+	if called {
+		t.Fatal("pretrained handler ran with an overflowing token generation")
+	}
 }
 
 func trainingExecutionAuthStatus(h *Handler, jobID pgtype.UUID, token string) int {

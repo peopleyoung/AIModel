@@ -22,6 +22,7 @@ const (
 var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"dataset_processing_job":             workspaceDelete,
 	"training_worker":                    workspaceDelete,
+	"training_worker_onboarding":         workspaceDelete,
 	"training_job":                       workspaceDelete,
 	"training_job_metric":                workspaceDelete,
 	"training_job_log":                   workspaceDelete,
@@ -136,6 +137,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"retired_multica_session":            workspaceDeleteArchive,
 	"agent_mcp_server":                   workspaceDelete,
 	"workspace_model":                    workspaceDelete,
+	"workspace_model_channel":            workspaceDelete,
 	"workspace_mcp_server":               workspaceDelete,
 	"notification_preference":            workspaceDelete,
 	"personal_access_token":              workspaceDeleteKeep,

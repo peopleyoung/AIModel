@@ -11,7 +11,18 @@ export const ModelCapabilitiesSchema = z.object({
   image_input: z.boolean().default(false),
 });
 
+export const WorkspaceModelChannelSchema = z.object({
+  id: z.string().min(1), name: z.string().min(1), base_url: z.string().min(1),
+  has_api_key: z.boolean().default(false),
+});
+
+export const ChannelDiscoverySchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), models: z.array(z.string().trim().min(1)) }),
+  z.object({ ok: z.literal(false), error_code: z.enum(["auth_failed", "network_error", "invalid_response", "unknown"]).catch("unknown") }),
+]);
+
 export const WorkspaceModelSchema = z.object({
+  channel_id: z.string().min(1).default(""),
   id: z.string().min(1), name: z.string(), base_url: z.string(), model: z.string(),
   purpose: z.enum(["chat", "embedding", "unknown"]).catch("unknown").default("chat"),
   has_api_key: z.boolean().default(false), capabilities: ModelCapabilitiesSchema,

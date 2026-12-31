@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { setApiInstance } from "@multica/core/api";
 import { trainingKeys } from "@multica/core/api/training-queries";
 import type { ApiClient } from "@multica/core/api/client";
@@ -9,9 +9,9 @@ import { renderWithI18n } from "../test/i18n";
 import { safeReportUrl, TrainingPage } from "./training-page";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
-vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ trainingJob: (id: string) => `/training/${id}`, assetDetail: (assetId: string, versionId: string) => `/assets/${assetId}?version=${versionId}` }) }));
+vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ training: () => "/training", trainingJob: (id: string) => `/training/${id}`, assetDetail: (assetId: string, versionId: string) => `/assets/${assetId}?version=${versionId}` }) }));
 vi.mock("../layout/collection-page", () => ({ CollectionPageHeader: () => null }));
-vi.mock("../navigation", () => ({ AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
+vi.mock("../navigation", () => ({ AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>, useNavigation: () => ({ push: vi.fn() }) }));
 
 const jobId = "00000000-0000-4000-8000-000000000031";
 const job = TrainingJobSchema.parse({ id: jobId, workspace_id: "workspace-1", version: 5, status: "running", title: "Validation run", recipe: defaultTrainingRecipe("00000000-0000-4000-8000-000000000032"), dataset_name: "Dataset", dataset_version_id: "00000000-0000-4000-8000-000000000032" });
@@ -37,8 +37,9 @@ describe("TrainingPage", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const view = renderWithI18n(<QueryClientProvider client={client}><TrainingPage jobId={jobId} /></QueryClientProvider>);
 
+    await waitFor(() => expect(screen.getByRole("img", { name: "train/loss" })).toBeVisible());
+    fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
     await waitFor(() => expect(screen.getByText(new RegExp(attackText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeVisible());
-    expect(screen.getByRole("img", { name: "train/loss" })).toBeVisible();
     expect(view.container.querySelector("pre img")).toBeNull();
     expect(view.container.querySelector("pre")?.textContent).toContain(attackText);
   });
@@ -70,7 +71,8 @@ describe("TrainingPage", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     renderWithI18n(<QueryClientProvider client={client}><TrainingPage jobId={jobId} /></QueryClientProvider>);
 
-    await waitFor(() => expect(screen.getByText(/succeeded/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Succeeded")).toBeVisible());
+    fireEvent.click(screen.getByRole("tab", { name: "Artifacts & recipe" }));
     expect(screen.queryByRole("link", { name: "View report" })).not.toBeInTheDocument();
     expect(client.getQueryCache().find({ queryKey: trainingKeys.workers("workspace-1") })?.options).toHaveProperty("refetchInterval", false);
     expect(client.getQueryCache().find({ queryKey: trainingKeys.sequence("workspace-1", jobId, "metrics") })?.options).toHaveProperty("refetchInterval", false);

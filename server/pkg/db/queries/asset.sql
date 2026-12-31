@@ -52,6 +52,13 @@ AND NOT (id=ANY(sqlc.arg(keep_ids)::uuid[]));
 INSERT INTO asset_location (id,workspace_id,asset_id,version_id,kind,reference_id,node,path,description)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
 
+-- name: InsertAssetIssueLocation :exec
+INSERT INTO asset_location (id,workspace_id,asset_id,version_id,kind,reference_id,node,path,description,availability)
+VALUES ($1,$2,$3,$4,'issue',$5,'','',$6,'available')
+ON CONFLICT (workspace_id,asset_id,version_id,reference_id,description)
+  WHERE kind = 'issue' AND reference_id IS NOT NULL AND (description LIKE 'input:%' OR description LIKE 'output:%')
+DO NOTHING;
+
 -- name: ListAssetLocations :many
 SELECT l.*, (l.reference_id IS NULL OR EXISTS (
  SELECT 1 FROM issue i WHERE l.kind='issue' AND i.id=l.reference_id AND i.workspace_id=l.workspace_id
@@ -61,7 +68,11 @@ SELECT l.*, (l.reference_id IS NULL OR EXISTS (
 FROM asset_location l WHERE l.workspace_id=$1 AND l.asset_id=$2 AND l.version_id=$3 ORDER BY l.id;
 
 -- name: DeleteAssetDraftLocations :exec
-DELETE FROM asset_location WHERE workspace_id=$1 AND asset_id=$2 AND version_id=$3;
+DELETE FROM asset_location
+WHERE workspace_id=$1
+  AND asset_id=$2
+  AND version_id=$3
+  AND NOT (kind = 'issue' AND (description LIKE 'input:%' OR description LIKE 'output:%'));
 
 -- name: CreateAssetRelation :exec
 INSERT INTO asset_relation (id,workspace_id,asset_id,version_id,source_version_id,kind) VALUES ($1,$2,$3,$4,$5,$6);

@@ -1,9 +1,9 @@
 import * as training from "./training-schemas";
 import { AssetTrainingCapabilitiesSchema, AssetTrainingApprovalSchema, AssetTrainingRunSchema, AssetEvaluationsSchema, assetTrainingSpecBody, type AssetTrainingCapabilities, type AssetTrainingApproval, type AssetTrainingRun, type AssetEvaluations, type AssetTrainingSpec } from "./asset-training-schemas";
 import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetDatasetExportDownloadSchema, AssetAttachmentPreviewSchema, type AssetAttachmentPreview, type AssetStorage, type AssetUpload, type AssetDownload, type AssetDatasetExportDownload } from "./asset-transfer-schemas";
-import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, assetPageSchema } from "./asset-schemas";
+import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, AssetWorkflowResponseSchema, IssueAssetsResponseSchema, CreateAssetCollaborationIssueResponseSchema, assetPageSchema } from "./asset-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
-import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat } from "../assets/types";
+import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat, AssetWorkflowResponse, IssueAssetsResponse, CreateAssetCollaborationIssueInput, CreateAssetCollaborationIssueResponse } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
 import {
   agentCapabilityPolicySchema,
@@ -48,9 +48,9 @@ import {
   type WorkspaceMcpToolPin,
   type WorkspaceMcpToolRisk,
 } from "../annotations";
-import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
-import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
-import type { ZodType } from "zod";
+import { WorkspaceModelChannelSchema, ChannelDiscoverySchema, WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
+import type { WorkspaceModelChannel, BatchModelInput, ChannelInput, WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
+import type { z, ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
@@ -1054,11 +1054,45 @@ export class ApiClient {
     if (projectId) query.set("project_id", projectId);
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets?${query}`, training.TrainingDatasetsSchema);
   }
+  async deriveYOLOTrainingDataset(wsId: string, assetId: string, versionId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/derive-yolo`, training.TrainingDatasetSchema, { method: "POST" });
+  }
   async listTrainingWorkers(wsId: string) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers`, training.TrainingWorkersSchema);
   }
-  async getTrainingWorker(wsId: string, workerId: string) {
-    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}`, training.TrainingWorkerSchema);
+  async getTrainingWorker(wsId: string, workerId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/${encodeURIComponent(workerId)}`, training.TrainingWorkerSchema, signal ? { signal } : undefined);
+  }
+  async trainingWorkerOnboardingConfig(wsId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/config`, training.TrainingWorkerOnboardingConfigSchema, signal ? { signal } : undefined);
+  }
+  async listTrainingWorkerOnboardings(wsId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding`, training.TrainingWorkerOnboardingsSchema, signal ? { signal } : undefined);
+  }
+  async createTrainingWorkerOnboarding(wsId: string, input: training.TrainingWorkerOnboardingInput, signal?: AbortSignal) {
+    const body = {
+      mode: input.mode,
+      ...(input.targetHost !== undefined ? { target_host: input.targetHost } : {}),
+      ...(input.targetPort !== undefined ? { target_port: input.targetPort } : {}),
+      ...(input.nodeName !== undefined ? { node_name: input.nodeName } : {}),
+      ...(input.labels !== undefined ? { labels: input.labels } : {}),
+      ...(input.maxParallelJobs !== undefined ? { max_parallel_jobs: input.maxParallelJobs } : {}),
+      ...(input.sshUser !== undefined ? { ssh_user: input.sshUser } : {}),
+      ...(input.sshPassword !== undefined ? { ssh_password: input.sshPassword } : {}),
+      ...(input.sshPrivateKey !== undefined ? { ssh_private_key: input.sshPrivateKey } : {}),
+      ...(input.sshPrivateKeyPassphrase !== undefined ? { ssh_private_key_passphrase: input.sshPrivateKeyPassphrase } : {}),
+      ...(input.mode === "ssh" ? { trust_on_first_use: true } : {}),
+    };
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding`, training.TrainingWorkerOnboardingSchema, { method: "POST", body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+  }
+  async getTrainingWorkerOnboarding(wsId: string, onboardingId: string, signal?: AbortSignal) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}`, training.TrainingWorkerOnboardingSchema, signal ? { signal } : undefined);
+  }
+  async deleteTrainingWorkerOnboarding(wsId: string, onboardingId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}`, training.TrainingWorkerOnboardingDeleteSchema, { method: "DELETE" });
+  }
+  async cancelTrainingWorkerOnboarding(wsId: string, onboardingId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}/cancel`, training.TrainingWorkerOnboardingSchema, { method: "POST" });
   }
   private async trainingCredential(path: string, body?: training.TrainingWorkerRegistration) {
     const raw = await this.fetch<unknown>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
@@ -1102,8 +1136,12 @@ export class ApiClient {
   async decideTrainingCancellation(wsId: string, jobId: string, proposalId: string, action: "confirm" | "reject", version: number) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs/${encodeURIComponent(jobId)}/cancel-proposals/${encodeURIComponent(proposalId)}/${action}`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ version }) });
   }
-  async createTrainingProposal(wsId: string, input: training.TrainingProposalInput) {
-    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs`, training.TrainingJobSchema, { method: "POST", body: JSON.stringify({ ...input, recipe: training.TrainingRecipeSchema.parse(input.recipe), auto_queue: false }) });
+  async createTrainingProposal(wsId: string, input: Omit<training.TrainingProposalInput, "auto_queue">) {
+    const { title, operation_id, chat_session_id, issue_id } = input;
+    const recipe = training.TrainingRecipeSchema.parse(input.recipe);
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/jobs`, training.TrainingJobSchema, {
+      method: "POST", body: JSON.stringify({ title, operation_id, chat_session_id, issue_id, recipe }),
+    });
   }
   async createDatasetTraining(wsId: string, assetId: string, versionId: string, input: training.TrainingProposalInput) {
     const recipe = training.TrainingRecipeSchema.parse(input.recipe);
@@ -3185,13 +3223,64 @@ export class ApiClient {
    * transport only — the stored entries are write-only server-side, so there
    * is nothing here to redact.
    */
-  async listAssets(wsId: string, filters: AssetFilters = {}, cursor = ""): Promise<AssetList> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor)}`);
+  async listAssets(wsId: string, filters: AssetFilters = {}, cursor = "", limit = 20): Promise<AssetList> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor, limit)}`);
     return parseWithFallback<AssetList>(raw, AssetListSchema, { items: [], nextCursor: "", appliedFilters: {} }, { endpoint: "GET assets" });
   }
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async getAssetWorkflow(
+    wsId: string,
+    id: string,
+    versionId = "",
+    opts?: { lineageDepth?: number; activityLimit?: number },
+  ): Promise<AssetWorkflowResponse | null> {
+    const params = new URLSearchParams();
+    if (versionId) params.set("version_id", versionId);
+    if (opts?.lineageDepth !== undefined) params.set("lineage_depth", String(opts.lineageDepth));
+    if (opts?.activityLimit !== undefined) params.set("activity_limit", String(opts.activityLimit));
+    const qs = params.size ? `?${params}` : "";
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}/workflow${qs}`);
+    return parseWithFallback<AssetWorkflowResponse | null>(raw, AssetWorkflowResponseSchema, null, { endpoint: "GET asset workflow" });
+  }
+  async createAssetCollaborationIssue(
+    wsId: string,
+    assetId: string,
+    input: CreateAssetCollaborationIssueInput,
+  ): Promise<CreateAssetCollaborationIssueResponse | null> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/collaboration-issues`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          version_id: input.versionId ?? "",
+          flow_template: input.flowTemplate,
+          title: input.title,
+          description: input.description ?? null,
+          status: input.status ?? "todo",
+          priority: input.priority ?? "none",
+          assignee_type: input.assigneeType ?? null,
+          assignee_id: input.assigneeId ?? null,
+          parent_issue_id: input.parentIssueId ?? null,
+          project_id: input.projectId ?? null,
+          stage: input.stage ?? null,
+          label_ids: input.labelIds ?? [],
+          allow_duplicate: input.allowDuplicate ?? false,
+        }),
+      },
+    );
+    return parseWithFallback<CreateAssetCollaborationIssueResponse | null>(
+      raw,
+      CreateAssetCollaborationIssueResponseSchema,
+      null,
+      { endpoint: "POST asset collaboration issue" },
+    );
+  }
+  async getIssueAssets(issueId: string): Promise<IssueAssetsResponse | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/assets`);
+    return parseWithFallback<IssueAssetsResponse | null>(raw, IssueAssetsResponseSchema, null, { endpoint: "GET issue assets" });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({
@@ -3903,6 +3992,44 @@ export class ApiClient {
     const out = parseWithFallback<PublishAnnotatedVersionResult | null>(raw, publishAnnotatedVersionSchema.nullable(), null, { endpoint });
     if (!out) throw new Error("Invalid publish annotated version response");
     return out;
+  }
+
+  async listWorkspaceModelChannels(wsId: string) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const channels = parseWithFallback<WorkspaceModelChannel[] | null>(raw, WorkspaceModelChannelSchema.array(), null, { endpoint });
+    if (!channels) throw new Error("Invalid channel list");
+    return channels;
+  }
+
+  async saveWorkspaceModelChannel(wsId: string, input: ChannelInput, id?: string) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels${id ? `/${encodeURIComponent(id)}` : ""}`;
+    const raw = await this.fetch<unknown>(endpoint, { method: id ? "PUT" : "POST", body: JSON.stringify(input) });
+    const channel = parseWithFallback<WorkspaceModelChannel | null>(raw, WorkspaceModelChannelSchema, null, { endpoint });
+    if (!channel) throw new Error("Invalid saved channel");
+    return channel;
+  }
+
+  async deleteWorkspaceModelChannel(wsId: string, id: string) {
+    await this.fetch(`/api/workspaces/${wsId}/model-channels/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async discoverWorkspaceModels(wsId: string, channelId: string, signal: AbortSignal) {
+    const endpoint = `/api/workspaces/${wsId}/model-channels/${encodeURIComponent(channelId)}/discover`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", signal });
+    const result = parseWithFallback<z.infer<typeof ChannelDiscoverySchema> | null>(raw, ChannelDiscoverySchema, null, { endpoint });
+    if (!result) throw new Error("Invalid model discovery response");
+    return result;
+  }
+
+  async batchCreateWorkspaceModels(wsId: string, input: BatchModelInput) {
+    const endpoint = `/api/workspaces/${wsId}/models/batch`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    const models = parseWithFallback<WorkspaceModel[] | null>(raw, WorkspaceModelSchema.array().length(input.model_ids.length), null, { endpoint });
+    if (!models || models.some((m) => m.channel_id !== input.channel_id || m.purpose !== input.purpose)) {
+      throw new Error("Invalid batch model response");
+    }
+    return models;
   }
 
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {

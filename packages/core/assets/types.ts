@@ -1,6 +1,32 @@
 import type { z } from "zod";
-import type { AssetSchema, AssetVersionSchema, AssetDetailSchema, AssetRecordSchema, AssetMetadataSchema,
-  AssetLocationSchema, AssetFileSchema, AssetFileBucketSchema, AssetFilesSummarySchema, AssetRelationSchema, AssetListSchema, DatasetExportFormat, DatasetExportInfoSchema } from "../api/asset-schemas";
+import type {
+  AssetSchema,
+  AssetVersionSchema,
+  AssetDetailSchema,
+  AssetRecordSchema,
+  AssetMetadataSchema,
+  AssetLocationSchema,
+  AssetFileSchema,
+  AssetFileBucketSchema,
+  AssetFilesSummarySchema,
+  AssetRelationSchema,
+  AssetListSchema,
+  DatasetExportFormat,
+  DatasetExportInfoSchema,
+  AssetLinkedIssueRefSchema,
+  AssetLinkedIssueSummarySchema,
+  AssetLineageNodeSchema,
+  AssetLineageEdgeSchema,
+  AssetLineageGraphSchema,
+  WorkflowOutputAssetRefSchema,
+  WorkflowLinkedIssueSchema,
+  WorkflowActivityItemSchema,
+  AssetEvaluationSummarySchema,
+  AssetWorkflowResponseSchema,
+  IssueLinkedAssetItemSchema,
+  IssueAssetsResponseSchema,
+  CreateAssetCollaborationIssueResponseSchema,
+} from "../api/asset-schemas";
 export type { DatasetExportFormat };
 export type DatasetExportInfo = z.infer<typeof DatasetExportInfoSchema>;
 export type Asset = z.infer<typeof AssetSchema>;
@@ -14,6 +40,35 @@ export type AssetFileBucket = z.infer<typeof AssetFileBucketSchema>;
 export type AssetFilesSummary = z.infer<typeof AssetFilesSummarySchema>;
 export type AssetRelation = z.infer<typeof AssetRelationSchema>;
 export type AssetList = z.infer<typeof AssetListSchema>;
+export type AssetLinkedIssueRef = z.infer<typeof AssetLinkedIssueRefSchema>;
+export type AssetLinkedIssueSummary = z.infer<typeof AssetLinkedIssueSummarySchema>;
+export type AssetLineageNode = z.infer<typeof AssetLineageNodeSchema>;
+export type AssetLineageEdge = z.infer<typeof AssetLineageEdgeSchema>;
+export type AssetLineageGraph = z.infer<typeof AssetLineageGraphSchema>;
+export type WorkflowOutputAssetRef = z.infer<typeof WorkflowOutputAssetRefSchema>;
+export type WorkflowLinkedIssue = z.infer<typeof WorkflowLinkedIssueSchema>;
+export type WorkflowActivityItem = z.infer<typeof WorkflowActivityItemSchema>;
+export type AssetEvaluationSummary = z.infer<typeof AssetEvaluationSummarySchema>;
+export type AssetWorkflowResponse = z.infer<typeof AssetWorkflowResponseSchema>;
+export type IssueLinkedAssetItem = z.infer<typeof IssueLinkedAssetItemSchema>;
+export type IssueAssetsResponse = z.infer<typeof IssueAssetsResponseSchema>;
+export type CreateAssetCollaborationIssueResponse = z.infer<typeof CreateAssetCollaborationIssueResponseSchema>;
+export type CollaborationFlowTemplate = "process" | "annotate" | "train" | "eval" | "convert" | "preannotate" | "custom";
+export interface CreateAssetCollaborationIssueInput {
+  versionId?: string;
+  flowTemplate: CollaborationFlowTemplate;
+  title: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  assigneeType?: string | null;
+  assigneeId?: string | null;
+  parentIssueId?: string | null;
+  projectId?: string | null;
+  stage?: number | null;
+  labelIds?: string[];
+  allowDuplicate?: boolean;
+}
 export interface AssetPage<T> { items: T[]; nextCursor: string }
 export interface AssetFileFilters {
   role?: string;
@@ -24,6 +79,7 @@ export type AssetThumbnailWidth = 128 | 256 | 512;
 export interface AssetFilters {
   search?: string; kind?: string; publication?: string; format?: string; framework?: string; taskType?: string;
   verification?: string; review?: string; projectId?: string; tag?: string; sort?: string;
+  issueId?: string; issueStatus?: string; issueStatusCategory?: string; assigneeId?: string; hasLinkedIssue?: string;
 }
 export interface AssetFileInput { relativePath: string; role: string; sizeBytes: number | null; sha256: string; contentType: string }
 export interface AssetLocationInput { kind: string; referenceId: string; node: string; path: string; description: string }
@@ -38,11 +94,24 @@ export interface AssetCreateInput {
 export const emptyAssetMetadata: AssetMetadata = {
   format: "", framework: "", taskType: "", sampleCount: null, classes: [], split: "", baseModel: "", metrics: {}, evaluationContext: "",
 };
+export function isManagedIssueLocation(loc: { kind?: string | null; description?: string | null }): boolean {
+  if (loc.kind !== "issue") return false;
+  const desc = (loc.description ?? "").trim();
+  return desc.startsWith("input:") || desc.startsWith("output:");
+}
+const ASSET_FILTER_API_KEYS: Partial<Record<keyof AssetFilters, string>> = {
+  taskType: "task_type",
+  projectId: "project_id",
+  issueId: "issue_id",
+  issueStatus: "issue_status",
+  issueStatusCategory: "issue_status_category",
+  assigneeId: "assignee_id",
+  hasLinkedIssue: "has_linked_issue",
+};
 export function assetQueryParams(filters: AssetFilters = {}, cursor = "", limit = 20) {
   const params = new URLSearchParams();
-  const mapping = { taskType: "task_type", projectId: "project_id" };
   for (const [key, value] of Object.entries(filters)) if (value) {
-    const apiKey = key === "taskType" ? mapping.taskType : key === "projectId" ? mapping.projectId : key;
+    const apiKey = ASSET_FILTER_API_KEYS[key as keyof AssetFilters] ?? key;
     params.set(apiKey, value);
   }
   if (cursor) params.set("cursor", cursor);

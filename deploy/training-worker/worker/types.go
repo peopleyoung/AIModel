@@ -97,6 +97,8 @@ type GPU struct {
 }
 
 type Hardware struct {
+	ComputeType      string   `json:"compute_type,omitempty"`
+	CPUCount         int32    `json:"cpu_count,omitempty"`
 	OrderedIndices   []int32  `json:"ordered_indices"`
 	AvailableIndices []int32  `json:"available_indices,omitempty"`
 	GPUs             []GPU    `json:"gpus"`
