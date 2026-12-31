@@ -1,5 +1,7 @@
 "use client";
 
+import { usePagedRows } from "../../../common/pagination";
+import { displayText, policyEditor } from "../../../common/display-text";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -173,7 +175,7 @@ export function AgentCapabilityPolicyTab({
       status: auditStatus === "all" ? undefined : auditStatus,
       server_name: auditServer.trim() || undefined,
       tool_name: auditTool.trim() || undefined,
-      limit: 100,
+      limit: 200,
     }),
     enabled: Boolean(workspaceId && agentId && subTab === "audit"),
   });
@@ -424,7 +426,9 @@ export function AgentCapabilityPolicyTab({
     }
   };
 
-  const auditItems = auditQuery.data ?? [];
+  const sourceView = policyEditor(rawSource);
+  const auditPage = usePagedRows(auditQuery.data ?? [], JSON.stringify([agentId, auditStatus, auditServer, auditTool]));
+  const auditItems = auditPage.items;
 
   const projectItems = useMemo(
     () => [
@@ -445,14 +449,14 @@ export function AgentCapabilityPolicyTab({
   const auditStatusItems = useMemo(
     () => [
       { value: "all", label: t(($) => $.capability_policies.audit_status_all) },
-      { value: "allowed", label: "allowed" },
-      { value: "denied_policy", label: "denied_policy" },
-      { value: "denied_schema", label: "denied_schema" },
-      { value: "denied_drift", label: "denied_drift" },
-      { value: "denied_limit", label: "denied_limit" },
-      { value: "denied_claim", label: "denied_claim" },
-      { value: "credential_revoked", label: "credential_revoked" },
-      { value: "upstream_error", label: "upstream_error" },
+      { value: "allowed", label: t($ => $.capability_policies.audit_states.allowed) },
+      { value: "denied_policy", label: t($ => $.capability_policies.audit_states.denied_policy) },
+      { value: "denied_schema", label: t($ => $.capability_policies.audit_states.denied_schema) },
+      { value: "denied_drift", label: t($ => $.capability_policies.audit_states.denied_drift) },
+      { value: "denied_limit", label: t($ => $.capability_policies.audit_states.denied_limit) },
+      { value: "denied_claim", label: t($ => $.capability_policies.audit_states.denied_claim) },
+      { value: "credential_revoked", label: t($ => $.capability_policies.audit_states.credential_revoked) },
+      { value: "upstream_error", label: t($ => $.capability_policies.audit_states.upstream_error) },
     ],
     [t],
   );
@@ -585,7 +589,7 @@ export function AgentCapabilityPolicyTab({
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {universalTools.map((tool) => (
-                <Badge key={tool.name} variant="secondary" className="font-mono text-xs" title={tool.description}>
+                <Badge key={tool.name} variant="secondary" className="font-mono text-xs" title={displayText(tool.description)}>
                   {tool.name}
                 </Badge>
               ))}
@@ -845,10 +849,10 @@ export function AgentCapabilityPolicyTab({
             </div>
 
             <Textarea
-              value={rawSource}
+              value={sourceView.text}
               readOnly={!canEdit}
               onChange={(e) => {
-                setRawSource(e.target.value);
+                setRawSource(sourceView.restore(e.target.value));
                 setValidation(null);
               }}
               rows={16}
@@ -872,8 +876,7 @@ export function AgentCapabilityPolicyTab({
                       <p className="font-medium">{t(($) => $.capability_policies.validation_passed)}</p>
                       <p className="font-mono text-xs opacity-80">
                         {t(($) => $.capability_policies.validation_summary, {
-                          policyId: validation.policy?.policy_id ?? "",
-                          sha: validation.content_sha256.slice(0, 19),
+                          policyId: displayText(validation.policy?.policy_id),
                           builtinCount: validation.policy?.allowed_builtin_tools?.length ?? 0,
                           customCount:
                             validation.policy?.allowed_custom_tools?.reduce(
@@ -899,7 +902,7 @@ export function AgentCapabilityPolicyTab({
                         <li key={`${err.path}-${err.line}-${i}`}>
                           {err.line > 0 ? `L${err.line}:${err.column} ` : ""}
                           {err.path ? `[${err.path}] ` : ""}
-                          {err.message}
+                          {displayText(err.message)}
                         </li>
                       ))}
                     </ul>
@@ -958,7 +961,7 @@ export function AgentCapabilityPolicyTab({
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-body font-medium">{`v${ver.version_num}`}</span>
-                          <span className="truncate text-body">{ver.title || ver.compiled.policy_id}</span>
+                          <span className="truncate text-body">{displayText(ver.title || ver.compiled.policy_id)}</span>
                           {isCurrent && (
                             <Badge variant="default">
                               {t(($) => $.capability_policies.version_current_badge)}
@@ -971,7 +974,7 @@ export function AgentCapabilityPolicyTab({
                           </Badge>
                         </div>
                         <p className="font-mono text-xs text-muted-foreground">
-                          {ver.content_sha256.slice(0, 19)} · {ver.source_format.toUpperCase()}
+                          {ver.source_format.toUpperCase()}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1101,8 +1104,8 @@ export function AgentCapabilityPolicyTab({
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-muted-foreground">
                         {item.created_at ? new Date(item.created_at).toLocaleString() : "-"}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono">{item.server_name}</td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono font-medium">{item.tool_name}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono">{displayText(item.server_name)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono font-medium">{displayText(item.tool_name)}</td>
                       <td className="whitespace-nowrap px-3 py-2">
                         <Badge
                           variant={item.status === "allowed" ? "secondary" : "destructive"}
@@ -1111,20 +1114,21 @@ export function AgentCapabilityPolicyTab({
                           {item.status !== "allowed" && (
                             <ShieldAlert className="mr-1 h-3 w-3" aria-hidden="true" />
                           )}
-                          {item.status}
+                          {auditStatusItems.find(entry => entry.value === item.status)?.label ?? "—"}
                         </Badge>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-muted-foreground">
                         {`${item.duration_ms}ms`}
                       </td>
-                      <td className="max-w-xs truncate px-3 py-2 font-mono text-muted-foreground" title={item.arguments_preview || item.error_code}>
-                        {item.error_code ? `${item.error_code} ` : ""}
-                        {item.arguments_preview}
+                      <td className="max-w-xs truncate px-3 py-2 font-mono text-muted-foreground" title={displayText(item.arguments_preview || item.error_code)}>
+                        {item.error_code ? `${displayText(item.error_code)} ` : ""}
+                        {displayText(item.arguments_preview)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {auditPage.controls}
             </div>
           )}
         </section>
@@ -1139,7 +1143,7 @@ export function AgentCapabilityPolicyTab({
             <AlertDialogTitle>{t(($) => $.capability_policies.deprecate_title)}</AlertDialogTitle>
             <AlertDialogDescription>
               {t(($) => $.capability_policies.deprecate_description, {
-                policyId: deprecateTarget?.compiled.policy_id ?? "",
+                policyId: displayText(deprecateTarget?.compiled.policy_id),
                 version: deprecateTarget?.version_num ?? 0,
               })}
             </AlertDialogDescription>

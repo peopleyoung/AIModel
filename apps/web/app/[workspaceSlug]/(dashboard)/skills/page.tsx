@@ -1,1 +1,7 @@
-export { SkillsPage as default } from "@multica/views/skills";
+"use client";
+
+import { AgentListRedirect } from "@multica/views/agents";
+
+export default function Page() {
+  return <AgentListRedirect tab="skills" />;
+}

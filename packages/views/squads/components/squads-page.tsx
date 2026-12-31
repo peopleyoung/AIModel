@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentHubHeader } from "../../agents/components/agent-hub-header";
+import { usePagedRows } from "../../common/pagination";
 import { useMemo, useState } from "react";
 import {
   ArrowDown,
@@ -85,7 +87,6 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";
 import { useIntentNavigate, useRowLink } from "../../navigation";
 import {
-  CollectionPageHeader,
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
@@ -868,7 +869,7 @@ export function SquadsPage() {
     return [...m.values()];
   }, [scopeRows, membersById]);
 
-  const rows = useMemo<Squad[]>(() => {
+  const matchingRows = useMemo<Squad[]>(() => {
     const inScope = scopeRows.filter((s) => {
       if (filters.leaders.length > 0 && !filters.leaders.includes(s.leader_id)) {
         return false;
@@ -898,6 +899,7 @@ export function SquadsPage() {
     });
     return sorted;
   }, [scopeRows, filters, sortField, sortDirection]);
+  const { items: rows, controls: pagination } = usePagedRows(matchingRows, JSON.stringify([wsId, scope, filters, sortField, sortDirection]));
 
   // Reserve the row-actions (kebab) track when the current user can manage at
   // least one visible squad. Workspace admins manage all squads; a regular
@@ -911,7 +913,7 @@ export function SquadsPage() {
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">
-      <CollectionPageHeader
+      <AgentHubHeader
         icon={Users}
         title={t(($) => $.page.title)}
         count={squads.length}
@@ -951,7 +953,7 @@ export function SquadsPage() {
             onClearFilters={clearFilters}
             leaderOptions={leaderOptions}
             creatorOptions={creatorOptions}
-            visibleCount={rows.length}
+            visibleCount={matchingRows.length}
             totalCount={scopeRows.length}
             sortField={sortField}
             sortDirection={sortDirection}
@@ -1028,6 +1030,7 @@ export function SquadsPage() {
               )}
             </ListGrid>
           </div>
+        {pagination}
         </>
       )}
     </div>

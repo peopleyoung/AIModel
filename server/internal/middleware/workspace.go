@@ -159,25 +159,30 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // (fallback), validates membership, and injects the member and workspace ID
 // into the request context.
 func RequireWorkspaceMember(queries *db.Queries) func(http.Handler) http.Handler {
-	return buildMiddleware(queries, resolveWorkspaceUUID(queries), nil)
+	return buildMiddleware(queries, resolveWorkspaceUUID(queries), nil, http.StatusNotFound)
 }
 
 // RequireWorkspaceRole is like RequireWorkspaceMember but additionally checks
 // that the member has one of the specified roles.
 func RequireWorkspaceRole(queries *db.Queries, roles ...string) func(http.Handler) http.Handler {
-	return buildMiddleware(queries, resolveWorkspaceUUID(queries), roles)
+	return buildMiddleware(queries, resolveWorkspaceUUID(queries), roles, http.StatusNotFound)
 }
 
 // RequireWorkspaceMemberFromURL resolves the workspace ID from a chi URL
 // parameter, validates membership, and injects into context.
 func RequireWorkspaceMemberFromURL(queries *db.Queries, param string) func(http.Handler) http.Handler {
+	return requireURLMember(queries, param, http.StatusNotFound)
+}
+
+// RequireURLMemberOrForbidden denies missing and inaccessible workspaces alike.
+func RequireURLMemberOrForbidden(queries *db.Queries, param string) func(http.Handler) http.Handler {
+	return requireURLMember(queries, param, http.StatusForbidden)
+}
+
+func requireURLMember(queries *db.Queries, param string, missingMemberStatus int) func(http.Handler) http.Handler {
 	return buildMiddleware(queries, func(r *http.Request) (string, error) {
-		id := chi.URLParam(r, param)
-		if id == "" {
-			return "", nil
-		}
-		return id, nil
-	}, nil)
+		return chi.URLParam(r, param), nil
+	}, nil, missingMemberStatus)
 }
 
 // RequireWorkspaceRoleFromURL is like RequireWorkspaceMemberFromURL but
@@ -189,10 +194,10 @@ func RequireWorkspaceRoleFromURL(queries *db.Queries, param string, roles ...str
 			return "", nil
 		}
 		return id, nil
-	}, roles)
+	}, roles, http.StatusNotFound)
 }
 
-func buildMiddleware(queries *db.Queries, resolve workspaceResolver, roles []string) func(http.Handler) http.Handler {
+func buildMiddleware(queries *db.Queries, resolve workspaceResolver, roles []string, missingMemberStatus int) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			workspaceID, resolveErr := resolve(r)
@@ -240,7 +245,7 @@ func buildMiddleware(queries *db.Queries, resolve workspaceResolver, roles []str
 				WorkspaceID: wsUUID,
 			})
 			if err != nil {
-				writeError(w, http.StatusNotFound, "workspace not found")
+				writeError(w, missingMemberStatus, "workspace not found")
 				return
 			}
 

@@ -14,7 +14,8 @@
     "settings": "設定",
     "assets": "アセット",
     "annotations": "アノテーション",
-    "training": "学習"
+    "training": "学習",
+    "workbench": "ワークベンチ"
   },
   "tab": {
     "issue": "タスク",
@@ -58,14 +59,35 @@
     "new_issue": "新規タスク",
     "new_issue_shortcut": "C",
     "pinned_label": "ピン留め済み",
-    "work_group": "仕事",
-    "ai_team_group": "AI チーム",
+    "work_group": "AI ワークフロー",
+    "ai_team_group": "エージェントと自動化",
     "show_more_pins": "さらに {{count}} 件を表示…",
     "show_fewer_pins": "表示を減らす",
     "unread_overflow": "99+",
     "discord_card": {
       "title": "Discord に参加",
       "dismiss": "閉じる"
-    }
+    },
+    "collaboration": "コラボレーション",
+    "insights": "分析と設定",
+    "create": "新規作成",
+    "new_agent": "新規エージェント",
+    "new_annotation": "新規アノテーションタスク",
+    "new_training": "新規トレーニングジョブ"
+  },
+  "board": {
+    "mine": "自分の未完了タスク",
+    "open": "未完了タスク",
+    "annotations": "進行中のアノテーション",
+    "training": "トレーニング中",
+    "proposals": "確認待ちの提案",
+    "inbox": "未読の通知",
+    "chat": "未読メッセージ",
+    "talk": "エージェントとチャット",
+    "now": "進行中のタスク",
+    "error": "集計を再読み込み",
+    "back": "元のページに戻る",
+    "home": "ワークベンチに戻る",
+    "ask": "エージェントに質問"
   }
 }

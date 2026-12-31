@@ -87,8 +87,8 @@ export function trainingWorkerOnboardingOptions(wsId: string, id: string, active
 export function trainingCapabilitiesOptions(wsId: string) {
   return queryOptions({ queryKey: trainingKeys.capabilities(wsId), queryFn: () => api.trainingCapabilities(wsId), enabled: !!wsId });
 }
-export function trainingDatasetsOptions(wsId: string) {
-  return infiniteQueryOptions({ queryKey: trainingKeys.datasets(wsId), queryFn: ({ pageParam }) => api.listTrainingDatasets(wsId, pageParam), initialPageParam: "", getNextPageParam: page => page.next_cursor || undefined, enabled: !!wsId });
+export function trainingDatasetsOptions(wsId: string, limit = 10) {
+  return infiniteQueryOptions({ queryKey: [...trainingKeys.datasets(wsId), limit], queryFn: ({ pageParam }) => api.listTrainingDatasets(wsId, pageParam, "", limit), initialPageParam: "", getNextPageParam: page => page.next_cursor || undefined, enabled: !!wsId });
 }
 export function trainingJobsOptions(wsId: string, filters: TrainingJobFilters = {}) {
   return queryOptions({ queryKey: trainingKeys.list(wsId, filters), queryFn: () => api.listTrainingJobs(wsId, filters), enabled: !!wsId });

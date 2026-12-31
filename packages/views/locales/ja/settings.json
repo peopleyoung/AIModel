@@ -1552,7 +1552,7 @@
     "builtin_badge": "組み込み",
     "load_into_editor": "エディタに読み込む",
     "custom_title": "ワークスペースカスタムポリシー",
-    "custom_description": "公開のたびに SHA-256 ダイジェスト付きの不変バージョンが作成されます。",
+    "custom_description": "公開するたびに変更不可の新しいバージョンが作成されます。",
     "custom_empty": "公開されたカスタムポリシーはまだありません。",
     "version_count": "{{count}} バージョン",
     "status_active": "有効",
@@ -1572,7 +1572,7 @@
     "validate_action": "検証",
     "validate_failed": "検証リクエストに失敗しました",
     "validation_passed": "ポリシーは有効です。公開できます",
-    "validation_summary": "{{policyId}} · {{sha}} · 組み込みツール {{builtinCount}} 件、カスタム HTTP MCP ツール {{customCount}} 件",
+    "validation_summary": "{{policyId}} · 組み込みツール {{builtinCount}} 件、カスタム HTTP MCP ツール {{customCount}} 件",
     "validation_failed": "{{count}} 件の検証エラーがあります",
     "publish_action": "不変バージョンを公開",
     "published_toast": "{{policyId}} v{{version}} を公開しました",
@@ -1648,6 +1648,16 @@
     "agent_audit_description": "このエージェントに対するブローカーのツール許可・拒否監査ログです。",
     "risk_read": "読み取り",
     "risk_write": "書き込み",
-    "risk_compute": "計算"
+    "risk_compute": "計算",
+    "audit_states": {
+      "allowed": "許可",
+      "denied_policy": "ポリシーにより拒否",
+      "denied_schema": "パラメータが無効です",
+      "denied_drift": "ツール定義が変更されました",
+      "denied_limit": "呼び出し上限に到達",
+      "denied_claim": "認可情報が無効です",
+      "credential_revoked": "認証情報が失効しました",
+      "upstream_error": "上流サービスのエラー"
+    }
   }
 }

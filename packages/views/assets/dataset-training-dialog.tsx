@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useEffect, useRef, useState } from "react";
 import { safeRandomUUID } from "@multica/core/annotations";
 import { useCreateDatasetTraining, useTrainingJobAction, useTrainingPreflight } from "@multica/core/api/training-mutations";
@@ -26,7 +27,7 @@ function formatBytes(value: number) {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Request failed";
+  return error instanceof Error ? displayText(error.message) : "Request failed";
 }
 
 export function DatasetTrainingDialog({ detail }: { detail: AssetDetail }) {
@@ -50,7 +51,6 @@ export function DatasetTrainingDialog({ detail }: { detail: AssetDetail }) {
     resetCreate();
     resetConfirm();
   }, [detail.asset.id, detail.version.id, detail.version.metadata.taskType, resetConfirm, resetCreate, resetPreflight]);
-  const manifestDigest = detail.version.manifestDigest ?? "";
   const eligible = detail.asset.kind === "dataset" && !detail.asset.archivedAt && detail.version.publicationStatus === "published" && detail.version.verificationStatus === "verified" && detail.version.reviewStatus === "approved" && !!detail.version.manifestDigest;
   const checked = preflight.data?.normalized_recipe.dataset_version_id === detail.version.id && JSON.stringify(preflight.variables) === JSON.stringify(activeRecipe) ? preflight.data : undefined;
 
@@ -73,19 +73,19 @@ export function DatasetTrainingDialog({ detail }: { detail: AssetDetail }) {
     <Dialog open={open} onOpenChange={next => { setOpen(next); if (!next) resetForm(); else operationId.current = safeRandomUUID(); }}>
       <DialogTrigger render={<Button size="sm" disabled={!eligible} />}>{t($ => $.start_training)}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader><DialogTitle>{t($ => $.start_training)}</DialogTitle><DialogDescription>{`${detail.asset.name} · ${detail.version.label} · ${manifestDigest.slice(0, 16)}`}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{t($ => $.start_training)}</DialogTitle><DialogDescription>{displayText(detail.asset.name + " · " + detail.version.label)}</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1"><span className="block text-caption">{t($ => $.model)}</span><select className="h-9 w-full rounded-md border bg-background px-2" value={activeRecipe.model_spec} onChange={event => { const parsed = TrainingRecipeSchema.shape.model_spec.safeParse(event.target.value); if (parsed.success) updateRecipe(current => ({ ...current, model_spec: parsed.data })); }}>{["yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolov8n", "yolov8s", "yolov8m", "yolov8l"].map(model => <option key={model}>{model}</option>)}</select></label>
           <label className="space-y-1"><span className="block text-caption">{t($ => $.epoch)}</span><Input type="number" min={1} max={300} value={activeRecipe.hyperparameters.epochs} onChange={event => updateRecipe(current => ({ ...current, hyperparameters: { ...current.hyperparameters, epochs: Number(event.target.value) } }))} /></label>
           <label className="space-y-1"><span className="block text-caption">{t($ => $.image_size)}</span><select className="h-9 w-full rounded-md border bg-background px-2" value={activeRecipe.hyperparameters.imgsz} onChange={event => { const parsed = TrainingRecipeSchema.shape.hyperparameters.shape.imgsz.safeParse(Number(event.target.value)); if (parsed.success) updateRecipe(current => ({ ...current, hyperparameters: { ...current.hyperparameters, imgsz: parsed.data } })); }}>{[320, 416, 512, 640, 960, 1280].map(size => <option key={size}>{size}</option>)}</select></label>
         </div>
         {checked && <div className="space-y-1 rounded-md bg-muted/40 p-3 text-body"><p>{t($ => $.metric)} · {checked.estimate.matching_workers} · {t($ => $.gpu_memory_value, { bytes: formatBytes(checked.estimate.gpu_memory_bytes) })}</p>
-          {checked.warnings.map((warning, index) => <p key={`${warning}-${index}`} role="status" className="text-amber-700">{warning === "no_online_worker" ? t($ => $.no_online_worker) : warning}</p>)}
-          {checked.errors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-destructive">{error}</p>)}
+          {checked.warnings.map((warning, index) => <p key={`${warning}-${index}`} role="status" className="text-amber-700">{warning === "no_online_worker" ? t($ => $.no_online_worker) : displayText(warning)}</p>)}
+          {checked.errors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-destructive">{displayText(error)}</p>)}
         </div>}
         {preflight.isError && <p role="alert" className="text-destructive">{errorMessage(preflight.error)}</p>}
-        {create.isSuccess && !confirm.isSuccess && create.data.dataset_version_id === detail.version.id && <p role="status">{create.data.status === "queued" ? t($ => $.waiting_worker) : t($ => $.proposal)} · <AppLink className="underline" href={paths.trainingJob(create.data.id)}>{create.data.id}</AppLink></p>}
-        {confirm.isSuccess && confirm.data.status === "queued" && <p role="status">{t($ => $.waiting_worker)} · <AppLink className="underline" href={paths.trainingJob(confirm.data.id)}>{confirm.data.id}</AppLink></p>}
+        {create.isSuccess && !confirm.isSuccess && create.data.dataset_version_id === detail.version.id && <p role="status">{create.data.status === "queued" ? t($ => $.waiting_worker) : t($ => $.proposal)} · <AppLink className="underline" href={paths.trainingJob(create.data.id)}>{displayText(create.data.title) || t($ => $.title)}</AppLink></p>}
+        {confirm.isSuccess && confirm.data.status === "queued" && <p role="status">{t($ => $.waiting_worker)} · <AppLink className="underline" href={paths.trainingJob(confirm.data.id)}>{displayText(confirm.data.title) || t($ => $.title)}</AppLink></p>}
         {create.isError && <p role="alert" className="text-destructive">{errorMessage(create.error)}</p>}
         {confirm.isError && <p role="alert" className="text-destructive">{errorMessage(confirm.error)}</p>}
         <DialogFooter>

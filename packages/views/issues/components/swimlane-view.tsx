@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowPage } from "../../common/pagination";
 import {
   issueStatusCategory,
   statusColumnKeys,
@@ -58,7 +59,6 @@ import { StatusIcon } from "./status-icon";
 import { Button } from "@multica/ui/components/ui/button";
 import { StatusHeading } from "./status-heading";
 import { HiddenColumnsPanel, HiddenColumnRow } from "./hidden-columns-panel";
-import { InfiniteScrollSentinel } from "./infinite-scroll-sentinel";
 import { ListLoadMoreFooter } from "./list-load-more-footer";
 import { AppLink } from "../../navigation";
 import { ProjectIcon } from "../../projects/components/project-icon";
@@ -1363,27 +1363,11 @@ function SwimLaneViewImpl({
         .map((g) => laneIdFor(swimlaneGrouping, g.rawId)),
     [laneGroups, swimlaneGrouping],
   );
-  // Per-status load-more sentinels ride Virtuoso's Footer so they sit at the
-  // true end of the lane list; pt-4 reproduces the previous gap-4.
-  const laneComponents = useMemo(
-    () => ({
-      Footer: () =>
-        groupBranches?.enabled && groupBranches.hasMoreGroups ? (
-          <div className="pt-4">
-            <InfiniteScrollSentinel
-              onVisible={groupBranches.loadMoreGroups}
-              loading={groupBranches.isLoadingMoreGroups}
-            />
-          </div>
-        ) : null,
-    }),
-    [
-      groupBranches?.enabled,
-      groupBranches?.hasMoreGroups,
-      groupBranches?.isLoadingMoreGroups,
-      groupBranches?.loadMoreGroups,
-    ],
-  );
+  const groupPage = useWindowPage(orderedLanes, swimlaneGrouping, {
+    hasMore: groupBranches?.hasMoreGroups,
+    busy: groupBranches?.isLoadingMoreGroups,
+    load: groupBranches?.loadMoreGroups,
+  });
 
   // An aborted drag (pointercancel, window resize, tab hide, Escape) fires
   // onDragCancel instead of onDragEnd. Releasing the drag lock here keeps
@@ -1529,17 +1513,17 @@ function SwimLaneViewImpl({
           {scrollEl ? (
             <Virtuoso
               customScrollParent={scrollEl}
-              data={orderedLanes}
+              data={groupPage.items}
               computeItemKey={computeLaneKey}
               initialScrollTop={restoredScrollTop}
-              initialItemCount={Math.min(orderedLanes.length, SWIMLANE_LANE_SEED_COUNT)}
+              initialItemCount={Math.min(groupPage.items.length, SWIMLANE_LANE_SEED_COUNT)}
               increaseViewportBy={{ top: 600, bottom: 600 }}
-              components={laneComponents}
+              components={{ Footer: () => (groupBranches?.hasMoreGroups || orderedLanes.length > 10) ? groupPage.controls : null }}
               itemContent={renderLane}
             />
           ) : (
             <VirtuosoSeed
-              data={orderedLanes}
+              data={groupPage.items}
               itemContent={renderLane}
               computeItemKey={computeLaneKey}
               count={SWIMLANE_LANE_SEED_COUNT}
@@ -1800,6 +1784,11 @@ function SwimLaneCell({
     [issueIds, issueMap],
   );
 
+  const activate = page?.activate;
+  useEffect(() => { activate?.(); }, [activate]);
+  const windowPage = useWindowPage(resolvedIssues, lane.key + status, {
+    hasMore: page?.hasMore, busy: page?.isLoading || page?.isFetching, load: page?.loadMore,
+  });
   const handleAdd = useCallback(() => {
     const data: IssueCreateDefaults = {
       status: status,
@@ -1820,7 +1809,7 @@ function SwimLaneCell({
         }`}
       >
         <SortableContext items={issueIds} strategy={verticalListSortingStrategy}>
-          {resolvedIssues.map((issue) => (
+          {windowPage.items.map((issue) => (
             <DraggableBoardCard
               key={issue.id}
               issue={issue}
@@ -1836,7 +1825,8 @@ function SwimLaneCell({
             &mdash;
           </p>
         )}
-        {page && (
+        {resolvedIssues.length > 0 && windowPage.controls}
+        {page?.isError && (
           <ListLoadMoreFooter
             hasMore={page.hasMore}
             isLoading={page.isLoading || page.isFetching}

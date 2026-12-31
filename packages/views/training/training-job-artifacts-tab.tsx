@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Download, ExternalLink, GitBranch } from "lucide-react";
@@ -223,7 +224,7 @@ export function TrainingJobArtifactsTab({
                   const isDownloading = downloadingKey === rowKey;
                   return (
                     <tr key={rowKey}>
-                      <td className="py-2 pr-3 font-mono">{output.relative_path}</td>
+                      <td className="py-2 pr-3 font-mono">{displayText(output.relative_path)}</td>
                       <td className="py-2 pr-3">{output.role || "—"}</td>
                       <td className="py-2 pr-3 tabular-nums" title={formatExactBytes(output.size)}>
                         {formatBytes(output.size)}
@@ -236,7 +237,7 @@ export function TrainingJobArtifactsTab({
                             variant="outline"
                             disabled={downloadMutation.isPending}
                             aria-busy={isDownloading}
-                            aria-label={`${t($ => $.artifact_view.download)} ${output.relative_path}`}
+                            aria-label={`${t($ => $.artifact_view.download)} ${displayText(output.relative_path)}`}
                             onClick={() => downloadMutation.mutate({
                               key: rowKey,
                               relativePath: output.relative_path,
@@ -297,15 +298,15 @@ export function TrainingJobArtifactsTab({
             <dl className="grid gap-3 text-caption sm:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">{t($ => $.artifact_view.asset)}</dt>
-                <dd className="truncate">{outputAssetDetail?.asset.name || "—"}</dd>
+                <dd className="truncate">{displayText(outputAssetDetail?.asset.name) || "—"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t($ => $.artifact_view.version)}</dt>
-                <dd className="truncate">{outputAssetDetail?.version.label || "—"}</dd>
+                <dd className="truncate">{displayText(outputAssetDetail?.version.label) || "—"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t($ => $.artifact_view.source_dataset)}</dt>
-                <dd className="truncate">{trainingDatasetLabel(job)}</dd>
+                <dd className="truncate">{displayText(trainingDatasetLabel(job))}</dd>
               </div>
             </dl>
             <p className="text-caption text-muted-foreground">
@@ -333,16 +334,16 @@ export function TrainingJobArtifactsTab({
         <dl className="grid gap-3 text-caption sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <dt className="text-muted-foreground">{t($ => $.artifact_view.protocol)}</dt>
-            <dd>{String(result.report.protocol ?? "—")}</dd>
+            <dd>{displayText(String(result.report.protocol ?? "—"))}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">{t($ => $.artifact_view.device)}</dt>
-            <dd>{String(result.report.device ?? "—")}</dd>
+            <dd>{displayText(String(result.report.device ?? "—"))}</dd>
           </div>
           {result.evaluation_context && !SHA256_RE.test(result.evaluation_context) && (
             <div>
               <dt className="text-muted-foreground">{t($ => $.artifact_view.evaluation_context)}</dt>
-              <dd>{result.evaluation_context}</dd>
+              <dd>{displayText(result.evaluation_context)}</dd>
             </div>
           )}
         </dl>
@@ -351,7 +352,7 @@ export function TrainingJobArtifactsTab({
           <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.report_empty)}</p>
         ) : (
           <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-3 font-mono text-caption">
-            {JSON.stringify(Object.fromEntries(reportEntries), snapshotField, 2)}
+            {displayText(JSON.stringify(Object.fromEntries(reportEntries), snapshotField, 2))}
           </pre>
         )}
       </section>
@@ -361,7 +362,7 @@ export function TrainingJobArtifactsTab({
         <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.recipe_readonly)}</p>
         {job.recipe ? (
           <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-3 font-mono text-caption">
-            {JSON.stringify(job.recipe, snapshotField, 2)}
+            {displayText(JSON.stringify(job.recipe, snapshotField, 2))}
           </pre>
         ) : (
           <p className="text-caption text-muted-foreground">{t($ => $.artifact_view.recipe_unavailable)}</p>

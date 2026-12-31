@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../../common/display-text";
 import { useQuery } from "@tanstack/react-query";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import { useAgentPresenceDetail } from "@multica/core/agents";
@@ -79,7 +80,7 @@ export function AgentProfileCard({ agentId }: AgentProfileCardProps) {
             hover-card payload, so it must not nest another hover card or
             profile link inside itself. */}
         <ActorAvatarBase
-          name={agent.name}
+          name={displayText(agent.name)}
           initials={initials}
           avatarUrl={resolvePublicFileUrl(agent.avatar_url)}
           isAgent
@@ -87,7 +88,7 @@ export function AgentProfileCard({ agentId }: AgentProfileCardProps) {
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-body font-semibold">{agent.name}</p>
+            <p className="truncate text-body font-semibold">{displayText(agent.name)}</p>
             {!isArchived && <VisibilityBadge value={agent.visibility} compact />}
             {isArchived && (
               <span className="rounded-md bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
@@ -112,7 +113,7 @@ export function AgentProfileCard({ agentId }: AgentProfileCardProps) {
       {/* Description */}
       {agent.description && (
         <p className="line-clamp-2 text-caption text-muted-foreground">
-          {agent.description}
+          {displayText(agent.description)}
         </p>
       )}
 
@@ -126,7 +127,7 @@ export function AgentProfileCard({ agentId }: AgentProfileCardProps) {
         {agent.skills.length > 0 && (
           <SkillsRow skills={agent.skills.map((s) => s.name)} />
         )}
-        {owner && <MetaRow label={t(($) => $.profile_card.owner_label)} value={owner.name} />}
+        {owner && <MetaRow label={t(($) => $.profile_card.owner_label)} value={displayText(owner.name)} />}
       </div>
     </div>
   );
@@ -184,7 +185,7 @@ function RuntimeRow({
           ? "recently_lost"
           : "offline";
   const label = runtime
-    ? runtimeDisplayLabel(runtime)
+    ? displayText(runtimeDisplayLabel(runtime))
     : isCloud
       ? t(($) => $.row.fallback_runtime_cloud)
       : t(($) => $.profile_card.unknown_runtime);
@@ -225,8 +226,8 @@ function ModelRow({
         {t(($) => $.profile_card.model_label)}
       </span>
       {hasModel ? (
-        <span className="min-w-0 truncate font-mono text-micro" title={model}>
-          {model}
+        <span className="min-w-0 truncate font-mono text-micro" title={displayText(model)}>
+          {displayText(model)}
         </span>
       ) : (
         <span className="min-w-0 truncate text-muted-foreground">

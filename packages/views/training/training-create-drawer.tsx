@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { Pagination } from "../common/pagination";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { LoaderCircle, Plus, X } from "lucide-react";
@@ -30,6 +32,7 @@ type DrawerProps = {
   hideTrigger?: boolean;
   initialRecipe?: TrainingRecipe | null;
   initialTitle?: string;
+  initialDatasetId?: string;
 };
 type Device = "cpu" | "gpu";
 
@@ -70,7 +73,7 @@ export function TrainingCreateDrawer(props: DrawerProps) {
   </Sheet>;
 }
 
-function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, close }: DrawerProps & {
+function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, initialDatasetId, submit, close }: DrawerProps & {
   submit: ReturnType<typeof useSubmitTraining>;
   close: () => void;
 }) {
@@ -78,7 +81,10 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
   const assetLabel = useAssetLabels();
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
-  const datasets = useInfiniteQuery(trainingDatasetsOptions(wsId));
+  const [size, setSize] = useState(10);
+  const [page, setPage] = useState(1);
+  const [target, setTarget] = useState(initialDatasetId || initialRecipe?.dataset_version_id);
+  const datasets = useInfiniteQuery(trainingDatasetsOptions(wsId, size));
   const capabilities = useQuery(trainingCapabilitiesOptions(wsId));
   const versions = datasets.data?.pages.flatMap(page => page.items) ?? [];
   const models = TrainingRecipeSchema.shape.model_spec.options.filter(model => capabilities.data?.models.includes(model));
@@ -88,7 +94,9 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
   const [fallback, setFallback] = useState(false);
   const [review, setReview] = useState(false);
   const operation = useRef<TrainingSubmission | null>(null);
-  const selected = versions.find(item => item.version_id === draft.dataset_version_id);
+  const [chosen, setChosen] = useState<TrainingDataset>();
+  const selected = versions.find(item => item.version_id === draft.dataset_version_id) ??
+    (chosen?.version_id === draft.dataset_version_id ? chosen : undefined);
   const suggestion = fallback ? "cpu" : recommendedDevice(workers, draft.model_spec, now);
   const device = manual ?? suggestion;
   const recipe = useMemo(() => {
@@ -141,6 +149,8 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
   };
   const selectVersion = (dataset: TrainingDataset) => {
     if (!dataset.eligible) return;
+    setTarget(undefined);
+    setChosen(dataset);
     const next = defaultTrainingRecipe(dataset.version_id, dataset.task_type);
     next.model_spec = models[0] ?? next.model_spec;
     setManual(null);
@@ -149,6 +159,21 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
     forgetSubmission();
     setDraft(next);
   };
+  const applyTarget = useEffectEvent((item: TrainingDataset, n: number) => {
+    setPage(n);
+    setTarget(undefined);
+    setChosen(item);
+    if (!initialRecipe) selectVersion(item);
+  });
+  useEffect(() => {
+    if (!target || !models.length || datasets.isFetching || datasets.isError) return;
+    const pages = datasets.data?.pages ?? [];
+    const index = pages.findIndex(part => part.items.some(item => item.version_id === target));
+    const item = pages[index]?.items.find(item => item.version_id === target);
+    if (item) applyTarget(item, index + 1);
+    else if (datasets.hasNextPage) void datasets.fetchNextPage();
+    else setTarget(undefined);
+  }, [target, datasets, models.length]);
   const chooseDevice = (mode: Device) => {
     if (mode === manual) return;
     forgetSubmission();
@@ -177,7 +202,7 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
       {review ? <section className="space-y-2">
         <h3 className="text-title-sm font-medium">{t($ => $.create.review_title)}</h3>
-        <p className="break-words">{title} · {selected?.name} {selected?.version_label}</p>
+        <p className="break-words">{title} · {displayText(selected?.name)} {displayText(selected?.version_label)}</p>
         <p>{t($ => $.create.queue_hint)}</p>
       </section> : <fieldset disabled={submit.isPending} className="min-w-0 space-y-4">
         <fieldset className="min-w-0 space-y-2">
@@ -195,24 +220,30 @@ function CreateForm({ wsId, workers, now, initialRecipe, initialTitle, submit, c
             <p role="status" className="text-caption text-muted-foreground">{t($ => $.create.dataset_not_loaded)}</p>
           )}
           <div className="max-h-52 space-y-2 overflow-y-auto">
-            {versions.map(item => <label key={item.version_id}
+            {datasets.data?.pages[page - 1]?.items.map(item => <label key={item.version_id}
               className="flex items-start gap-3 rounded-lg border p-3 has-checked:border-brand has-checked:bg-brand/5 has-enabled:cursor-pointer has-enabled:hover:bg-surface-hover has-checked:hover:bg-brand/10">
               <input type="radio" name="training-dataset" className="mt-1 accent-brand" disabled={!item.eligible || !models.length}
                 checked={item.version_id === selected?.version_id} onChange={() => selectVersion(item)} />
               <span className="min-w-0 break-words">
-                <span className="block font-medium">{item.name} · {item.version_label}</span>
+                <span className="block font-medium">{displayText(item.name)} · {displayText(item.version_label)}</span>
                 <span className="block text-caption text-muted-foreground">
-                  {item.task_type} · {t($ => $.create.samples, { total: item.sample_count })} · {item.classes.join(", ") || "—"}
+                  {item.task_type} · {t($ => $.create.samples, { total: item.sample_count })} · {displayText(item.classes.join(", ")) || "—"}
                 </span>
                 <span className="block text-caption text-muted-foreground">{assetLabel(item.publication_status)} · {assetLabel(item.verification_status)} · {assetLabel(item.review_status, "review")}</span>
                 {!item.eligible && <BlockingReasons reasons={[...new Set(item.blocking_reasons)].map(code => ({ code }))} />}
               </span>
             </label>)}
-            {datasets.hasNextPage && !datasets.isFetchNextPageError && <Button size="sm" variant="outline" className="w-full"
-              disabled={datasets.isFetchingNextPage} aria-busy={datasets.isFetchingNextPage} onClick={() => void datasets.fetchNextPage()}>
-              {datasets.isFetchingNextPage ? t($ => $.center.next_loading) : t($ => $.create.more)}
-            </Button>}
           </div>
+          <Pagination page={page} size={size} pages={Math.max(1, (datasets.data?.pages.length ?? 0) + Number(datasets.hasNextPage))}
+            busy={datasets.isFetching} onSize={value => { setSize(value); setPage(1); }}
+            onPage={async next => {
+              if (next > (datasets.data?.pages.length ?? 0)) {
+                const result = await datasets.fetchNextPage();
+                if (!result.data?.pages[next - 1]) return;
+              }
+              setPage(next);
+            }} />
+          {initialDatasetId && !selected && !target && <p role="alert">{t($ => $.create.dataset_not_loaded)}</p>}
         </fieldset>
         {selected && <>
           <label className="grid gap-1 text-caption">{t($ => $.create.title)}

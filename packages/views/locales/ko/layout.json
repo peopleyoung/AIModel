@@ -14,7 +14,8 @@
     "settings": "설정",
     "assets": "자산",
     "annotations": "어노테이션",
-    "training": "학습"
+    "training": "학습",
+    "workbench": "작업 공간"
   },
   "tab": {
     "issue": "태스크",
@@ -58,14 +59,35 @@
     "new_issue": "새 태스크",
     "new_issue_shortcut": "C",
     "pinned_label": "고정됨",
-    "work_group": "업무",
-    "ai_team_group": "AI 팀",
+    "work_group": "AI 워크플로",
+    "ai_team_group": "에이전트 및 자동화",
     "show_more_pins": "{{count}}개 더 보기…",
     "show_fewer_pins": "접기",
     "unread_overflow": "99+",
     "discord_card": {
       "title": "Discord 참여하기",
       "dismiss": "닫기"
-    }
+    },
+    "collaboration": "협업",
+    "insights": "인사이트 및 설정",
+    "create": "새로 만들기",
+    "new_agent": "새 에이전트",
+    "new_annotation": "새 라벨링 작업",
+    "new_training": "새 학습 작업"
+  },
+  "board": {
+    "mine": "내 미완료 태스크",
+    "open": "미완료 태스크",
+    "annotations": "진행 중인 라벨링",
+    "training": "학습 중",
+    "proposals": "확인 대기 중인 제안",
+    "inbox": "읽지 않은 알림",
+    "chat": "읽지 않은 메시지",
+    "talk": "에이전트와 대화",
+    "now": "진행 중인 태스크",
+    "error": "통계를 불러오지 못했습니다. 다시 시도",
+    "back": "이전 화면으로",
+    "home": "작업 공간으로 돌아가기",
+    "ask": "에이전트에게 질문"
   }
 }

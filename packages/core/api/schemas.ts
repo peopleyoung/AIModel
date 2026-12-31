@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+const workbenchCount = z.number().int().nonnegative();
+export const WorkbenchSummarySchema = z.object({
+  my_open_issues: workbenchCount, open_issues: workbenchCount,
+  annotation_active_tasks: workbenchCount, training_active_jobs: workbenchCount,
+  training_proposed_jobs: workbenchCount, unread_inbox: workbenchCount,
+});
+
 export const ModelCapabilitiesSchema = z.object({
   api: z.enum(["chat_completions", "responses"]).catch("chat_completions").default("chat_completions"),
   streaming_tool_calls: z.boolean().default(false),

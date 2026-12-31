@@ -14,7 +14,8 @@
     "settings": "Settings",
     "assets": "Assets",
     "annotations": "Annotations",
-    "training": "Training"
+    "training": "Training",
+    "workbench": "Workbench"
   },
   "tab": {
     "issue": "Issue",
@@ -58,14 +59,35 @@
     "new_issue": "New Issue",
     "new_issue_shortcut": "C",
     "pinned_label": "Pinned",
-    "work_group": "Work",
-    "ai_team_group": "AI Team",
+    "work_group": "AI workflow",
+    "ai_team_group": "Agents and automation",
     "show_more_pins": "Show {{count}} more…",
     "show_fewer_pins": "Show fewer",
     "unread_overflow": "99+",
     "discord_card": {
       "title": "Join our Discord",
       "dismiss": "Dismiss"
-    }
+    },
+    "collaboration": "Collaboration",
+    "insights": "Insights and settings",
+    "create": "Create",
+    "new_agent": "New agent",
+    "new_annotation": "New annotation task",
+    "new_training": "New training job"
+  },
+  "board": {
+    "mine": "My open issues",
+    "open": "Open issues",
+    "annotations": "Active annotations",
+    "training": "Active training jobs",
+    "proposals": "Pending proposals",
+    "inbox": "Unread notifications",
+    "chat": "Unread chat messages",
+    "talk": "Chat with an agent",
+    "now": "In progress",
+    "error": "Couldn’t load counts. Retry",
+    "back": "Back to source",
+    "home": "Back to workbench",
+    "ask": "Ask an agent"
   }
 }

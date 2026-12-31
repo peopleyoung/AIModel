@@ -1552,7 +1552,7 @@
     "builtin_badge": "内置",
     "load_into_editor": "载入编辑器",
     "custom_title": "工作区自定义策略",
-    "custom_description": "每次发布均生成带 SHA-256 摘要的新不可变版本。",
+    "custom_description": "每次发布均生成新的不可变版本。",
     "custom_empty": "尚未发布自定义能力策略。",
     "version_count": "{{count}} 个版本",
     "status_active": "生效中",
@@ -1572,7 +1572,7 @@
     "validate_action": "校验策略",
     "validate_failed": "校验请求失败",
     "validation_passed": "策略校验通过，可发布为不可变版本",
-    "validation_summary": "{{policyId}} · {{sha}} · {{builtinCount}} 个内置工具，{{customCount}} 个自定义 HTTP MCP 工具",
+    "validation_summary": "{{policyId}} · {{builtinCount}} 个内置工具，{{customCount}} 个自定义 HTTP MCP 工具",
     "validation_failed": "发现 {{count}} 处校验错误",
     "publish_action": "发布不可变版本",
     "published_toast": "已发布 {{policyId}} v{{version}}",
@@ -1648,6 +1648,16 @@
     "agent_audit_description": "仅展示当前智能体在运行期由 Broker 记录的全部工具放行与拦截审计记录。",
     "risk_read": "只读",
     "risk_write": "写入",
-    "risk_compute": "计算"
+    "risk_compute": "计算",
+    "audit_states": {
+      "allowed": "已允许",
+      "denied_policy": "策略拒绝",
+      "denied_schema": "参数校验失败",
+      "denied_drift": "工具定义已变更",
+      "denied_limit": "已达调用上限",
+      "denied_claim": "授权声明无效",
+      "credential_revoked": "凭证已撤销",
+      "upstream_error": "上游服务错误"
+    }
   }
 }

@@ -50,6 +50,7 @@ vi.mock("../../navigation", () => ({
       {children}
     </a>
   ),
+  useOptionalNavigation: () => null,
   useNavigation: () => ({ push: vi.fn(), pathname: "/issues" }),
   resolveClickIntent: () => "push",
   useIntentNavigate: () => () => {},
@@ -751,8 +752,8 @@ describe("IssuesPage (shared)", () => {
     // assignee chip of each card grouped under that header, so a unique
     // match is not guaranteed.
     await screen.findAllByText("Test User");
-    expect(screen.getAllByText("Agent One").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("Squad One").length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText("Agent One")).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText("Squad One")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("No assignee")).toBeInTheDocument();
   });
 

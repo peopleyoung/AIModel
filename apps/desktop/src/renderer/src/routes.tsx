@@ -22,18 +22,18 @@ import { ProjectsPage } from "@multica/views/projects/components";
 import { DashboardPage } from "@multica/views/dashboard";
 import { AutopilotsPage } from "@multica/views/autopilots/components";
 import { MyIssuesPage } from "@multica/views/my-issues";
-import { SkillsPage } from "@multica/views/skills";
-import { DesktopRuntimesPage } from "./components/desktop-runtimes-page";
+import { AgentListRedirect } from "@multica/views/agents";
 import { DesktopAgentsPage } from "./components/desktop-agents-page";
 import {
   AiCreateAgentPage,
   ChooseCreateMethodPage,
   ManualCreateAgentPage,
 } from "@multica/views/agents";
-import { SquadsPage, SquadDetailPage as SquadDetailPageView } from "@multica/views/squads/components";
+import { SquadDetailPage as SquadDetailPageView } from "@multica/views/squads/components";
 import { InboxPage } from "@multica/views/inbox";
 import { ChatPage } from "@multica/views/chat";
 import { SettingsPage } from "@multica/views/settings";
+import { WorkbenchPage } from "@multica/views/layout";
 import { TrainingPage } from "@multica/views/training";
 import { useT } from "@multica/views/i18n";
 import { Download, Server } from "lucide-react";
@@ -158,6 +158,9 @@ export const appRoutes: RouteObject[] = [
             handle: { title: "Assets" },
           },
           {
+            path: "workbench", element: <WorkbenchPage />, handle: { title: "Workbench" },
+          },
+          {
             path: "training",
             element: <TrainingPage />,
             handle: { title: "Training" },
@@ -214,7 +217,7 @@ export const appRoutes: RouteObject[] = [
           },
           {
             path: "runtimes",
-            element: <DesktopRuntimesPage />,
+            element: <AgentListRedirect tab="runtimes" />,
             handle: { title: "Runtimes" },
           },
           {
@@ -227,7 +230,7 @@ export const appRoutes: RouteObject[] = [
             element: <RuntimeSettingsPage />,
             handle: { title: "Runtime" },
           },
-          { path: "skills", element: <SkillsPage />, handle: { title: "Skills" } },
+          { path: "skills", element: <AgentListRedirect tab="skills" />, handle: { title: "Skills" } },
           {
             path: "skills/:id",
             element: <SkillDetailPage />,
@@ -264,7 +267,7 @@ export const appRoutes: RouteObject[] = [
             element: <MemberDetailPage />,
             handle: { title: "Member" },
           },
-          { path: "squads", element: <SquadsPage />, handle: { title: "Squads" } },
+          { path: "squads", element: <AgentListRedirect tab="squads" />, handle: { title: "Squads" } },
           {
             path: "squads/:id",
             element: <SquadDetailPageView />,

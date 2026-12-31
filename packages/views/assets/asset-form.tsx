@@ -181,7 +181,7 @@ function AssetForm({ detail, newVersion, onSaved, onBusy }: { detail?: AssetDeta
             {input(t($ => $.relative_path), f.relativePath, relativePath => update({ relativePath }), true, 1000)}
             {input(t($ => $.role), f.role, role => update({ role }), false, 100)}
             <AssetField label={t($ => $.size)}>{id => <Input id={id} type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} value={f.sizeBytes ?? ""} onChange={e => update({ sizeBytes: e.target.value === "" ? null : Number(e.target.value) })} />}</AssetField>
-            {input(t($ => $.sha256), f.sha256, sha256 => update({ sha256 }), false, 64)}
+            <AssetField label={t($ => $.sha256)}>{id => <Input id={id} type="password" autoComplete="off" maxLength={64} value={f.sha256} onChange={e => update({ sha256: e.target.value })} />}</AssetField>
             {input(t($ => $.content_type), f.contentType, contentType => update({ contentType }), false, 200)}
             <Button type="button" variant="ghost" onClick={() => setFilesOverride(files.filter((_, n) => n !== i))}>{t($ => $.remove)}</Button>
           </fieldset>;

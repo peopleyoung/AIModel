@@ -440,7 +440,7 @@ describe("AssetLineageStrip, AssetTechDrawer, and AssetWorkflowTab", () => {
     expect(screen.getByRole("link", { name: /Raw Frames/ })).toHaveAttribute("href", "/ml/assets/a0?version=v0");
   });
 
-  it("renders raw governance statuses and manifest digest inside AssetTechDrawer", async () => {
+  it("renders governance states and hides the manifest digest inside AssetTechDrawer", async () => {
     mount(
       <AssetTechDrawer
         open
@@ -454,7 +454,7 @@ describe("AssetLineageStrip, AssetTechDrawer, and AssetWorkflowTab", () => {
         evaluations={[]}
       />,
     );
-    expect(await screen.findByText("sha256-digest-001")).toBeVisible();
+    expect(screen.queryByText("sha256-digest-001")).toBeNull();
     expect(screen.getByText(/Publication: Draft/)).toBeVisible();
     expect(screen.getByText(/Content verification: Verified/)).toBeVisible();
   });

@@ -1,5 +1,7 @@
 "use client";
 
+import { SourceLink, withSource, workspaceSource } from "../navigation/source-link";
+import { displayText } from "../common/display-text";
 import { ChatProposals } from "./components/chat-proposals";
 import { useEffect, useRef, useState } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
@@ -82,7 +84,21 @@ export function ChatPage() {
   useQuickActionsFailureToast(c.activeSessionId ?? null);
   const regenerateQuickActions = useRegenerateChatQuickActions();
   const urlSession = searchParams.get("session") || null;
-  const urlAgent = searchParams.get("agent") || null;
+  const source = workspaceSource(searchParams.get("from"), pathname);
+  const topic = searchParams.get("topic");
+  const context = source && (topic === "assets" || topic === "annotations" || topic === "training")
+    ? displayText(searchParams.get("context")).slice(0, 200) : "";
+  const preferred = topic === "training" ? /训练|training/i : /标注|数据|annotation|dataset/i;
+  const businessAgent = context && c.agentsSettled
+    ? c.availableAgents.find(a => preferred.test(a.name))
+      ?? c.availableAgents.find(a => a.id === c.sessions.find(session => session.status !== "archived")?.agent_id)
+      ?? c.availableAgents[0] : undefined;
+  const urlAgent = searchParams.get("agent") || businessAgent?.id || null;
+  const chatPath = (session?: string | null) => {
+    const target = session ? wsPaths.chatSession(session) : wsPaths.chat();
+    return source ? withSource(target, source) : target;
+  };
+  const back = <SourceLink fallback={wsPaths.workbench()} />;
 
   // "Composing a brand-new chat" — the user hit ⊕ but hasn't sent yet, so no
   // session exists. At compact widths this decides list-vs-conversation; on desktop the
@@ -131,9 +147,8 @@ export function ChatPage() {
       live !== current ||
       (pendingSessionReplacement.current !== undefined && pendingSessionReplacement.current !== live)
     ) {
-      const base = wsPaths.chat();
       pendingSessionReplacement.current = live;
-      replace(live ? `${base}?session=${live}` : base);
+      replace(chatPath(live));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reconcile store/route changes, not URL updates
   }, [isCurrentChatRoute, workspaceSlug, c.activeSessionId]);
@@ -218,13 +233,14 @@ export function ChatPage() {
     if (agent) {
       consumedAgentIntent.current = urlAgent;
       startNewChat(agent);
-      replace(wsPaths.chat());
+      if (context) c.prefillConversationStarter(context);
+      replace(chatPath());
       return;
     }
     if (c.agentsSettled) {
       consumedAgentIntent.current = urlAgent;
       toast.error(t(($) => $.page.agent_link_no_access));
-      replace(wsPaths.chat());
+      replace(chatPath());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- consume when the URL param or the resolving agent list changes
   }, [isCurrentChatRoute, workspaceSlug, urlAgent, c.availableAgents, c.agentsSettled]);
@@ -240,6 +256,7 @@ export function ChatPage() {
 
   const listHeader = (
     <PageHeader>
+      {back}
       <h1 className="flex-1 text-body font-semibold">{t(($) => $.page.title)}</h1>
       {newChatButton}
     </PageHeader>
@@ -395,6 +412,7 @@ export function ChatPage() {
               <ArrowLeft className="h-4 w-4" />
               {t(($) => $.page.title)}
             </Button>
+            {back}
           </div>
           {conversation}
         </div>

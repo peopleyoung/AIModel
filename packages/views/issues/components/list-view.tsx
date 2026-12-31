@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowPage } from "../../common/pagination";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
 
@@ -531,26 +532,9 @@ function StatusAccordionItem({
 
   const disableSorting = !!sortLabel;
 
-  // The infinite-scroll sentinel rides Virtuoso's Footer so it sits at the true
-  // end of the virtualized rows and still fires loadMore when scrolled to it.
-  const listComponents = useMemo(
-    () => ({
-      // Always a non-undefined object: react-virtuoso throws if `components`
-      // is ever undefined (MUL-4474). The footer itself renders null for a
-      // short, non-paginated section.
-      Footer: () => (
-        <ListLoadMoreFooter
-          hasMore={page.hasMore}
-          isLoading={page.isLoading || page.isFetching}
-          total={page.total}
-          onLoadMore={page.loadMore}
-          isError={page.isError}
-          onRetry={page.retry}
-        />
-      ),
-    }),
-    [page],
-  );
+  const windowPage = useWindowPage(issues, status, {
+    hasMore: page.hasMore, busy: page.isLoading || page.isFetching, load: page.loadMore,
+  });
 
   const computeItemKey = (_index: number, issue: Issue) => issue.id;
   const itemContent = (_index: number, issue: Issue) =>
@@ -587,17 +571,16 @@ function StatusAccordionItem({
       scrollParent ? (
         <Virtuoso
           customScrollParent={scrollParent}
-          data={issues}
+          data={windowPage.items}
           computeItemKey={computeItemKey}
-          initialItemCount={Math.min(issues.length, VIRTUOSO_SEED_COUNT)}
+          initialItemCount={Math.min(windowPage.items.length, VIRTUOSO_SEED_COUNT)}
           defaultItemHeight={rowHeight}
           increaseViewportBy={{ top: 400, bottom: 400 }}
-          components={listComponents}
           itemContent={itemContent}
         />
       ) : (
         <VirtuosoSeed
-          data={issues}
+          data={windowPage.items}
           itemContent={itemContent}
           computeItemKey={computeItemKey}
           estimatedItemHeight={LIST_ROW_HEIGHT}
@@ -674,6 +657,8 @@ function StatusAccordionItem({
             {t(($) => $.list.empty_status)}
           </p>
         )}
+        {page.isError && <ListLoadMoreFooter hasMore={false} isLoading={false} total={0} onLoadMore={page.loadMore} isError onRetry={page.retry} />}
+        {issues.length > 0 && windowPage.controls}
       </Accordion.Panel>
     </Accordion.Item>
   );

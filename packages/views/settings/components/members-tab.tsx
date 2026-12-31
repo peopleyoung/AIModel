@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagedRows } from "../../common/pagination";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Copy,
@@ -492,6 +493,7 @@ export function MembersTab() {
       )
     : members;
 
+  const memberPage = usePagedRows(visibleMembers, needle);
   const sendInvitation = useCallback(
     async (email: string, role: MemberRole) => {
       if (!workspace) return;
@@ -958,7 +960,7 @@ export function MembersTab() {
         {activeView === "members" ? (
           visibleMembers.length > 0 ? (
             <SettingsCard>
-              {visibleMembers.map((m) => (
+              {memberPage.items.map((m) => (
                 <div key={m.id}>
                   <MemberRow
                     member={m}
@@ -972,6 +974,7 @@ export function MembersTab() {
                   />
                 </div>
               ))}
+              {memberPage.controls}
             </SettingsCard>
           ) : (
             <EmptyList>

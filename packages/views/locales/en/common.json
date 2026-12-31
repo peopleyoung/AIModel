@@ -128,5 +128,14 @@
   },
   "navigation": {
     "open_in_new_tab": "Open in new tab"
+  },
+  "pagination": {
+    "label": "Pagination",
+    "page": "Page {{page}}",
+    "total": "{{total}} total",
+    "size": "Page size",
+    "per_page": "{{size}} per page",
+    "previous": "Previous page",
+    "next": "Next page"
   }
 }

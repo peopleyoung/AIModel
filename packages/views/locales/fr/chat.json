@@ -126,6 +126,7 @@
     "row_actions_aria": "Actions de discussion"
   },
   "window": {
+    "open_page": "Ouvrir la page de discussion",
     "new_chat_tooltip": "Nouvelle discussion",
     "restore_tooltip": "Restaurer",
     "expand_tooltip": "Développer",

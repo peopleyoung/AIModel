@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowPage, usePagedRows } from "../../../common/pagination";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import {
@@ -40,9 +41,6 @@ import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from ".
 import { Sparkline } from "../sparkline";
 import { useT, useTimeAgo } from "../../../i18n";
 
-// Reveal cached rows in small batches and fetch another page only on demand.
-const RECENT_INITIAL = 10;
-const RECENT_PAGE = 20;
 // Placeholder rows shown while the lazily-loaded per-agent task list is
 // still in flight, so first paint of the tab is a skeleton rather than the
 // "nothing finished yet" empty state (which reads as a wrong answer).
@@ -89,7 +87,6 @@ export function ActivityTab({ agent, showPerformance = true }: ActivityTabProps)
   const { byAgent: activityMap } = useWorkspaceActivityMap(wsId);
   const activity = activityMap.get(agent.id);
 
-  const [recentDisplayLimit, setRecentDisplayLimit] = useState(RECENT_INITIAL);
 
   // Chat tasks are intentionally hidden across every Agent-scoped surface
   // (list / detail / activity). They have their own UI in the chat
@@ -141,11 +138,11 @@ export function ActivityTab({ agent, showPerformance = true }: ActivityTabProps)
       );
   }, [agentTasks]);
 
-  const recentTasks = useMemo(
-    () => recentTasksAll.slice(0, recentDisplayLimit),
-    [recentTasksAll, recentDisplayLimit],
-  );
-  const hasMoreRecent = recentTasksAll.length > recentTasks.length || hasNextPage;
+  const history = useWindowPage(recentTasksAll, agent.id, {
+    hasMore: hasNextPage, busy: isFetchingNextPage, load: () => void fetchNextPage({ cancelRefetch: false }),
+  });
+  const active = usePagedRows(activeTasks, agent.id);
+  const recentTasks = history.items;
 
   const avgDurationMs = activity?.avgDurationMs ?? 0;
 
@@ -153,8 +150,8 @@ export function ActivityTab({ agent, showPerformance = true }: ActivityTabProps)
   // through `issueDetailOptions` is the same lookup the rest of the app
   // uses, so the cache is shared and we don't pay for a duplicate request.
   const displayedTasks = useMemo(
-    () => [...activeTasks, ...recentTasks],
-    [activeTasks, recentTasks],
+    () => [...active.items, ...recentTasks],
+    [active.items, recentTasks],
   );
   const issueIds = useMemo(
     () =>
@@ -177,31 +174,23 @@ export function ActivityTab({ agent, showPerformance = true }: ActivityTabProps)
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <NowSection tasks={activeTasks} issueMap={issueMap} agent={agent} />
+      <NowSection tasks={active.items} issueMap={issueMap} agent={agent} />
+      {activeTasks.length > 0 && active.controls}
       {showPerformance && (
         <Last30dSection activity={activity} avgDurationMs={avgDurationMs} />
       )}
       <RecentWorkSection
         tasks={recentTasks}
         totalCount={hasNextPage ? undefined : recentTasksAll.length}
-        hasMore={hasMoreRecent}
+        hasMore={hasNextPage}
         loading={isLoadingRecent}
         fetchingMore={isFetchingNextPage}
         fetchMoreFailed={isFetchNextPageError}
-        onShowMore={() => {
-          if (recentDisplayLimit < recentTasksAll.length) {
-            setRecentDisplayLimit((n) => n + RECENT_PAGE);
-          } else if (hasNextPage && !isFetchingNextPage) {
-            void fetchNextPage({ cancelRefetch: false }).then((result) => {
-              if (!result.isFetchNextPageError) {
-                setRecentDisplayLimit((n) => n + RECENT_PAGE);
-              }
-            });
-          }
-        }}
+        onShowMore={() => void fetchNextPage({ cancelRefetch: false })}
         issueMap={issueMap}
         agent={agent}
       />
+      {!isLoadingRecent && history.controls}
     </div>
   );
 }
@@ -472,7 +461,7 @@ function RecentWorkSection({
           agent={agent}
         />
       )}
-      {!loading && hasMore && (
+      {!loading && fetchMoreFailed && (
         <Button
           type="button"
           variant="ghost"

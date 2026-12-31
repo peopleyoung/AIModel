@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagedRows } from "../../common/pagination";
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Check, ChevronRight, Link2, MoreHorizontal, PanelRight, Pin, PinOff, Trash2, UserMinus } from "lucide-react";
@@ -203,7 +204,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const [leadOpen, setLeadOpen] = useState(false);
   const [leadFilter, setLeadFilter] = useState("");
   const leadQuery = leadFilter.toLowerCase();
-  const filteredMembers = members.filter((m) => m.name.toLowerCase().includes(leadQuery) || matchesPinyin(m.name, leadQuery));
+  const matchingMembers = members.filter((m) => m.name.toLowerCase().includes(leadQuery) || matchesPinyin(m.name, leadQuery));
+  const { items: filteredMembers, controls: memberPagination } = usePagedRows(matchingMembers, leadQuery);
   const filteredAgents = agents.filter((a) => !a.archived_at && (a.name.toLowerCase().includes(leadQuery) || matchesPinyin(a.name, leadQuery)));
 
   const handleUpdateField = useCallback(
@@ -381,6 +383,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                           <span>{m.name}</span>
                         </button>
                       ))}
+                      {memberPagination}
                     </>
                   )}
                   {filteredAgents.length > 0 && (

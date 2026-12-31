@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useMemo } from "react";
 import { Info, Plus, User } from "lucide-react";
 import type { AssetLinkedIssueSummary, AssetRecord } from "@multica/core/assets";
@@ -162,10 +163,10 @@ export function AssetFlowBoard({
                             href={paths.assetDetail(asset.id, version.id)}
                             className="min-w-0 flex-1 text-body font-medium hover:underline"
                           >
-                            <span className="line-clamp-2 break-words">{asset.name}</span>
+                            <span className="line-clamp-2 break-words">{displayText(asset.name)}</span>
                           </AppLink>
                           <span className="shrink-0 font-mono text-caption text-muted-foreground">
-                            {version.label}
+                            {displayText(version.label)}
                           </span>
                         </div>
 

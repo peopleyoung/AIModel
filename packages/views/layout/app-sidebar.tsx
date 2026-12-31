@@ -109,65 +109,22 @@ const PINNED_PREVIEW_LIMIT = 5;
 // Nav items reference WorkspacePaths method names so they can be resolved
 // against the current workspace slug at render time (see AppSidebar body).
 // Only parameterless paths are valid nav destinations.
-type NavKey =
-  | "inbox"
-  | "chat"
-  | "myIssues"
-  | "issues"
-  | "assets"
-  | "training"
-  | "annotations"
-  | "projects"
-  | "autopilots"
-  | "agents"
-  | "squads"
-  | "usage"
-  | "runtimes"
-  | "skills"
-  | "settings";
-
-// Static schema (key only) — labels resolved at render via useT("layout"),
-// icons derived from the destination path via routeIconForPath.
-type NavLabelKey =
-  | "inbox"
-  | "chat"
-  | "my_issues"
-  | "issues"
-  | "assets"
-  | "training"
-  | "annotations"
-  | "projects"
-  | "autopilots"
-  | "agents"
-  | "squads"
-  | "usage"
-  | "runtimes"
-  | "skills"
-  | "settings";
-
-// Nav icons are NOT declared here: they are derived from each item's
-// destination path at render time, so the sidebar and the desktop tab bar
-// always agree. See route-icon-components.tsx.
+type NavKey = "workbench" | "inbox" | "issues" | "projects" | "assets" | "annotations" | "training" | "autopilots" | "agents" | "usage" | "settings";
+type NavLabelKey = NavKey;
 const personalNav: { key: NavKey; labelKey: NavLabelKey }[] = [
+  { key: "workbench", labelKey: "workbench" },
   { key: "inbox", labelKey: "inbox" },
-  { key: "myIssues", labelKey: "my_issues" },
-  { key: "chat", labelKey: "chat" },
-];
-
-const workNav: { key: NavKey; labelKey: NavLabelKey }[] = [
   { key: "issues", labelKey: "issues" },
   { key: "projects", labelKey: "projects" },
-  { key: "assets", labelKey: "assets" },
-  { key: "training", labelKey: "training" },
-  { key: "annotations", labelKey: "annotations" },
-  { key: "autopilots", labelKey: "autopilots" },
 ];
-
+const workNav: { key: NavKey; labelKey: NavLabelKey }[] = [
+  { key: "assets", labelKey: "assets" },
+  { key: "annotations", labelKey: "annotations" },
+  { key: "training", labelKey: "training" },
+];
 const aiTeamNav: { key: NavKey; labelKey: NavLabelKey }[] = [
+  { key: "autopilots", labelKey: "autopilots" },
   { key: "agents", labelKey: "agents" },
-  { key: "squads", labelKey: "squads" },
-  { key: "skills", labelKey: "skills" },
-  { key: "runtimes", labelKey: "runtimes" },
 ];
 
 const utilityNav: { key: NavKey; labelKey: NavLabelKey }[] = [
@@ -468,35 +425,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
   // for the switcher dot, so the count costs no request of its own — it used
   // to download the whole inbox list here just to count it (MUL-6967).
   const unreadCount = useInboxUnreadCount(wsId);
-  // Chat tab unread badge: IM-style total of unread *messages* across chat
-  // threads (countUnreadChatMessages is the shared definition — mobile's tab
-  // badge derives from the same function, keeping the platforms in agreement).
-  const { data: chatSessions = [] } = useQuery({
-    ...chatSessionsOptions(wsId ?? ""),
-    enabled: !!wsId,
-  });
-  // The session the user is reading right now must not count: the thread list
-  // renders its row badge as 0 (auto mark-read is about to clear it), and a
-  // reply landing in the open conversation would otherwise flash a sidebar
-  // count with no matching row. "Reading right now" = a session is active, a
-  // chat surface is actually showing it (chat page route or the floating
-  // window), AND the app is in the foreground. When the app is backgrounded,
-  // auto mark-read is suppressed (MUL-4485) so the reply stays unread — the
-  // badge must count it, or the notification is silently eaten while the user
-  // is away. A remembered selection while both surfaces are closed also still
-  // counts, for the same reason.
-  const activeChatSessionId = useChatStore((s) => s.activeSessionId);
-  const floatingChatOpen = useChatStore((s) => s.isOpen);
-  const appForeground = useAppForeground();
-  const chatHref = p.chat();
-  const viewedChatSessionId =
-    appForeground && (floatingChatOpen || isNavActive(pathname, chatHref))
-      ? activeChatSessionId
-      : null;
-  const chatUnreadCount = React.useMemo(
-    () => countUnreadChatMessages(chatSessions, viewedChatSessionId),
-    [chatSessions, viewedChatSessionId],
-  );
+  const chatUnreadCount = useUnreadChatCount(wsId);
   // Cross-workspace unread summary backs the workspace-switcher dot. One
   // shared cache entry across workspaces; gated on an active workspace since
   // the endpoint resolves through the workspace-member middleware.
@@ -758,19 +687,21 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
               </SidebarMenuItem>
             )}
             <SidebarMenuItem>
-              <SidebarMenuButton
-                className="text-muted-foreground"
-                onClick={() => openCreateIssueWithPreference()}
-              >
-                <span className="relative">
-                  <SquarePen />
-                  <DraftDot />
-                </span>
-                <span>{t(($) => $.sidebar.new_issue)}</span>
-                {createIssueShortcut ? (
-                  <ShortcutKeycaps shortcut={createIssueShortcut} decorative className="pointer-events-none ml-auto" />
-                ) : null}
-              </SidebarMenuButton>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<SidebarMenuButton className="justify-center bg-foreground text-background hover:bg-foreground/90 hover:text-background" />}>
+                  <span className="relative"><Plus className="size-4" /><DraftDot /></span>
+                  {t($ => $.sidebar.create)}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-56">
+                  <DropdownMenuItem onClick={() => { setOpenMobile(false); openCreateIssueWithPreference(); }}>
+                    <SquarePen />{t($ => $.sidebar.new_issue)}
+                    {createIssueShortcut && <ShortcutKeycaps shortcut={createIssueShortcut} decorative className="ml-auto" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => { setOpenMobile(false); push(p.newAgent()); }}>{t($ => $.sidebar.new_agent)}</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => { setOpenMobile(false); push(p.annotations() + "?create=1"); }}>{t($ => $.sidebar.new_annotation)}</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => { setOpenMobile(false); push(p.training() + "?create=1"); }}>{t($ => $.sidebar.new_training)}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
@@ -778,12 +709,13 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
         {/* Navigation */}
         <SidebarContent ref={sidebarScrollRef} style={sidebarFadeStyle}>
           <SidebarGroup>
+            <SidebarGroupLabel>{t($ => $.sidebar.collaboration)}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
                 {personalNav.map((item) => {
                   const href = p[item.key]();
                   const Icon = routeIconForPath(href);
-                  const isActive = isNavActive(pathname, href);
+                  const isActive = !isActivePinnedRoute && isNavActive(pathname, href);
                   return (
                     <SidebarMenuItem key={item.key}>
                       <SidebarMenuButton
@@ -800,7 +732,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
                             className="ml-auto text-caption"
                           />
                         )}
-                        {item.key === "chat" && chatUnreadCount > 0 && (
+                        {item.key === "workbench" && chatUnreadCount > 0 && (
                           <CappedNumberFlow
                             value={chatUnreadCount}
                             animated={false}
@@ -868,9 +800,8 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
             <SidebarGroupLabel>{t(($) => $.sidebar.work_group)}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
-                {workNav.map((item) => {
+                {workNav.map((item, index) => {
                   const href = p[item.key]();
-                  const Icon = routeIconForPath(href);
                   const isActive = !isActivePinnedRoute && isNavActive(pathname, href);
                   return (
                     <SidebarMenuItem key={item.key}>
@@ -879,7 +810,10 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
                         render={<AppLink href={href} />}
                         className={NAV_ITEM_CLASS_NAME}
                       >
-                        <Icon />
+                        <span className="relative flex size-5 shrink-0 items-center justify-center rounded-full border text-caption tabular-nums">
+                          {index + 1}
+                          {index < workNav.length - 1 && <span className="absolute top-full h-3.5 border-l" />}
+                        </span>
                         <span>{t(($) => $.nav[item.labelKey])}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -896,7 +830,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
                 {aiTeamNav.map((item) => {
                   const href = p[item.key]();
                   const Icon = routeIconForPath(href);
-                  const isActive = isNavActive(pathname, href);
+                  const isActive = isNavActive(pathname, href) || (item.key === "agents" && [p.skills(), p.squads(), p.runtimes()].some(url => isNavActive(pathname, url)));
                   return (
                     <SidebarMenuItem key={item.key}>
                       <SidebarMenuButton
@@ -916,6 +850,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
         </SidebarContent>
 
         <SidebarFooter className="p-2">
+          <SidebarGroupLabel>{t($ => $.sidebar.insights)}</SidebarGroupLabel>
           <SidebarMenu className="gap-0.5">
             {utilityNav.map((item) => {
               const href = p[item.key]();
@@ -937,5 +872,38 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
+  );
+}
+
+export function useUnreadChatCount(wsId?: string) {
+  // Workbench unread badge: IM-style total of unread *messages* across chat
+  // threads (countUnreadChatMessages is the shared definition — mobile's tab
+  // badge derives from the same function, keeping the platforms in agreement).
+  const { data: chatSessions = [] } = useQuery({
+    ...chatSessionsOptions(wsId ?? ""),
+    enabled: !!wsId,
+  });
+  // The session the user is reading right now must not count: the thread list
+  // renders its row badge as 0 (auto mark-read is about to clear it), and a
+  // reply landing in the open conversation would otherwise flash a sidebar
+  // count with no matching row. "Reading right now" = a session is active, a
+  // chat surface is actually showing it (chat page route or the floating
+  // window), AND the app is in the foreground. When the app is backgrounded,
+  // auto mark-read is suppressed (MUL-4485) so the reply stays unread — the
+  // badge must count it, or the notification is silently eaten while the user
+  // is away. A remembered selection while both surfaces are closed also still
+  // counts, for the same reason.
+  const activeChatSessionId = useChatStore((s) => s.activeSessionId);
+  const floatingChatOpen = useChatStore((s) => s.isOpen);
+  const appForeground = useAppForeground();
+  const chatHref = useWorkspacePaths().chat();
+  const { pathname } = useNavigation();
+  const viewedChatSessionId =
+    appForeground && (floatingChatOpen || isNavActive(pathname, chatHref))
+      ? activeChatSessionId
+      : null;
+  return React.useMemo(
+    () => countUnreadChatMessages(chatSessions, viewedChatSessionId),
+    [chatSessions, viewedChatSessionId],
   );
 }

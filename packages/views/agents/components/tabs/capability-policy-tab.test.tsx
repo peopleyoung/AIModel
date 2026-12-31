@@ -381,7 +381,7 @@ describe("AgentCapabilityPolicyTab", () => {
         tool_name: "annotation_get_spec",
         status: "allowed",
         error_code: "",
-        arguments_preview: "{}",
+        arguments_preview: "source " + "a".repeat(64),
         duration_ms: 12,
         created_at: "2026-12-17T00:00:00Z",
       },
@@ -396,9 +396,10 @@ describe("AgentCapabilityPolicyTab", () => {
     await user.click(auditTab);
 
     expect(await screen.findByText("annotation_get_spec")).toBeInTheDocument();
+    expect(screen.getByText("source …")).toHaveAttribute("title", "source …");
     expect(mockApi.listAgentCapabilityAudit).toHaveBeenCalledWith(
       "agent-1",
-      expect.objectContaining({ limit: 100 }),
+      expect.objectContaining({ limit: 200 }),
     );
   });
 });

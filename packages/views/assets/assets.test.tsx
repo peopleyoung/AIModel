@@ -57,10 +57,10 @@ describe("shared asset pages", () => {
     const { nav } = mount(<AssetsPage />, "kind=dataset&publication=draft&format=coco&cursor=before");
     const link = await screen.findByRole("link", { name: /Survey data/ });
     expect(link).toHaveAttribute("href", "/ml/assets/a?version=v");
-    expect(mocks.list).toHaveBeenCalledWith("ws", { kind: "dataset", publication: "draft", format: "coco" }, "before", 20);
+    expect(mocks.list).toHaveBeenCalledWith("ws", { kind: "dataset", publication: "draft", format: "coco" }, "before", 10);
     expect(screen.getByTestId("asset-more-filters")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(nav.push).toHaveBeenCalledWith(expect.stringContaining("cursor=next"));
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith("ws", expect.anything(), "next", 10));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(nav.push).toHaveBeenCalledWith("/ml/assets");
   });
@@ -218,7 +218,7 @@ it("imports a dataset ZIP in one step and auto-publishes for workspace admins", 
  const { nav } = mount(<AssetsPage />);
  fireEvent.click(await screen.findByRole("button", { name: "Import asset" }));
  const unifiedDialog = await screen.findByRole("dialog");
- fireEvent.click(within(unifiedDialog).getByRole("button", { name: /导入资产/ }));
+ fireEvent.click(within(unifiedDialog).getByRole("button", { name: "Import assets" }));
  const dialogs = await screen.findAllByRole("dialog");
  const dialog = dialogs[dialogs.length - 1]!;
  const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
@@ -226,7 +226,7 @@ it("imports a dataset ZIP in one step and auto-publishes for workspace admins", 
  fireEvent.change(fileInput, { target: { files: [zip] } });
 
  expect(await within(dialog).findByDisplayValue("135")).toBeVisible();
- fireEvent.click(within(dialog).getByRole("button", { name: "开始导入" }));
+ fireEvent.click(within(dialog).getByRole("button", { name: "Start import" }));
 
  await waitFor(() => {
    expect(mocks.create).toHaveBeenCalledWith("ws", expect.objectContaining({ kind: "dataset", name: "135" }));
@@ -316,24 +316,24 @@ describe("version summary, filtered file browser, and image preview drawer", () 
     expect(await screen.findByText("images/a.jpg")).toBeVisible();
     expect(screen.getByText("Page 1")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByText("images/b.jpg")).toBeVisible();
     expect(screen.queryByText("images/a.jpg")).not.toBeInTheDocument();
     expect(screen.getByText("Page 2")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
     expect(await screen.findByText("images/a.jpg")).toBeVisible();
     expect(screen.getByText("Page 1")).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Search file paths…"), { target: { value: "b.jpg" } });
     await waitFor(() => {
-      expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 50, expect.objectContaining({ q: "b.jpg" }));
+      expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 10, expect.objectContaining({ q: "b.jpg" }));
     });
     expect(nav.replace).toHaveBeenCalledWith(expect.stringContaining("file_q=b.jpg"));
     expect(await screen.findByText("images/b.jpg")).toBeVisible();
   });
 
-  it("switches to grid view with 60/page thumbnails and opens the signed-URL preview drawer", async () => {
+  it("switches to grid view with 10/page thumbnails and opens the signed-URL preview drawer", async () => {
     const fileA = { id: "f1", relativePath: "images/a.jpg", role: "data", sizeBytes: 1024, sha256: "a".repeat(64), contentType: "image/jpeg", verificationStatus: "verified", managed: true, mediaWidth: 640, mediaHeight: 480 };
     mocks.files.mockResolvedValue({ items: [fileA], nextCursor: "" });
     mocks.mint.mockResolvedValue({ downloadPath: "/api/workspaces/ws/assets/a/versions/v/files/f1/signed-content?sig=preview" });
@@ -346,7 +346,7 @@ describe("version summary, filtered file browser, and image preview drawer", () 
 
       fireEvent.click(screen.getByRole("button", { name: "Grid" }));
       await waitFor(() => {
-        expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 60, {});
+        expect(mocks.files).toHaveBeenCalledWith("ws", "a", "v", "", 10, {});
         expect(mocks.fetchThumb).toHaveBeenCalledWith("ws", "a", "v", "f1", 256, expect.any(AbortSignal));
       });
 
@@ -358,7 +358,8 @@ describe("version summary, filtered file browser, and image preview drawer", () 
         expect(mocks.mint).toHaveBeenCalledWith("ws", "a", "v", "f1");
       });
       expect(await screen.findByText("640 × 480")).toBeVisible();
-      expect(screen.getByText("a".repeat(64))).toBeVisible();
+      expect(screen.queryByText("a".repeat(64))).not.toBeInTheDocument();
+      expect(screen.queryByTitle("a".repeat(64))).not.toBeInTheDocument();
     } finally {
       cleanup();
       expect(revokeObj).toHaveBeenCalledWith("blob:thumb-f1");

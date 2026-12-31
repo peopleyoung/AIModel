@@ -526,9 +526,6 @@ function PublishedPackage({
               <Badge variant="secondary">{t(($) => $.plugins.publish.installed_version)}</Badge>
             ) : null}
             <span className="text-muted-foreground">{version.published_at.slice(0, 10)}</span>
-            <span className="font-mono text-muted-foreground" title={version.digest}>
-              {version.digest.slice(0, 12)}
-            </span>
             {version.installed === true ? null : (
               <Button
                 size="sm"

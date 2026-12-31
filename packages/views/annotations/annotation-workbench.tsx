@@ -1,9 +1,13 @@
 "use client";
 
+import { AskAgent, SourceLink, withSource } from "../navigation/source-link";
+import { currentPath } from "../navigation";
+import { displayText } from "../common/display-text";
+import { TrainingActions } from "./dataset-actions";
+import { useT } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   Brush,
   Check,
   ChevronLeft,
@@ -73,7 +77,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@multica/ui/components/ui/dialog";
-import { AppLink, useNavigation } from "../navigation";
+import { useNavigation } from "../navigation";
 import { ModelPreannotateDialog } from "./model-preannotate-dialog";
 
 type ToolMode = "select" | "bbox" | "polygon" | "brush" | "eraser";
@@ -95,6 +99,7 @@ function hexToRGBA(hex: string, alpha: number): [number, number, number, number]
 }
 
 export function AnnotationWorkbench({ taskId }: { taskId: string }) {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const userId = useAuthStore((s) => s.user?.id) ?? "";
   const paths = useWorkspacePaths();
@@ -570,7 +575,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         client.invalidateQueries({ queryKey: annotationKeys.all(wsId) }),
         client.invalidateQueries({ queryKey: assetKeys.all(wsId) }),
       ]);
-      nav.push(paths.assetDetail(res.task.asset_id, res.version_id));
+      nav.push(withSource(paths.assetDetail(res.task.asset_id, res.version_id), currentPath(nav)));
     },
   });
 
@@ -778,7 +783,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         ctx.font = `${Math.max(11, 13 / zoom)}px sans-serif`;
         const scoreSuffix = isAI && typeof m.score === "number" ? ` ${Math.round(m.score * 100)}%` : "";
         ctx.fillText(
-          `${isAI ? "[AI] " : ""}${label?.name ?? m.label_id}${scoreSuffix}`,
+          `${isAI ? "[AI] " : ""}${displayText(label?.name ?? m.label_id)}${scoreSuffix}`,
           x + 3 / zoom,
           Math.max(14 / zoom, y - 4 / zoom),
         );
@@ -1359,70 +1364,69 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
   };
 
   if (taskQuery.isPending || itemsQuery.isPending) {
-    return <p role="status" className="p-6 text-body text-muted-foreground">正在加载内置标注工作台…</p>;
+    return <p role="status" className="p-6 text-body text-muted-foreground">{t($ => $.labeling.loading_canvas)}</p>;
   }
   if (!task) {
-    return <p role="alert" className="p-6 text-body text-destructive">未找到该标注任务。</p>;
+    return <p role="alert" className="p-6 text-body text-destructive">{t($ => $.labeling.missing_task)}</p>;
   }
 
   const selectedMark = marks.find((m) => m.id === selectedMarkId) ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {/* Top Toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex items-center gap-2">
-          <AppLink href={paths.annotations()} className="inline-flex items-center gap-1 text-caption text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3.5" />
-            返回列表
-          </AppLink>
+      <header className="flex max-h-[40dvh] shrink-0 flex-wrap items-center justify-between gap-2 overflow-y-auto border-b px-3 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SourceLink fallback={paths.annotations()} label={t($ => $.flow.back)} />
+          <AskAgent topic="annotations" name={task.title} />
+          {task.status === "published" && task.output_version_id && <TrainingActions assetId={task.asset_id} versionId={task.output_version_id} />}
           <span className="text-muted-foreground">/</span>
-          <h1 className="max-w-xs truncate text-body font-medium">{task.title}</h1>
-          <span className="rounded-full border px-2 py-0.5 text-caption">{task.status}</span>
+          <h1 className="max-w-xs truncate text-body font-medium">{displayText(task.title)}</h1>
+          <span className="rounded-full border px-2 py-0.5 text-caption">{t($ => $.flow[task.status])}</span>
           <span className="text-caption text-muted-foreground tabular-nums">
-            已标 {task.completed_items}/{task.total_items} · 通过 {task.approved_items}/{task.total_items}
+            {t($ => $.labeling.annotated)} {task.completed_items}/{task.total_items} {t($ => $.labeling.passed)} {task.approved_items}/{task.total_items}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {isAnnotator && (
             <>
-              <Button size="sm" variant={tool === "select" ? "default" : "outline"} onClick={() => setTool("select")} title="选择/编辑 (V)">
+              <Button size="sm" variant={tool === "select" ? "default" : "outline"} onClick={() => setTool("select")} title={t($ => $.labeling.select)}>
                 <MousePointer2 className="size-3.5" />
               </Button>
               {task.spec.geometry_types.includes("bbox") && (
-                <Button size="sm" variant={tool === "bbox" ? "default" : "outline"} onClick={() => setTool("bbox")} title="2D 矩形框 (R)">
-                  <Square className="mr-1 size-3.5" />框
+                <Button size="sm" variant={tool === "bbox" ? "default" : "outline"} onClick={() => setTool("bbox")} title={t($ => $.labeling.rectangle)}>
+                  <Square className="mr-1 size-3.5" />{t($ => $.labeling.box)}
                 </Button>
               )}
               {task.spec.geometry_types.includes("polygon") && (
-                <Button size="sm" variant={tool === "polygon" ? "default" : "outline"} onClick={() => setTool("polygon")} title="多边形 (P)">
-                  <Pentagon className="mr-1 size-3.5" />多边形
+                <Button size="sm" variant={tool === "polygon" ? "default" : "outline"} onClick={() => setTool("polygon")} title={t($ => $.labeling.polygon_tool)}>
+                  <Pentagon className="mr-1 size-3.5" />{t($ => $.labeling.polygon)}
                 </Button>
               )}
               {task.spec.geometry_types.includes("mask") && (
                 <>
-                  <Button size="sm" variant={tool === "brush" ? "default" : "outline"} onClick={() => setTool("brush")} title="分割掩码画笔 (B)">
-                    <Brush className="mr-1 size-3.5" />掩码
+                  <Button size="sm" variant={tool === "brush" ? "default" : "outline"} onClick={() => setTool("brush")} title={t($ => $.labeling.brush_tool)}>
+                    <Brush className="mr-1 size-3.5" />{t($ => $.labeling.mask)}
                   </Button>
-                  <Button size="sm" variant={tool === "eraser" ? "default" : "outline"} onClick={() => setTool("eraser")} title="掩码橡皮擦 (E)">
+                  <Button size="sm" variant={tool === "eraser" ? "default" : "outline"} onClick={() => setTool("eraser")} title={t($ => $.labeling.eraser)}>
                     <Eraser className="size-3.5" />
                   </Button>
                 </>
               )}
-              <Button size="sm" variant="outline" disabled={undoStack.length === 0} onClick={undo} title="撤销 (Ctrl+Z)">
+              <Button size="sm" variant="outline" disabled={undoStack.length === 0} onClick={undo} title={t($ => $.labeling.undo)}>
                 <Undo2 className="size-3.5" />
               </Button>
-              <Button size="sm" variant="outline" disabled={redoStack.length === 0} onClick={redo} title="重做 (Ctrl+Shift+Z)">
+              <Button size="sm" variant="outline" disabled={redoStack.length === 0} onClick={redo} title={t($ => $.labeling.redo)}>
                 <Redo2 className="size-3.5" />
               </Button>
               <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saveItemMutation.isPending} onClick={() => void flushCurrentSave()}>
                 <Save className="mr-1 size-3.5" />
-                {saveItemMutation.isPending ? "自动保存中…" : dirty ? "立即保存" : "已自动保存"}
+                {saveItemMutation.isPending ? t($ => $.labeling.save_busy) : dirty ? t($ => $.labeling.save_now) : t($ => $.labeling.saved)}
               </Button>
               <ModelPreannotateDialog workspaceId={wsId} taskId={task.id} taskTitle={task.title} />
               <Button size="sm" variant="outline" disabled={submitTaskMutation.isPending} onClick={() => submitTaskMutation.mutate()}>
-                提交审核
+                {t($ => $.labeling.submit)}
               </Button>
             </>
           )}
@@ -1431,21 +1435,21 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
             <Dialog open={publishOpen} onOpenChange={setPublishOpen}>
               <DialogTrigger render={<Button size="sm" />}>
                 <PackageCheck className="mr-1.5 size-3.5" />
-                封版产出可训练数据集
+                {t($ => $.labeling.finalize)}
               </DialogTrigger>
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                  <DialogTitle>封版产出已审核数据集版本</DialogTitle>
+                  <DialogTitle>{t($ => $.labeling.publish)}</DialogTitle>
                   <DialogDescription>
-                    将零拷贝复用原图对象收据，生成标准 COCO JSON、索引掩码 PNG 与审核收据，产出 published + verified + review=approved 版本，可直接进入 M3 训练。
+                    {t($ => $.labeling.publish_hint)}
                   </DialogDescription>
                 </DialogHeader>
                 <label className="block space-y-1 text-label">
-                  <span>新版本标签</span>
-                  <Input value={publishLabel} onChange={(e) => setPublishLabel(e.target.value)} placeholder="如 v2-labeled" />
+                  <span>{t($ => $.labeling.new_version)}</span>
+                  <Input value={publishLabel} onChange={(e) => setPublishLabel(e.target.value)} placeholder={t($ => $.labeling.version_example)} />
                 </label>
                 {publishVersionMutation.error && (
-                  <p role="alert" className="text-caption text-destructive">{publishVersionMutation.error.message}</p>
+                  <p role="alert" className="text-caption text-destructive">{displayText(publishVersionMutation.error.message)}</p>
                 )}
                 <DialogFooter>
                   <Button
@@ -1453,7 +1457,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                     disabled={!publishLabel.trim() || publishVersionMutation.isPending}
                     onClick={() => publishVersionMutation.mutate()}
                   >
-                    {publishVersionMutation.isPending ? "正在打包封版…" : "确认封版发布"}
+                    {publishVersionMutation.isPending ? t($ => $.labeling.publishing) : t($ => $.labeling.finalize)}
                   </Button>
                 </DialogFooter>
               </DialogContent>
@@ -1463,12 +1467,12 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
       </header>
 
       {/* Main 3-Column Workbench */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* Left: Image List */}
-        <aside className="flex w-60 shrink-0 flex-col border-r">
+        <aside className="flex h-56 w-full shrink-0 flex-col border-b lg:h-auto lg:w-60 lg:border-r lg:border-b-0">
           <div className="border-b p-2">
             <select
-              aria-label="按图片状态筛选"
+              aria-label={t($ => $.labeling.image_filter)}
               className="w-full rounded-md border bg-background px-2 py-1 text-caption"
               value={statusFilter}
               onChange={(e) => {
@@ -1479,12 +1483,12 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                 setSelectedIndex(0);
               }}
             >
-              <option value="">全部图片 ({items.length})</option>
-              <option value="unannotated">未标注</option>
-              <option value="draft">草稿</option>
-              <option value="submitted">已提交</option>
-              <option value="returned">已退回</option>
-              <option value="approved">已通过</option>
+              <option value="">{t($ => $.labeling.all_images)}{items.length})</option>
+              <option value="unannotated">{t($ => $.labeling.unmarked)}</option>
+              <option value="draft">{t($ => $.labeling.draft_label)}</option>
+              <option value="submitted">{t($ => $.labeling.submitted)}</option>
+              <option value="returned">{t($ => $.labeling.returned_label)}</option>
+              <option value="approved">{t($ => $.labeling.approved_label)}</option>
             </select>
           </div>
           <ul className="flex-1 divide-y overflow-y-auto text-caption">
@@ -1498,17 +1502,17 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   onClick={() => navigateToIndex(idx)}
                 >
                   <span className={`size-2 shrink-0 rounded-full ${ITEM_STATUS_COLOR[it.status]}`} />
-                  <span className="min-w-0 flex-1 truncate">{it.relative_path}</span>
+                  <span className="min-w-0 flex-1 truncate">{displayText(it.relative_path)}</span>
                   {it.ai_draft.length > 0 && <Sparkles className="size-3 shrink-0 text-amber-500" />}
                   <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {it.is_negative ? "无缺陷" : it.marks.length}
+                    {it.is_negative ? t($ => $.labeling.no_defects) : it.marks.length}
                   </span>
                 </button>
               </li>
             ))}
           </ul>
           <div className="flex items-center justify-between border-t p-2">
-            <Button size="sm" variant="outline" disabled={selectedIndex <= 0} onClick={() => navigateToIndex(selectedIndex - 1)} title="上一张 (← / A)">
+            <Button size="sm" variant="outline" disabled={selectedIndex <= 0} onClick={() => navigateToIndex(selectedIndex - 1)} title={t($ => $.labeling.previous)}>
               <ChevronLeft className="size-3.5" />
             </Button>
             <span className="text-caption tabular-nums">
@@ -1519,7 +1523,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               variant="outline"
               disabled={selectedIndex >= visibleItems.length - 1}
               onClick={() => navigateToIndex(selectedIndex + 1)}
-              title="下一张 (→ / D)"
+              title={t($ => $.labeling.next)}
             >
               <ChevronRight className="size-3.5" />
             </Button>
@@ -1529,7 +1533,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         {/* Center: Interactive 2D Canvas */}
         <div
           ref={containerRef}
-          className="relative flex-1 overflow-hidden bg-zinc-950 select-none"
+          className="relative order-first h-[50dvh] min-w-0 shrink-0 overflow-hidden bg-zinc-950 select-none lg:order-none lg:h-auto lg:flex-1"
           onWheel={(e) => {
             e.preventDefault();
             const factor = e.deltaY < 0 ? 1.12 : 0.89;
@@ -1547,7 +1551,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
           />
           {!imageUrl && currentItem && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-caption text-zinc-400">
-              正在加载受管原图 {currentItem.relative_path}…
+              {t($ => $.labeling.loading_image)} {displayText(currentItem.relative_path)}…
             </div>
           )}
 
@@ -1562,7 +1566,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
             </Button>
             {(tool === "brush" || tool === "eraser") && (
               <label className="flex items-center gap-1.5 border-l pl-2">
-                <span>笔刷 {brushRadius}px</span>
+                <span>{t($ => $.labeling.brush)} {brushRadius}{t($ => $.labeling.pixels)}</span>
                 <input
                   type="range"
                   min={2}
@@ -1573,7 +1577,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               </label>
             )}
             <label className="flex items-center gap-1.5 border-l pl-2">
-              <span>掩码透明度</span>
+              <span>{t($ => $.labeling.opacity)}</span>
               <input
                 type="range"
                 min={0.1}
@@ -1587,20 +1591,20 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
         </div>
 
         {/* Right: Labels, AI Drafts, Instances & Review */}
-        <aside className="flex w-76 shrink-0 flex-col gap-3 overflow-y-auto border-l p-3 text-caption">
+        <aside className="flex min-w-0 shrink-0 flex-col gap-3 p-3 text-caption wrap-anywhere lg:w-76 lg:overflow-y-auto lg:border-l">
           {task.spec.instructions && (
             <div className="rounded-md bg-muted/40 p-2">
-              <p className="font-medium">标注规范</p>
-              <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{task.spec.instructions}</p>
+              <p className="font-medium">{t($ => $.labeling.spec)}</p>
+              <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{displayText(task.spec.instructions)}</p>
             </div>
           )}
 
           {/* Label Palette */}
           <section className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-medium text-foreground">标签列表</h2>
+              <h2 className="font-medium text-foreground">{t($ => $.labeling.labels)}</h2>
               {isAnnotator && tool === "select" && selectedMark && (
-                <span className="text-[11px] text-muted-foreground">点击/快捷键改选中框标签</span>
+                <span className="text-[11px] text-muted-foreground">{t($ => $.labeling.change_label)}</span>
               )}
             </div>
             <div className="grid gap-1">
@@ -1616,7 +1620,6 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   <span className="flex items-center gap-1.5">
                     <span className="size-3 rounded-full" style={{ backgroundColor: l.color }} />
                     <span>{l.name}</span>
-                    <code className="text-[10px] text-muted-foreground">{l.id}</code>
                   </span>
                   {l.hotkey && <kbd className="rounded border px-1 font-mono text-[10px]">{l.hotkey}</kbd>}
                 </button>
@@ -1636,7 +1639,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   setDirty(true);
                 }}
               >
-                {isNegative ? "✓ 已标记为无缺陷负样本 (N)" : "标记为无缺陷负样本 (N)"}
+                {isNegative ? t($ => $.labeling.negative_done) : t($ => $.labeling.negative_mark)}
               </Button>
             )}
           </section>
@@ -1647,24 +1650,24 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
                   <Sparkles className="size-3.5" />
-                  AI 预标注建议 ({partitionedDrafts.pending.length}/{currentItem.ai_draft.length})
+                  {t($ => $.labeling.suggestions)}{partitionedDrafts.pending.length}/{currentItem.ai_draft.length})
                 </span>
                 <Button
                   size="icon"
                   variant="ghost"
                   className="size-6"
-                  title={showAIDraft ? "隐藏待处理预标注" : "显示待处理预标注"}
+                  title={showAIDraft ? t($ => $.labeling.hide_pending) : t($ => $.labeling.show_pending)}
                   onClick={() => setShowAIDraft((v) => !v)}
                 >
                   {showAIDraft ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
                 </Button>
               </div>
               {currentItem.ai_draft_meta?.note && (
-                <p className="text-muted-foreground">{currentItem.ai_draft_meta.note}</p>
+                <p className="text-muted-foreground">{displayText(currentItem.ai_draft_meta.note)}</p>
               )}
               {isAnnotator && partitionedDrafts.pending.length > 0 && (
                 <p className="text-[11px] text-muted-foreground">
-                  在选择模式 (V) 下可直接点击或拖拽画布虚线框进入编辑。
+                  {t($ => $.labeling.edit_hint)}
                 </p>
               )}
               <ul className="max-h-44 space-y-1 overflow-y-auto">
@@ -1672,7 +1675,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   const l = labelById.get(draft.label_id);
                   const isAccepted = partitionedDrafts.acceptedIds.has(draft.id);
                   const isDismissed = !isAccepted && currentDismissedSet.has(draft.id);
-                  const statusLabel = isAccepted ? "已采纳" : isDismissed ? "已忽略" : "待处理";
+                  const statusLabel = isAccepted ? t($ => $.labeling.accepted_state) : isDismissed ? t($ => $.labeling.ignored_state) : t($ => $.labeling.pending_state);
                   return (
                     <li
                       key={draft.id || `ai-${idx}`}
@@ -1693,7 +1696,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                         }}
                       >
                         <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: l?.color ?? "#ef4444" }} />
-                        <span className="truncate">{l?.name ?? draft.label_id}</span>
+                        <span className="truncate">{displayText(l?.name ?? draft.label_id)}</span>
                         {typeof draft.score === "number" && (
                           <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
                             {Math.round(draft.score * 100)}%
@@ -1717,8 +1720,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                             size="icon"
                             variant="ghost"
                             className="size-5"
-                            title="转为正式框并编辑"
-                            aria-label={`编辑预标注 ${l?.name ?? draft.label_id}`}
+                            title={t($ => $.labeling.promote)}
+                            aria-label={t($ => $.labeling.edit_suggestion, { label: displayText(l?.name ?? draft.label_id) })}
                             onClick={() => acceptSingleAIDraft(draft, true)}
                           >
                             <Pencil className="size-3" />
@@ -1727,8 +1730,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                             size="icon"
                             variant="ghost"
                             className="size-5"
-                            title="采纳此预标注"
-                            aria-label={`采纳预标注 ${l?.name ?? draft.label_id}`}
+                            title={t($ => $.labeling.take_current)}
+                            aria-label={t($ => $.labeling.take_suggestion, { label: displayText(l?.name ?? draft.label_id) })}
                             onClick={() => acceptSingleAIDraft(draft, false)}
                           >
                             <Check className="size-3" />
@@ -1737,8 +1740,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                             size="icon"
                             variant="ghost"
                             className="size-5"
-                            title="忽略此预标注"
-                            aria-label={`忽略预标注 ${l?.name ?? draft.label_id}`}
+                            title={t($ => $.labeling.skip_current)}
+                            aria-label={t($ => $.labeling.skip_suggestion, { label: displayText(l?.name ?? draft.label_id) })}
                             onClick={() => dismissDraftId(currentItem.id, draft.id)}
                           >
                             <X className="size-3" />
@@ -1750,8 +1753,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                           size="icon"
                           variant="ghost"
                           className="size-5 shrink-0"
-                          title="恢复此预标注"
-                          aria-label={`恢复预标注 ${l?.name ?? draft.label_id}`}
+                          title={t($ => $.labeling.restore_current)}
+                          aria-label={t($ => $.labeling.restore_suggestion, { label: displayText(l?.name ?? draft.label_id) })}
                           onClick={() => restoreDraftId(currentItem.id, draft.id)}
                         >
                           <RotateCcw className="size-3" />
@@ -1771,8 +1774,8 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                     onClick={acceptAllPendingAIDrafts}
                   >
                     {partitionedDrafts.pending.length > 0
-                      ? `采纳全部待处理 (${partitionedDrafts.pending.length})`
-                      : "已全部处理"}
+                      ? t($ => $.labeling.take_all, { total: partitionedDrafts.pending.length })
+                      : t($ => $.labeling.handled)}
                   </Button>
                   {partitionedDrafts.dismissed.length > 0 && (
                     <Button
@@ -1781,7 +1784,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                       className="h-7 w-full text-[11px]"
                       onClick={() => restoreAllDismissedDrafts(currentItem.id)}
                     >
-                      恢复已忽略 ({partitionedDrafts.dismissed.length})
+                      {t($ => $.labeling.restore)}{partitionedDrafts.dismissed.length})
                     </Button>
                   )}
                 </div>
@@ -1792,15 +1795,15 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
           {/* Current Image Instances */}
           <section className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-medium text-foreground">当前图标注实例 ({marks.length})</h2>
+              <h2 className="font-medium text-foreground">{t($ => $.labeling.instances)}{marks.length})</h2>
               {isAnnotator && selectedMark?.type === "polygon" && task.spec.geometry_types.includes("mask") && (
                 <Button size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" onClick={convertSelectedPolygonToMask}>
-                  转为掩码
+                  {t($ => $.labeling.to_mask)}
                 </Button>
               )}
               {isAnnotator && selectedMark?.type === "mask" && task.spec.geometry_types.includes("polygon") && (
                 <Button size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" onClick={convertSelectedMaskToPolygon}>
-                  提取多边形
+                  {t($ => $.labeling.to_polygon)}
                 </Button>
               )}
             </div>
@@ -1808,7 +1811,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
               {marks.map((m) => {
                 const l = labelById.get(m.label_id);
                 const originBadge =
-                  m.origin === "ai_modified" ? "AI已改" : m.origin === "ai_accepted" ? "AI" : null;
+                  m.origin === "ai_modified" ? t($ => $.labeling.ai_changed) : m.origin === "ai_accepted" ? "AI" : null;
                 return (
                   <li
                     key={m.id}
@@ -1825,7 +1828,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                       }}
                     >
                       <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: l?.color ?? "#ef4444" }} />
-                      <span className="truncate">{l?.name ?? m.label_id}</span>
+                      <span className="truncate">{displayText(l?.name ?? m.label_id)}</span>
                       <span className="shrink-0 rounded bg-muted px-1 text-[10px] uppercase">{m.type}</span>
                       {originBadge && (
                         <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">
@@ -1837,7 +1840,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                       <div className="flex shrink-0 items-center gap-1">
                         {task.spec.labels.length > 1 && (
                           <select
-                            aria-label={`修改标注 ${l?.name ?? m.label_id} 的标签`}
+                            aria-label={t($ => $.labeling.relabel, { label: displayText(l?.name ?? m.label_id) })}
                             className="h-6 max-w-20 rounded border bg-background px-1 text-[11px]"
                             value={m.label_id}
                             onChange={(e) => handleChangeMarkLabel(m.id, e.target.value)}
@@ -1853,7 +1856,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                           size="icon"
                           variant="ghost"
                           className="size-5"
-                          aria-label={`删除标注 ${l?.name ?? m.label_id}`}
+                          aria-label={t($ => $.labeling.remove_mark, { label: displayText(l?.name ?? m.label_id) })}
                           onClick={() => deleteMarkById(m.id)}
                         >
                           <Trash2 className="size-3" />
@@ -1869,17 +1872,17 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
           {/* Reviewer Controls */}
           {currentItem?.review_note && (
             <div className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-destructive">
-              审核意见：{currentItem.review_note}
+              {t($ => $.labeling.notes)} {currentItem.review_note}
             </div>
           )}
 
           {isReviewer && currentItem && (
             <section className="space-y-2 border-t pt-3">
-              <h2 className="font-medium text-foreground">人工审核</h2>
+              <h2 className="font-medium text-foreground">{t($ => $.labeling.review)}</h2>
               <Input
                 value={reviewNote}
                 onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="退回时必填问题说明…"
+                placeholder={t($ => $.labeling.return_reason)}
               />
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
@@ -1887,7 +1890,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   disabled={reviewItemMutation.isPending}
                   onClick={() => reviewItemMutation.mutate({ approve: true })}
                 >
-                  <Check className="mr-1 size-3.5" />通过本图
+                  <Check className="mr-1 size-3.5" />{t($ => $.labeling.approve_image)}
                 </Button>
                 <Button
                   size="sm"
@@ -1895,7 +1898,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   disabled={!reviewNote.trim() || reviewItemMutation.isPending}
                   onClick={() => reviewItemMutation.mutate({ approve: false })}
                 >
-                  <X className="mr-1 size-3.5" />退回本图
+                  <X className="mr-1 size-3.5" />{t($ => $.labeling.return_image)}
                 </Button>
               </div>
               <div className="grid grid-cols-2 gap-1.5 pt-1">
@@ -1905,7 +1908,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   disabled={reviewTaskMutation.isPending}
                   onClick={() => reviewTaskMutation.mutate({ approve: true, approveAll: true })}
                 >
-                  整批审核通过
+                  {t($ => $.labeling.approve_batch)}
                 </Button>
                 <Button
                   size="sm"
@@ -1913,7 +1916,7 @@ export function AnnotationWorkbench({ taskId }: { taskId: string }) {
                   disabled={!reviewNote.trim() || reviewTaskMutation.isPending}
                   onClick={() => reviewTaskMutation.mutate({ approve: false })}
                 >
-                  退回返修
+                  {t($ => $.labeling.request_changes)}
                 </Button>
               </div>
             </section>

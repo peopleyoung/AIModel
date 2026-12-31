@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../../common/display-text";
 import { Bot, Server } from "lucide-react";
 import type {
   Agent,
@@ -46,7 +47,7 @@ export function AgentOverviewSummary({
                   actorId={owner.user_id}
                   size="xs"
                 />
-                <span className="truncate text-foreground">{owner.name}</span>
+                <span className="truncate text-foreground">{displayText(owner.name)}</span>
               </span>
             </SummaryRow>
           )}
@@ -64,7 +65,7 @@ export function AgentOverviewSummary({
               <Server className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="truncate">
                 {runtime
-                  ? runtimeDisplayLabel(runtime)
+                  ? displayText(runtimeDisplayLabel(runtime))
                   : t(($) => $.pickers.runtime_none)}
               </span>
             </span>
@@ -73,7 +74,7 @@ export function AgentOverviewSummary({
             <span className="flex min-w-0 items-center gap-1.5 text-foreground">
               <Bot className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="truncate">
-                {agent.model || t(($) => $.pickers.model_default)}
+                {displayText(agent.model) || t(($) => $.pickers.model_default)}
               </span>
             </span>
           </SummaryRow>
@@ -101,7 +102,7 @@ export function AgentOverviewSummary({
                 key={skill.id}
                 className="max-w-full truncate rounded-md border border-surface-border bg-surface-hover px-2 py-1 text-caption text-muted-foreground"
               >
-                {skill.name}
+                {displayText(skill.name)}
               </span>
             ))}
           </div>

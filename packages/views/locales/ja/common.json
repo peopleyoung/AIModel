@@ -128,5 +128,14 @@
   },
   "navigation": {
     "open_in_new_tab": "新しいタブで開く"
+  },
+  "pagination": {
+    "label": "ページ送り",
+    "page": "{{page}} ページ目",
+    "total": "全 {{total}} 件",
+    "size": "表示件数",
+    "per_page": "{{size}} 件ずつ",
+    "previous": "前のページ",
+    "next": "次のページ"
   }
 }

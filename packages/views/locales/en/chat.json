@@ -126,6 +126,7 @@
     "row_actions_aria": "Chat actions"
   },
   "window": {
+    "open_page": "Open chat page",
     "new_chat_tooltip": "New chat",
     "restore_tooltip": "Restore",
     "expand_tooltip": "Expand",

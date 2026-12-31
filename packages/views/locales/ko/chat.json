@@ -122,6 +122,7 @@
     "row_actions_aria": "채팅 작업"
   },
   "window": {
+    "open_page": "채팅 페이지에서 열기",
     "new_chat_tooltip": "새 채팅",
     "restore_tooltip": "복원",
     "expand_tooltip": "펼치기",

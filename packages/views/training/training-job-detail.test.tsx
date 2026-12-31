@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
+    chat: () => "/lab/chat",
     training: () => "/lab/training",
     trainingJob: (id: string) => `/lab/training/${id}`,
     assetDetail: (assetId: string, versionId: string) => `/lab/assets/${assetId}?version=${versionId}`,
@@ -49,7 +50,7 @@ vi.mock("../navigation", () => ({
   AppLink: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) => (
     <a href={href} className={className}>{children}</a>
   ),
-  useNavigation: () => ({ push: mocks.push }),
+  useNavigation: () => ({ push: mocks.push, pathname: "/lab/training/job", searchParams: new URLSearchParams(), hash: "" }),
 }));
 vi.mock("../platform/download-url", () => ({
   downloadURL: mocks.downloadURL,
@@ -256,6 +257,15 @@ describe("TrainingJobDetail M2", () => {
     expect(screen.getByText("训练中")).toBeVisible();
   });
 
+  it("hides opaque values in the overview and its tooltips", async () => {
+    const id = "12345678-abcd-4321-8282-111122223333";
+    const digest = "b".repeat(64);
+    renderDetail({ ...buildJob(), dataset_name: "Leaves " + id, dataset_classes: ["SHA-256 " + digest] });
+    const overview = await screen.findByRole("region", { name: "Execution overview" });
+    const titles = Array.from(overview.querySelectorAll("[title]"), node => node.getAttribute("title"));
+    expect([overview.textContent, ...titles].join(" ")).not.toMatch(/SHA-256|12345678-abcd|b{64}/i);
+  });
+
   it("renders four-column overview from job/worker/recipe and handles cancel 409 conflict refresh (AC8, AC12)", async () => {
     const cancelSpy = vi.fn(async () => {
       throw new ApiError("Conflict", 409, "conflict", { error: "version mismatch" });
@@ -402,7 +412,7 @@ describe("TrainingJobDetail M2", () => {
         outputs: [
           { relative_path: "weights/best.onnx", role: "weights", size: 2048, sha256: VALID_SHA },
         ],
-        report: { protocol: "ultralytics-v1", device: "cpu", job_id: JOB_ID, status: "succeeded", code_sha256: VALID_SHA, outputs: [{ sha256: VALID_SHA }] },
+        report: { protocol: "ultralytics-v1", device: "cpu", job_id: JOB_ID, status: "succeeded", code_sha256: VALID_SHA, note: "source " + JOB_ID + " " + "a".repeat(32), outputs: [{ sha256: VALID_SHA }] },
       },
     });
     const mintSpy = vi.fn(async () => ({
@@ -437,7 +447,7 @@ describe("TrainingJobDetail M2", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Artifacts & recipe" }));
 
     expect(await screen.findByText(/best\.onnx · validated/)).toBeVisible();
-    expect(document.body).not.toHaveTextContent(/sha-?256|[a-f0-9]{64}|[a-f0-9]{8}-[a-f0-9-]{27}|"succeeded"/i);
+    expect(document.body).not.toHaveTextContent(/sha-?256|[a-f0-9]{32,}|[a-f0-9]{8}-[a-f0-9-]{27}|"succeeded"/i);
     for (const element of document.querySelectorAll("[title]")) {
       expect(element.getAttribute("title")).not.toMatch(/[a-f0-9]{64}/i);
     }

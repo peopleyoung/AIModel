@@ -65,7 +65,7 @@ describe("DatasetTrainingDialog", () => {
     expect(screen.queryByRole("button", { name: "Confirm and queue now" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Training proposal · job-/)).not.toBeInTheDocument();
     expect(screen.getByText(/Queued and waiting for an available worker\./)).toBeVisible();
-    expect(screen.getByRole("link", { name: "job-00000000-0000-4000-8000-000000000001" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Training jobs" })).toHaveAttribute("href", "/training/job-00000000-0000-4000-8000-000000000001");
     expect(api.trainingJobAction).toHaveBeenCalledTimes(1);
   });
 

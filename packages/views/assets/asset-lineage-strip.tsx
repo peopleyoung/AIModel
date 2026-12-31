@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+
 import { ArrowRight, GitBranch, Plus } from "lucide-react";
 import type { AssetLineageGraph, AssetLineageNode } from "@multica/core/assets";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -122,9 +124,9 @@ function LineageNodeCard({ node }: { node: AssetLineageNode }) {
         <Badge variant="outline" className="text-[11px]">
           {label(node.kind)}
         </Badge>
-        <span className="font-mono text-[11px] text-muted-foreground">{node.versionLabel}</span>
+        <span className="font-mono text-[11px] text-muted-foreground">{displayText(node.versionLabel)}</span>
       </div>
-      <div className="truncate font-medium text-foreground">{node.assetName || node.versionId}</div>
+      <div className="truncate font-medium text-foreground">{displayText(node.assetName) || "—"}</div>
     </div>
   );
 

@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "에이전트",
-    "tagline": "태스크를 맡고, 댓글을 남기고, 상태를 업데이트하는 AI 팀원입니다.",
+    "tagline": "에이전트 역할, 모델 및 실행 방식 설정",
     "learn_more": "자세히 보기 →",
     "new_agent": "새 에이전트",
     "search_placeholder": "에이전트 검색...",
@@ -9,7 +9,11 @@
     "of_total": "{{total}}개 중 {{visible}}개",
     "list_load_failed": "에이전트 목록을 불러오지 못했습니다",
     "list_load_failed_default": "에이전트 목록을 가져오는 중 문제가 발생했습니다.",
-    "try_again": "다시 시도"
+    "try_again": "다시 시도",
+    "total": "전체",
+    "running": "실행 중",
+    "chat": "대화",
+    "configure": "설정"
   },
   "scope": {
     "mine": "내 것",
@@ -75,7 +79,9 @@
     "model": "모델",
     "created": "생성일",
     "owner": "소유자",
-    "access": "접근 권한"
+    "access": "접근 권한",
+    "squad": "팀",
+    "actions": "작업"
   },
   "row": {
     "you": "나",

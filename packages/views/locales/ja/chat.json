@@ -122,6 +122,7 @@
     "row_actions_aria": "チャットの操作"
   },
   "window": {
+    "open_page": "チャットページで開く",
     "new_chat_tooltip": "新規チャット",
     "restore_tooltip": "復元",
     "expand_tooltip": "展開",

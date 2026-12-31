@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { useT } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Film, FolderOpen, GitMerge, Loader2, Sparkles, Wand2 } from "lucide-react";
@@ -41,6 +43,7 @@ function JobProgressPanel({
   jobId: string;
   onDone?: () => void;
 }) {
+  const { t } = useT("assets");
   const client = useQueryClient();
   const paths = useWorkspacePaths();
   const nav = useNavigation();
@@ -79,8 +82,8 @@ function JobProgressPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 font-medium text-foreground">
           {active && <Loader2 className="size-3.5 animate-spin text-primary" />}
-          任务状态：{job.status}
-          {job.progress_stage ? ` · ${job.progress_stage}` : ""}
+          {t($ => $.processing.status)} {t($ => $.flow[job.status === "failed" ? "job_failed" : job.status])}
+          {job.progress_stage ? ` · ${displayText(job.progress_stage)}` : ""}
         </span>
         {job.progress_total > 0 && (
           <span className="tabular-nums text-muted-foreground">
@@ -99,7 +102,7 @@ function JobProgressPanel({
       {job.status === "succeeded" && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-emerald-600 dark:text-emerald-400">
-            处理完成！产出 {String(job.report.output_images ?? job.report.extracted_frames ?? "-")} 张图片。
+            {t($ => $.processing.output)} {String(job.report.output_images ?? job.report.extracted_frames ?? "-")} {t($ => $.processing.images)}
           </span>
           {job.result_asset_id && (
             <Button
@@ -111,14 +114,14 @@ function JobProgressPanel({
                 nav.push(paths.assetDetail(job.result_asset_id!, job.result_version_id));
               }}
             >
-              打开新数据集版本
+              {t($ => $.processing.open_version)}
             </Button>
           )}
         </div>
       )}
       {job.status === "failed" && (
         <p role="alert" className="text-destructive">
-          执行失败：{job.error_message || "未知错误"}
+          {t($ => $.processing.failed)} {displayText(job.error_message) || t($ => $.labeling.unknown_error)}
         </p>
       )}
       {active && (
@@ -130,7 +133,7 @@ function JobProgressPanel({
             disabled={cancelMutation.isPending}
             onClick={() => cancelMutation.mutate()}
           >
-            取消任务
+            {t($ => $.processing.cancel_task)}
           </Button>
         </div>
       )}
@@ -142,6 +145,7 @@ function JobProgressPanel({
  * Compact live status bar for active / recent dataset processing jobs on AssetsPage.
  */
 export function DataProcessingJobsBanner() {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const nav = useNavigation();
@@ -167,7 +171,7 @@ export function DataProcessingJobsBanner() {
 
   return (
     <div className="mb-4 space-y-2 rounded-lg border bg-muted/30 p-3">
-      <p className="text-caption font-medium text-foreground">正在后台执行的数据处理任务 ({activeJobs.length})</p>
+      <p className="text-caption font-medium text-foreground">{t($ => $.processing.background)}{activeJobs.length})</p>
       {activeJobs.map((job: DataProcessingJob) => {
         const pct =
           job.progress_total > 0
@@ -178,8 +182,8 @@ export function DataProcessingJobsBanner() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-medium">
                 <Loader2 className="size-3.5 animate-spin text-primary" />
-                {job.title || job.suggested_name}
-                {job.progress_stage ? ` · ${job.progress_stage}` : ""}
+                {displayText(job.title || job.suggested_name)}
+                {job.progress_stage ? ` · ${displayText(job.progress_stage)}` : ""}
               </span>
               <div className="flex items-center gap-2">
                 {job.progress_total > 0 && (
@@ -193,7 +197,7 @@ export function DataProcessingJobsBanner() {
                   disabled={cancelMutation.isPending}
                   onClick={() => cancelMutation.mutate(job.id)}
                 >
-                  取消
+                  {t($ => $.processing.cancel)}
                 </Button>
                 {job.result_asset_id && (
                   <Button
@@ -201,7 +205,7 @@ export function DataProcessingJobsBanner() {
                     variant="outline"
                     onClick={() => nav.push(paths.assetDetail(job.result_asset_id!, job.result_version_id))}
                   >
-                    查看
+                    {t($ => $.processing.view)}
                   </Button>
                 )}
               </div>
@@ -220,6 +224,7 @@ export function DataProcessingJobsBanner() {
 }
 
 export function VideoExtractDialog() {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -321,13 +326,13 @@ export function VideoExtractDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Film className="mr-1.5 size-3.5" />
-        视频抽帧
+        {t($ => $.processing.frames)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>视频抽帧入库数据集</DialogTitle>
+          <DialogTitle>{t($ => $.processing.video)}</DialogTitle>
           <DialogDescription>
-            支持直接上传（最大 1 GiB 流式上传）或从管理员配置的服务器本地只读目录选择视频抽帧生成图片数据集。
+            {t($ => $.processing.video_hint)}
           </DialogDescription>
         </DialogHeader>
 
@@ -339,7 +344,7 @@ export function VideoExtractDialog() {
               variant={sourceKind === "upload" ? "default" : "outline"}
               onClick={() => setSourceKind("upload")}
             >
-              上传视频 (≤ 1 GiB)
+              {t($ => $.processing.upload)}
             </Button>
             <Button
               type="button"
@@ -348,7 +353,7 @@ export function VideoExtractDialog() {
               onClick={() => setSourceKind("local")}
             >
               <FolderOpen className="mr-1 size-3.5" />
-              服务器本地目录
+              {t($ => $.processing.local)}
             </Button>
           </div>
 
@@ -366,27 +371,27 @@ export function VideoExtractDialog() {
               {uploadMutation.isPending && (
                 <p className="flex items-center gap-1.5 text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
-                  正在流式上传 {videoFile?.name}…
+                  {t($ => $.processing.uploading)} {displayText(videoFile?.name)}…
                 </p>
               )}
               {uploadedAttachmentId && (
                 <p className="text-emerald-600 dark:text-emerald-400">
-                  已上传：{uploadedFilename} (ID: {uploadedAttachmentId.slice(0, 8)}…)
+                  {t($ => $.processing.uploaded)} {displayText(uploadedFilename)}
                 </p>
               )}
               {uploadMutation.isError && (
                 <p role="alert" className="text-destructive">
-                  上传失败：{uploadMutation.error.message}
+                  {t($ => $.processing.upload_error)} {displayText(uploadMutation.error.message)}
                 </p>
               )}
             </div>
           ) : (
             <div className="space-y-2 rounded-md border p-3 text-caption">
               {localQuery.isPending ? (
-                <p className="text-muted-foreground">正在读取服务器本地目录…</p>
+                <p className="text-muted-foreground">{t($ => $.processing.reading)}</p>
               ) : !localQuery.data?.enabled ? (
                 <p className="text-muted-foreground">
-                  未启用服务器本地目录导入（管理员需配置环境变量 DATA_IMPORT_LOCAL_ROOTS 并挂载只读卷）。
+                  {t($ => $.processing.disabled)}
                 </p>
               ) : (
                 <>
@@ -402,13 +407,13 @@ export function VideoExtractDialog() {
                     >
                       {localQuery.data.roots.map((r) => (
                         <option key={r.index} value={r.index}>
-                          根目录 #{r.index}: {r.label}
+                          {t($ => $.processing.root)} {r.index}: {displayText(r.label)}
                         </option>
                       ))}
                     </select>
                     {localPath && (
                       <Button type="button" size="sm" variant="ghost" onClick={() => setLocalPath(parentLocalPath)}>
-                        返回上一级
+                        {t($ => $.processing.up)}
                       </Button>
                     )}
                     <span className="truncate text-muted-foreground">/{localPath}</span>
@@ -435,7 +440,7 @@ export function VideoExtractDialog() {
                       >
                         <span className="truncate">
                           {entry.is_dir ? "📁 " : "🎬 "}
-                          {entry.name}
+                          {displayText(entry.name)}
                         </span>
                         <span className="shrink-0 text-muted-foreground">
                           {entry.is_dir ? "目录" : `${(entry.size_bytes / (1024 * 1024)).toFixed(1)} MB`}
@@ -443,7 +448,7 @@ export function VideoExtractDialog() {
                       </button>
                     ))}
                     {localQuery.data.entries.length === 0 && (
-                      <p className="p-2 text-muted-foreground">当前目录下无子目录或视频文件。</p>
+                      <p className="p-2 text-muted-foreground">{t($ => $.processing.empty_dir)}</p>
                     )}
                   </div>
                 </>
@@ -453,46 +458,46 @@ export function VideoExtractDialog() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-caption">
-              <span>抽帧模式</span>
+              <span>{t($ => $.processing.mode)}</span>
               <select
                 value={mode}
                 onChange={(e) => setMode(e.target.value as typeof mode)}
                 className="w-full rounded-md border bg-background px-2 py-1.5 text-caption"
               >
-                <option value="interval_sec">按时间间隔（秒/帧）</option>
-                <option value="fps">按目标帧率（FPS）</option>
-                <option value="every_n_frames">每隔 N 帧</option>
-                <option value="uniform_count">均匀抽取总帧数</option>
-                <option value="scene_change">场景变化检测（阈值 0-1）</option>
+                <option value="interval_sec">{t($ => $.processing.interval)}</option>
+                <option value="fps">{t($ => $.processing.rate)}</option>
+                <option value="every_n_frames">{t($ => $.processing.every)}</option>
+                <option value="uniform_count">{t($ => $.processing.uniform)}</option>
+                <option value="scene_change">{t($ => $.processing.scene)}</option>
               </select>
             </label>
             <label className="space-y-1 text-caption">
-              <span>抽帧参数值</span>
+              <span>{t($ => $.processing.parameter)}</span>
               <Input value={modeValue} onChange={(e) => setModeValue(e.target.value)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>最大输出帧数上限 (≤ 10000)</span>
+              <span>{t($ => $.processing.limit)}</span>
               <Input value={maxFrames} onChange={(e) => setMaxFrames(e.target.value)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>长边最大缩放像素 (0=保持原尺寸)</span>
+              <span>{t($ => $.processing.scale)}</span>
               <Input value={maxSide} onChange={(e) => setMaxSide(e.target.value)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>输出数据集名称</span>
+              <span>{t($ => $.processing.output_name)}</span>
               <Input
                 value={suggestedName}
                 onChange={(e) => setSuggestedName(e.target.value)}
-                placeholder="如 conveyor-frames"
+                placeholder={t($ => $.processing.example)}
               />
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1 text-caption">
-                <span>版本标签</span>
+                <span>{t($ => $.processing.version_label)}</span>
                 <Input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
               </label>
               <label className="space-y-1 text-caption">
-                <span>输出格式</span>
+                <span>{t($ => $.processing.format)}</span>
                 <select
                   value={format}
                   onChange={(e) => setFormat(e.target.value as "jpg" | "png")}
@@ -507,11 +512,11 @@ export function VideoExtractDialog() {
 
           {probeResult && (
             <div className="rounded-md border bg-muted/30 p-3 text-caption">
-              <p className="font-medium text-foreground">视频探测结果：{probeResult.filename}</p>
+              <p className="font-medium text-foreground">{t($ => $.processing.probe)} {displayText(probeResult.filename)}</p>
               <p className="mt-1 text-muted-foreground">
-                时长 {probeResult.probe.duration_sec.toFixed(1)}s · 分辨率 {probeResult.probe.width}×
-                {probeResult.probe.height} · {probeResult.probe.fps.toFixed(1)} fps · 编码{" "}
-                {probeResult.probe.codec} · 预计产出 {probeResult.probe.estimated_output_frames} 帧
+                {t($ => $.processing.duration)} {probeResult.probe.duration_sec.toFixed(1)}{t($ => $.processing.resolution)} {probeResult.probe.width}×
+                {probeResult.probe.height} · {probeResult.probe.fps.toFixed(1)} {t($ => $.processing.codec)}{" "}
+                {probeResult.probe.codec} {t($ => $.processing.expected)} {probeResult.probe.estimated_output_frames} {t($ => $.processing.frame_unit)}
               </p>
             </div>
           )}
@@ -520,7 +525,7 @@ export function VideoExtractDialog() {
 
           {(probeMutation.isError || createMutation.isError) && (
             <p role="alert" className="text-caption text-destructive">
-              {(probeMutation.error ?? createMutation.error)?.message}
+              {displayText((probeMutation.error ?? createMutation.error)?.message)}
             </p>
           )}
         </div>
@@ -548,6 +553,7 @@ export function VideoExtractDialog() {
 }
 
 export function DatasetMergeDialog() {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -615,22 +621,22 @@ export function DatasetMergeDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <GitMerge className="mr-1.5 size-3.5" />
-        合并数据集
+        {t($ => $.processing.merge)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>多数据集合并</DialogTitle>
+          <DialogTitle>{t($ => $.processing.merge_title)}</DialogTitle>
           <DialogDescription>
-            零拷贝合并 2–20 个已发布数据集，支持 SHA-256 精确去重、路径冲突自动避让与 COCO 标签融合。
+            {t($ => $.flow.merge)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-body">
           <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-2 text-caption">
             {datasetsQuery.isPending ? (
-              <p className="p-2 text-muted-foreground">正在加载已发布数据集…</p>
+              <p className="p-2 text-muted-foreground">{t($ => $.processing.loading)}</p>
             ) : (datasetsQuery.data?.items ?? []).length === 0 ? (
-              <p className="p-2 text-muted-foreground">当前工作空间暂无已发布的数据集。</p>
+              <p className="p-2 text-muted-foreground">{t($ => $.processing.no_data)}</p>
             ) : (
               (datasetsQuery.data?.items ?? []).map(({ asset, version }) => {
                 const key = `${asset.id}:${version.id}`;
@@ -645,11 +651,11 @@ export function DatasetMergeDialog() {
                     <span className="flex items-center gap-2 truncate">
                       <input type="checkbox" checked={checked} onChange={() => toggleKey(key)} />
                       <span className="truncate">
-                        {asset.name} ({version.label})
+                        {displayText(asset.name)} ({displayText(version.label)})
                       </span>
                     </span>
                     <span className="shrink-0 text-muted-foreground">
-                      {version.metadata.sampleCount ?? "?"} 张
+                      {version.metadata.sampleCount ?? "?"} {t($ => $.processing.image_unit)}
                     </span>
                   </label>
                 );
@@ -659,33 +665,33 @@ export function DatasetMergeDialog() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-caption">
-              <span>新数据集名称</span>
+              <span>{t($ => $.processing.new_name)}</span>
               <Input value={suggestedName} onChange={(e) => setSuggestedName(e.target.value)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>版本标签</span>
+              <span>{t($ => $.processing.version_label)}</span>
               <Input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>标签融合策略</span>
+              <span>{t($ => $.processing.labels_strategy)}</span>
               <select
                 value={labelMode}
                 onChange={(e) => setLabelMode(e.target.value as typeof labelMode)}
                 className="w-full rounded-md border bg-background px-2 py-1.5 text-caption"
               >
-                <option value="by_name">按名称合并同名标签</option>
-                <option value="keep_separate">加来源前缀保持独立</option>
+                <option value="by_name">{t($ => $.processing.by_name)}</option>
+                <option value="keep_separate">{t($ => $.processing.prefix)}</option>
               </select>
             </label>
             <label className="space-y-1 text-caption">
-              <span>同名路径冲突策略</span>
+              <span>{t($ => $.processing.paths)}</span>
               <select
                 value={pathConflict}
                 onChange={(e) => setPathConflict(e.target.value as typeof pathConflict)}
                 className="w-full rounded-md border bg-background px-2 py-1.5 text-caption"
               >
-                <option value="prefix_source">增加来源子目录前缀</option>
-                <option value="suffix_index">增加序号后缀</option>
+                <option value="prefix_source">{t($ => $.processing.subdir)}</option>
+                <option value="suffix_index">{t($ => $.processing.suffix)}</option>
               </select>
             </label>
             <label className="flex items-center gap-2 text-caption">
@@ -694,17 +700,17 @@ export function DatasetMergeDialog() {
                 checked={dedupByHash}
                 onChange={(e) => setDedupByHash(e.target.checked)}
               />
-              按 SHA-256 去除完全重复原图
+              {t($ => $.flow.duplicates)}
             </label>
             <label className="space-y-1 text-caption">
-              <span>重复图注解策略</span>
+              <span>{t($ => $.processing.duplicate_labels)}</span>
               <select
                 value={dupAnnPolicy}
                 onChange={(e) => setDupAnnPolicy(e.target.value as typeof dupAnnPolicy)}
                 className="w-full rounded-md border bg-background px-2 py-1.5 text-caption"
               >
-                <option value="keep_first">保留首个来源注解</option>
-                <option value="union">合并全部注解</option>
+                <option value="keep_first">{t($ => $.processing.first)}</option>
+                <option value="union">{t($ => $.processing.union)}</option>
               </select>
             </label>
           </div>
@@ -712,11 +718,11 @@ export function DatasetMergeDialog() {
           {preview && (
             <div className="rounded-md border bg-muted/30 p-3 text-caption">
               <p className="font-medium text-foreground">
-                合并预览：总来源 {preview.total_source_images} 张 → 产出 {preview.output_images} 张（去重{" "}
-                {preview.deduped_images} 张，路径冲突改名 {preview.path_conflicts} 张）
+                {t($ => $.processing.preview)} {preview.total_source_images} {t($ => $.processing.to_output)} {preview.output_images} {t($ => $.processing.removed)}{" "}
+                {preview.deduped_images} {t($ => $.processing.renamed)} {preview.path_conflicts} {t($ => $.processing.image_unit)}
               </p>
               <p className="mt-1 text-muted-foreground">
-                融合标签 ({preview.merged_categories.length})：{preview.merged_categories.join("、") || "无 COCO 标注"}
+                {t($ => $.processing.merged)}{preview.merged_categories.length}{t($ => $.processing.close)} {displayText(preview.merged_categories.join(", ")) || t($ => $.labeling.no_coco)}
                 {preview.total_annotations > 0 ? ` · 共 ${preview.total_annotations} 条注解` : ""}
               </p>
             </div>
@@ -726,7 +732,7 @@ export function DatasetMergeDialog() {
 
           {(previewMutation.isError || createMutation.isError) && (
             <p role="alert" className="text-caption text-destructive">
-              {(previewMutation.error ?? createMutation.error)?.message}
+              {displayText((previewMutation.error ?? createMutation.error)?.message)}
             </p>
           )}
         </div>
@@ -765,6 +771,7 @@ const ALL_AUG_OPS: { key: AugmentOp; label: string; group: "geom" | "photo" }[] 
 ];
 
 export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -814,19 +821,19 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Wand2 className="mr-1.5 size-3.5" />
-        数据增强
+        {t($ => $.processing.augment)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>数据集增强扩充</DialogTitle>
+          <DialogTitle>{t($ => $.processing.augment_title)}</DialogTitle>
           <DialogDescription>
-            支持正交旋转、翻转及亮度/对比度/伽马调整，对已标注数据集无损同步 2D 框、多边形与分割掩码（上限 10 倍且不超过 20,000 张）。
+            {t($ => $.processing.augment_hint)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-body">
           <div className="space-y-2">
-            <span className="text-caption font-medium">目标扩充倍数</span>
+            <span className="text-caption font-medium">{t($ => $.processing.factor)}</span>
             <div className="flex flex-wrap items-center gap-2">
               {[1.5, 2, 3, 4, 5].map((m) => (
                 <Button
@@ -854,14 +861,14 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
             </div>
             {sourceCount > 0 && (
               <p className={`text-caption ${estOutput > 20000 ? "text-destructive" : "text-muted-foreground"}`}>
-                预计产出约 {estOutput.toLocaleString()} 张图片（源数据集 {sourceCount.toLocaleString()} 张）
+                {t($ => $.processing.estimate)} {estOutput.toLocaleString()} {t($ => $.processing.source)} {sourceCount.toLocaleString()} {t($ => $.processing.images_end)}
                 {estOutput > 20000 ? " · 已超过 20,000 张上限，请降低倍数" : ""}
               </p>
             )}
           </div>
 
           <div className="space-y-2">
-            <span className="text-caption font-medium">增强算子（几何变换保证标注无损对齐）</span>
+            <span className="text-caption font-medium">{t($ => $.processing.transforms)}</span>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {ALL_AUG_OPS.map((op) => (
                 <label
@@ -883,7 +890,7 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-caption">
-              <span>新版本标签</span>
+              <span>{t($ => $.processing.new_version)}</span>
               <Input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
             </label>
             <div className="flex flex-col justify-end gap-1.5 text-caption">
@@ -893,7 +900,7 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
                   checked={includeOriginal}
                   onChange={(e) => setIncludeOriginal(e.target.checked)}
                 />
-                零拷贝保留原图
+                {t($ => $.processing.originals)}
               </label>
               {detail.version.reviewStatus === "approved" && (
                 <label className="flex items-center gap-2">
@@ -902,7 +909,7 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
                     checked={preserveApproved}
                     onChange={(e) => setPreserveApproved(e.target.checked)}
                   />
-                  继承已审核通过状态（可直接用于训练）
+                  {t($ => $.processing.inherit)}
                 </label>
               )}
             </div>
@@ -912,7 +919,7 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
 
           {createMutation.isError && (
             <p role="alert" className="text-caption text-destructive">
-              {createMutation.error.message}
+              {displayText(createMutation.error.message)}
             </p>
           )}
         </div>
@@ -932,6 +939,7 @@ export function DatasetAugmentDialog({ detail }: { detail: AssetDetail }) {
 }
 
 export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -1004,28 +1012,28 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Sparkles className="mr-1.5 size-3.5" />
-        质检与清洗去重
+        {t($ => $.processing.clean)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>数据集质检与清洗去重</DialogTitle>
+          <DialogTitle>{t($ => $.processing.clean_title)}</DialogTitle>
           <DialogDescription>
-            先执行无损质检扫描损坏图、过小图、模糊/过曝、SHA-256 精确重复与 dHash 近似重复，再按勾选规则零拷贝产出清洗后的新版本。
+            {t($ => $.flow.clean)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-body">
           <div className="grid gap-3 sm:grid-cols-4">
             <label className="space-y-1 text-caption">
-              <span>最小宽 (px)</span>
+              <span>{t($ => $.processing.width)}</span>
               <Input type="number" value={minWidth} onChange={(e) => setMinWidth(Number(e.target.value) || 0)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>最小高 (px)</span>
+              <span>{t($ => $.processing.height)}</span>
               <Input type="number" value={minHeight} onChange={(e) => setMinHeight(Number(e.target.value) || 0)} />
             </label>
             <label className="space-y-1 text-caption">
-              <span>模糊阈值 (Laplacian)</span>
+              <span>{t($ => $.processing.blur)}</span>
               <Input
                 type="number"
                 value={blurThreshold}
@@ -1033,7 +1041,7 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
               />
             </label>
             <label className="space-y-1 text-caption">
-              <span>近似去重汉明距离</span>
+              <span>{t($ => $.processing.distance)}</span>
               <Input
                 type="number"
                 min={0}
@@ -1047,14 +1055,14 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
           {report && (
             <div className="space-y-2 rounded-md border bg-muted/30 p-3 text-caption">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div>总图片：<strong>{report.total_images}</strong></div>
-                <div>损坏图：<strong>{report.corrupt_count}</strong></div>
-                <div>尺寸过小：<strong>{report.small_count}</strong></div>
-                <div>模糊图：<strong>{report.blur_count}</strong></div>
-                <div>过暗/过曝：<strong>{report.exposure_outlier_count}</strong></div>
-                <div>精确重复：<strong>{report.exact_dup_count}</strong></div>
-                <div>近似重复：<strong>{report.near_dup_count}</strong> ({report.near_dup_group_count} 组)</div>
-                <div>越界注解：<strong>{report.out_of_bounds_ann_count}</strong></div>
+                <div>{t($ => $.processing.total)}<strong>{report.total_images}</strong></div>
+                <div>{t($ => $.processing.corrupt)}<strong>{report.corrupt_count}</strong></div>
+                <div>{t($ => $.processing.small)}<strong>{report.small_count}</strong></div>
+                <div>{t($ => $.processing.blurry)}<strong>{report.blur_count}</strong></div>
+                <div>{t($ => $.processing.exposure)}<strong>{report.exposure_outlier_count}</strong></div>
+                <div>{t($ => $.processing.identical)}<strong>{report.exact_dup_count}</strong></div>
+                <div>{t($ => $.processing.similar)}<strong>{report.near_dup_count}</strong> ({report.near_dup_group_count} {t($ => $.processing.groups)}</div>
+                <div>{t($ => $.processing.bounds)}<strong>{report.out_of_bounds_ann_count}</strong></div>
               </div>
               {report.sample_issues.length > 0 && (
                 <div className="max-h-28 overflow-y-auto rounded border bg-background p-2">
@@ -1072,27 +1080,27 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
           <div className="grid grid-cols-2 gap-2 text-caption sm:grid-cols-4">
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeCorrupt} onChange={(e) => setRemoveCorrupt(e.target.checked)} />
-              剔除损坏图
+              {t($ => $.processing.drop_corrupt)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeSmall} onChange={(e) => setRemoveSmall(e.target.checked)} />
-              剔除尺寸过小
+              {t($ => $.processing.drop_small)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeExactDup} onChange={(e) => setRemoveExactDup(e.target.checked)} />
-              精确去重
+              {t($ => $.processing.exact)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeNearDup} onChange={(e) => setRemoveNearDup(e.target.checked)} />
-              近似去重
+              {t($ => $.processing.near)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeBlur} onChange={(e) => setRemoveBlur(e.target.checked)} />
-              剔除模糊图
+              {t($ => $.processing.drop_blurry)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={removeExposure} onChange={(e) => setRemoveExposure(e.target.checked)} />
-              剔除过暗/过曝
+              {t($ => $.processing.drop_exposure)}
             </label>
             <label className="flex items-center gap-1.5">
               <input
@@ -1100,16 +1108,16 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
                 checked={removeUnannotated}
                 onChange={(e) => setRemoveUnannotated(e.target.checked)}
               />
-              剔除无标注图
+              {t($ => $.processing.drop_unmarked)}
             </label>
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={clipOob} onChange={(e) => setClipOob(e.target.checked)} />
-              裁剪越界标注框
+              {t($ => $.processing.clip)}
             </label>
           </div>
 
           <label className="block max-w-xs space-y-1 text-caption">
-            <span>产出版本标签</span>
+            <span>{t($ => $.processing.output_version)}</span>
             <Input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
           </label>
 
@@ -1117,7 +1125,7 @@ export function DatasetCleanDialog({ detail }: { detail: AssetDetail }) {
 
           {(analyzeMutation.isError || cleanMutation.isError) && (
             <p role="alert" className="text-caption text-destructive">
-              {(analyzeMutation.error ?? cleanMutation.error)?.message}
+              {displayText((analyzeMutation.error ?? cleanMutation.error)?.message)}
             </p>
           )}
         </div>

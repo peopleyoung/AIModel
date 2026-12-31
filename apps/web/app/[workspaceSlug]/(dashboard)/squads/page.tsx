@@ -1,1 +1,7 @@
-export { SquadsPage as default } from "@multica/views/squads";
+"use client";
+
+import { AgentListRedirect } from "@multica/views/agents";
+
+export default function Page() {
+  return <AgentListRedirect tab="squads" />;
+}

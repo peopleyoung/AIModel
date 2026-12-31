@@ -1,5 +1,8 @@
 "use client";
 
+import { AnnotateLink } from "../annotations/dataset-actions";
+import { displayText } from "../common/display-text";
+import { useCursorPage } from "../common/pagination";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Database, Kanban, List, Plus, SlidersHorizontal, User } from "lucide-react";
@@ -86,8 +89,6 @@ export function AssetsPage() {
   const admin = role === "owner" || role === "admin";
 
   const view = nav.searchParams.get("view") === "flow" ? "flow" : "table";
-  const cursor = nav.searchParams.get("cursor") ?? "";
-  const limit = view === "flow" ? 60 : 20;
 
   const urlFilters: AssetFilters = {};
   for (const key of ALL_FILTER_KEYS) {
@@ -101,7 +102,8 @@ export function AssetsPage() {
     publication: urlFilters.publication ?? "all",
   };
 
-  const result = useQuery(assetListOptions(wsId, apiFilters, cursor, limit));
+  const pagination = useCursorPage(JSON.stringify([wsId, view, urlFilters]), nav.searchParams.get("cursor") ?? "");
+  const result = useQuery(assetListOptions(wsId, apiFilters, pagination.cursor ?? "", pagination.size));
   const [collabTarget, setCollabTarget] = useState<AssetRecord | null>(null);
 
   const hasLegacyAdvancedParam = ADVANCED_FILTER_KEYS.some((k) => Boolean(urlFilters[k]));
@@ -168,7 +170,7 @@ export function AssetsPage() {
       opts.push({ value: a.id, label: a.name });
     }
     for (const m of members.data ?? []) {
-      opts.push({ value: m.user_id, label: m.name || m.user_id });
+      opts.push({ value: m.user_id, label: displayText(m.name || m.user_id) });
     }
     return opts;
   }, [agents.data, members.data, t]);
@@ -446,13 +448,14 @@ export function AssetsPage() {
         ) : result.data.items.length === 0 ? (
           <CollectionPageState icon={Database} title={t(($) => $.empty)} />
         ) : view === "flow" ? (
+          <>
           <AssetFlowBoard
             items={result.data.items}
             showClosedColumn={showClosedColumn}
-            hasMore={Boolean(result.data.nextCursor)}
-            onLoadMore={() => navigate(urlFilters, "flow", result.data.nextCursor)}
             onStartCollaboration={(record) => setCollabTarget(record)}
           />
+          {pagination.controls(result.data.nextCursor, result.isFetching)}
+          </>
         ) : (
           <>
             <div className="overflow-x-auto rounded-lg border">
@@ -481,10 +484,10 @@ export function AssetsPage() {
                                 href={paths.assetDetail(asset.id, version.id)}
                                 className="font-medium text-foreground hover:underline"
                               >
-                                {asset.name}
+                                {displayText(asset.name)}
                               </AppLink>
                               <span className="font-mono text-caption text-muted-foreground">
-                                {version.label}
+                                {displayText(version.label)}
                               </span>
                               <Badge variant="outline">{label(asset.kind)}</Badge>
                             </div>
@@ -552,6 +555,7 @@ export function AssetsPage() {
                           </time>
                         </td>
                         <td className="px-4 py-3 text-right">
+                          <AnnotateLink asset={asset} version={version} />
                           {!asset.archivedAt && (
                             <Button
                               size="sm"
@@ -570,21 +574,7 @@ export function AssetsPage() {
               </table>
             </div>
 
-            <div className="flex gap-2">
-              {cursor && (
-                <Button variant="outline" onClick={() => navigate(urlFilters, view, "")}>
-                  {t(($) => $.previous)}
-                </Button>
-              )}
-              {result.data.nextCursor && (
-                <Button
-                  variant="outline"
-                  onClick={() => navigate(urlFilters, view, result.data.nextCursor)}
-                >
-                  {t(($) => $.next)}
-                </Button>
-              )}
-            </div>
+            {pagination.controls(result.data.nextCursor, result.isFetching)}
           </>
         )}
       </div>

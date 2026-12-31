@@ -1,10 +1,18 @@
 "use client";
 
+import { assetDetailOptions, assetListOptions } from "@multica/core/assets";
+import { AssetAnnotationDialog } from "../assets/asset-annotation";
+import { useCursorPage, usePagedRows } from "../common/pagination";
+import { displayText } from "../common/display-text";
+import { currentPath } from "../navigation";
+import { SourceLink, withSource } from "../navigation/source-link";
+import { useT } from "../i18n";
+import { AnnotateLink, TrainingActions } from "./dataset-actions";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ScanSearch, X } from "lucide-react";
 import { api } from "@multica/core/api";
-import { annotationKeys, annotationTasksOptions, type AnnotationTask } from "@multica/core/annotations";
+import { annotationKeys, annotationTasksOptions } from "@multica/core/annotations";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -15,17 +23,6 @@ import { AppLink, useNavigation } from "../navigation";
 
 type FilterTab = "all" | "mine_annotate" | "mine_review" | "proposed" | "approved";
 
-const STATUS_LABELS: Record<AnnotationTask["status"], string> = {
-  proposed: "待确认提案",
-  draft: "待开始",
-  in_progress: "标注中",
-  awaiting_review: "待审核",
-  returned: "退回修改",
-  approved: "已审核通过",
-  published: "已封版发布",
-  cancelled: "已取消",
-};
-
 export function AnnotationsPage() {
   const wsId = useWorkspaceId();
   const userId = useAuthStore((s) => s.user?.id) ?? "";
@@ -35,13 +32,33 @@ export function AnnotationsPage() {
 
   const [tab, setTab] = useState<FilterTab>("all");
   const members = useQuery(memberListOptions(wsId));
-  const tasks = useQuery(annotationTasksOptions(wsId));
+  const { t } = useT("assets");
+  const assetId = nav.searchParams.get("asset_id") ?? "";
+  const versionId = nav.searchParams.get("version_id") ?? "";
+  const projectId = nav.searchParams.get("project_id");
+  const activeOnly = nav.searchParams.get("status") === "in_progress";
+  const picking = nav.searchParams.get("create") === "1";
+  const versions = useCursorPage(wsId);
+  const choices = useQuery({ ...assetListOptions(wsId, { kind: "dataset", publication: "published", verification: "verified" }, versions.cursor, versions.size), enabled: picking });
+  const context = useQuery(assetDetailOptions(wsId, assetId, versionId));
+  const filters: Record<string, string> = {};
+  if (versionId) filters.version_id = versionId;
+  if (projectId) filters.project_id = projectId;
+  if (tab === "mine_annotate" && userId) filters.annotator_id = userId;
+  if (tab === "mine_review" && userId) {
+    filters.reviewer_id = userId;
+    filters.status = "awaiting_review";
+  }
+  if (tab === "proposed") filters.status = "proposed";
+  if (activeOnly) filters.status = "in_progress";
+  // ListAnnotationTasks returns at most 100 rows. Only task items support offset.
+  const tasks = useQuery(annotationTasksOptions(wsId, Object.keys(filters).length ? filters : undefined));
 
   const confirmTask = useMutation({
     mutationFn: (taskId: string) => api.confirmAnnotationTask(taskId),
     onSuccess: async (task) => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(wsId) });
-      nav.push(paths.annotationDetail(task.id));
+      nav.push(withSource(paths.annotationDetail(task.id), currentPath(nav)));
     },
   });
 
@@ -50,7 +67,7 @@ export function AnnotationsPage() {
     onSuccess: () => client.invalidateQueries({ queryKey: annotationKeys.all(wsId) }),
   });
 
-  const memberName = (id: string) => members.data?.find((m) => m.user_id === id)?.name || id.slice(0, 8);
+  const memberName = (id: string) => displayText(members.data?.find((m) => m.user_id === id)?.name) || "—";
 
   const filtered = (tasks.data ?? []).filter((t) => {
     if (tab === "mine_annotate") return t.annotator_id === userId && ["draft", "in_progress", "returned"].includes(t.status);
@@ -60,20 +77,35 @@ export function AnnotationsPage() {
     return true;
   });
 
+  const page = usePagedRows(filtered, JSON.stringify([wsId, filters, tab]));
   const tabs: { key: FilterTab; label: string }[] = [
-    { key: "all", label: "全部任务" },
-    { key: "mine_annotate", label: "待我标注" },
-    { key: "mine_review", label: "待我审核" },
-    { key: "proposed", label: "待确认提案" },
-    { key: "approved", label: "已通过 / 已封版" },
+    { key: "all", label: t($ => $.labeling.all) },
+    { key: "mine_annotate", label: t($ => $.labeling.mine) },
+    { key: "mine_review", label: t($ => $.labeling.my_review) },
+    { key: "proposed", label: t($ => $.flow.proposed) },
+    { key: "approved", label: t($ => $.labeling.completed) },
   ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <CollectionPageHeader icon={ScanSearch} title="内置标注中心" />
+      <CollectionPageHeader icon={ScanSearch} title={t($ => $.labeling.center)} />
       <div className="flex-1 space-y-5 overflow-auto p-4 md:p-6">
+        <SourceLink />
+        {(versionId || activeOnly || picking) && <div className="flex flex-wrap items-center gap-2 text-label">
+          <span>{activeOnly ? t($ => $.flow.in_progress) : context.data ? displayText(context.data.asset.name + " · " + context.data.version.label) : t($ => $.dataset)}</span>
+          <Button variant="outline" size="sm" onClick={() => nav.replace(paths.annotations())}><X />{t($ => $.flow.clear)}</Button>
+        </div>}
+        {picking && <section className="rounded-lg border p-2">
+          {choices.data?.items.map(({ asset, version }) => <div className="flex flex-wrap justify-between gap-2 p-2" key={version.id}>
+            {displayText(asset.name + " · " + version.label)}<AnnotateLink asset={asset} version={version} />
+          </div>)}
+          {choices.isSuccess && !choices.data.items.length && t($ => $.empty)}
+          {choices.isError && <Button onClick={() => choices.refetch()}>{t($ => $.retry)}</Button>}
+          {versions.controls(choices.data?.nextCursor, choices.isFetching)}
+        </section>}
+        {context.data && context.data.version.id === versionId && <AssetAnnotationDialog key={versionId} detail={context.data} workspaceId={wsId} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="标注任务筛选">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t($ => $.labeling.filters)}>
             {tabs.map((item) => (
               <Button
                 key={item.key}
@@ -90,57 +122,55 @@ export function AnnotationsPage() {
             href={paths.assets()}
             className="inline-flex items-center rounded-md border px-3 py-1.5 text-body hover:bg-accent"
           >
-            前往资产管理创建任务
+            {t($ => $.labeling.create_assets)}
           </AppLink>
         </div>
 
-        {tasks.isPending && <p role="status" className="text-body text-muted-foreground">正在加载标注任务…</p>}
+        {tasks.isPending && <p role="status" className="text-body text-muted-foreground">{t($ => $.labeling.loading_tasks)}</p>}
         {tasks.isError && (
           <p role="alert" className="text-body text-destructive">
-            加载失败：
+            {t($ => $.labeling.load_error)}
             <Button variant="outline" size="sm" className="ml-2" onClick={() => tasks.refetch()}>
-              重试
+              {t($ => $.labeling.retry)}
             </Button>
           </p>
         )}
 
         {tasks.isSuccess && filtered.length === 0 && (
           <div className="rounded-lg border border-dashed p-8 text-center text-body text-muted-foreground">
-            暂无符合条件的标注任务。请在「资产管理」上传或通过 ZIP 解包导入数据集并发布后，直接配置标签规范并发起内置标注任务。
+            {t($ => $.labeling.no_tasks)}
           </div>
         )}
 
         <div className="grid gap-3">
-          {filtered.map((task) => {
+          {page.items.map((task) => {
             const pct = task.total_items > 0 ? Math.round((task.completed_items / task.total_items) * 100) : 0;
             return (
               <div key={task.id} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {task.status === "proposed" ? (
-                      <span className="font-medium text-foreground">{task.title}</span>
+                      <span className="font-medium text-foreground">{displayText(task.title)}</span>
                     ) : (
                       <AppLink
-                        href={paths.annotationDetail(task.id)}
+                        href={withSource(paths.annotationDetail(task.id), currentPath(nav))}
                         className="font-medium text-foreground underline underline-offset-4"
                       >
-                        {task.title}
+                        {displayText(task.title)}
                       </AppLink>
                     )}
                     <span className="rounded-full border px-2 py-0.5 text-caption">
-                      {STATUS_LABELS[task.status] ?? task.status}
+                      {t($ => $.flow[task.status])}
                     </span>
                     {task.created_by_type === "agent" && (
                       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-caption text-primary">
-                        智能体提案
+                        {t($ => $.labeling.proposal)}
                       </span>
                     )}
                   </div>
 
                   <p className="text-caption text-muted-foreground">
-                    数据集：{task.asset_name || task.asset_id.slice(0, 8)} ({task.version_label || task.version_id.slice(0, 8)}) ·
-                    标注员：{memberName(task.annotator_id)} · 审核员：{memberName(task.reviewer_id)} ·
-                    形态：{task.spec.geometry_types.join(" / ")}
+                    {t($ => $.labeling.dataset)} {displayText(task.asset_name) || "—"} ({displayText(task.version_label) || "—"}{t($ => $.labeling.annotator_sep)} {memberName(task.annotator_id)} {t($ => $.labeling.reviewer_sep)} {memberName(task.reviewer_id)} {t($ => $.labeling.geometry_sep)} {task.spec.geometry_types.join(" / ")}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3 text-caption">
@@ -148,20 +178,21 @@ export function AnnotationsPage() {
                       <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
                     </div>
                     <span className="tabular-nums text-muted-foreground">
-                      已标 {task.completed_items}/{task.total_items} · 已通过 {task.approved_items}/{task.total_items}
+                      {t($ => $.labeling.annotated)} {task.completed_items}/{task.total_items} {t($ => $.labeling.approved_sep)} {task.approved_items}/{task.total_items}
                     </span>
                     <div className="flex flex-wrap gap-1">
                       {task.spec.labels.map((l) => (
                         <span key={l.id} className="inline-flex items-center gap-1 rounded border px-1.5 py-0.2">
                           <span className="size-2 rounded-full" style={{ backgroundColor: l.color }} />
-                          {l.name}
+                          {displayText(l.name)}
                         </span>
                       ))}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {task.output_version_id && task.status === "published" && <TrainingActions assetId={task.asset_id} versionId={task.output_version_id} />}
                   {task.status === "proposed" ? (
                     <>
                       <Button
@@ -170,7 +201,7 @@ export function AnnotationsPage() {
                         onClick={() => confirmTask.mutate(task.id)}
                       >
                         <Check className="mr-1 size-3.5" />
-                        确认并进入标注
+                        {t($ => $.labeling.confirm)}
                       </Button>
                       <Button
                         size="sm"
@@ -179,23 +210,23 @@ export function AnnotationsPage() {
                         onClick={() => cancelTask.mutate(task.id)}
                       >
                         <X className="mr-1 size-3.5" />
-                        驳回
+                        {t($ => $.labeling.reject)}
                       </Button>
                     </>
                   ) : (
                     <>
                       <AppLink
-                        href={paths.annotationDetail(task.id)}
+                        href={withSource(paths.annotationDetail(task.id), currentPath(nav))}
                         className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-caption font-medium text-primary-foreground hover:opacity-90"
                       >
-                        打开标注工作台
+                        {t($ => $.labeling.open)}
                       </AppLink>
                       {task.output_version_id && (
                         <AppLink
-                          href={paths.assetDetail(task.asset_id, task.output_version_id)}
+                          href={withSource(paths.assetDetail(task.asset_id, task.output_version_id), currentPath(nav))}
                           className="inline-flex items-center rounded-md border px-3 py-1.5 text-caption hover:bg-accent"
                         >
-                          查看封版资产
+                          {t($ => $.labeling.sealed)}
                         </AppLink>
                       )}
                     </>
@@ -205,6 +236,7 @@ export function AnnotationsPage() {
             );
           })}
         </div>
+        {page.controls}
       </div>
     </div>
   );

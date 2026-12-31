@@ -101,11 +101,9 @@ export interface AgentsViewState {
   clearFilters: () => void;
 }
 
-const DEFAULTS = {
-  // "mine" is the historical default — most members care about their own
-  // agents first; admins flip to "all".
-  scope: "mine" as AgentsScope,
-  sortField: "lastActive" as AgentSortField,
+const DEFAULTS: Pick<AgentsViewState, "scope" | "sortField" | "sortDirection" | "hiddenColumns" | "filters"> = {
+  scope: "all",
+  sortField: "lastActive",
   sortDirection: AGENT_SORT_DEFAULT_DIRECTION.lastActive,
   hiddenColumns: AGENT_DEFAULT_HIDDEN_COLUMNS,
   filters: EMPTY_AGENT_FILTERS,

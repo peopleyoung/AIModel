@@ -1,5 +1,8 @@
 "use client";
 
+import { AnnotateLink, TrainingActions } from "../annotations/dataset-actions";
+import { AskAgent, SourceLink } from "../navigation/source-link";
+import { displayText } from "../common/display-text";
 import { useMemo, useState } from "react";
 import { ChevronDown, Database, FileText, GitCommitHorizontal, Info, MoreHorizontal, Sparkles } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -113,7 +116,7 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
   );
 
   const readiness = deriveAssetReadiness(asset, version);
-  const ownerName = members.data?.find((m) => m.user_id === asset.ownerId)?.name ?? asset.ownerId;
+  const ownerName = members.data?.find((m) => m.user_id === asset.ownerId)?.name ?? "—";
   const primaryIssue = workflow.data?.linkedIssues[0] ?? null;
 
   const modelKpis = useMemo(() => {
@@ -144,7 +147,7 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
         title={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge variant="outline">{label(asset.kind)}</Badge>
-            <span className="truncate">{asset.name}</span>
+            <span className="truncate">{displayText(asset.name)}</span>
             <select
               aria-label={t(($) => $.version)}
               value={version.id}
@@ -157,7 +160,7 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
             >
               {versionItems.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.label}
+                  {displayText(v.label)}
                 </option>
               ))}
             </select>
@@ -244,10 +247,14 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       <div className="flex-1 space-y-5 overflow-auto p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
           <div className="flex flex-wrap items-center gap-3">
+            <SourceLink />
+            <AskAgent topic="assets" name={asset.name + " · " + version.label} />
+            <AnnotateLink asset={asset} version={version} />
+            {canManualDatasetTools && version.metadata.format.toLowerCase() === "coco" && <TrainingActions key={version.id} assetId={asset.id} versionId={version.id} />}
             <AppLink href={paths.assets()} className="underline underline-offset-4">
               {t(($) => $.back)}
             </AppLink>
-            {version.sourceSummary && <span>{version.sourceSummary}</span>}
+            {version.sourceSummary && <span>{displayText(version.sourceSummary)}</span>}
           </div>
           {primaryIssue && (
             <AppLink

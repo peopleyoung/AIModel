@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { setApiInstance, type ApiClient } from "@multica/core/api";
 import { TrainingJobSchema, TrainingWorkerSchema, type TrainingJobFilters } from "@multica/core/api/training-schemas";
@@ -19,10 +18,10 @@ const job = TrainingJobSchema.parse({ id: "job-id", workspace_id: "ws", title: "
 const summary = { proposed: 7, active: 131, succeeded: 12, failed: 1 };
 const list = { items: [job], summary, next_cursor: "second" };
 
-function mount(listTrainingJobs: ApiClient["listTrainingJobs"], desktop = false) {
+function mount(listTrainingJobs: ApiClient["listTrainingJobs"], desktop = false, query = "") {
   const push = vi.fn();
   const adapter = {
-    push, replace: vi.fn(), back: vi.fn(), pathname: "/lab/training", hash: "", searchParams: new URLSearchParams(),
+    push, replace: vi.fn(), back: vi.fn(), pathname: "/lab/training", hash: "", searchParams: new URLSearchParams(query),
     getShareableUrl: (path: string) => "https://app.example.test" + path, openInNewTab: desktop ? vi.fn() : undefined,
   };
   const listTrainingWorkers = vi.fn(async () => ({ items: [TrainingWorkerSchema.parse({
@@ -38,10 +37,18 @@ function mount(listTrainingJobs: ApiClient["listTrainingJobs"], desktop = false)
     <NavigationProvider value={adapter}><TrainingPage jobId={id} /></NavigationProvider>
   </QueryClientProvider>;
   const view = renderWithI18n(page());
-  return { push, listTrainingWorkers, detail: () => view.rerender(page(job.id)) };
+  return { push, replace: adapter.replace, listTrainingWorkers, detail: () => view.rerender(page(job.id)) };
 }
 
 afterEach(cleanup);
+
+it("redirects old node links to the settings panel before loading the center", () => {
+  const fetch = vi.fn();
+  const { replace, listTrainingWorkers } = mount(fetch, false, "tab=nodes");
+  expect(replace).toHaveBeenCalledWith("/lab/settings?tab=training-workers");
+  expect(fetch).not.toHaveBeenCalled();
+  expect(listTrainingWorkers).not.toHaveBeenCalled();
+});
 
 it.each([false, true])("opens deep links and navigates back via the platform adapter (desktop %s)", async desktop => {
   const { push, detail } = mount(async () => list, desktop);
@@ -69,22 +76,11 @@ it("localizes the status filter and list row while preserving wire values", asyn
   expect(screen.getByRole("option", { name: "Running" })).toHaveValue("running");
 });
 
-it("moves focus with the arrow keys and shares the capacity query with the nodes tab", async () => {
-  const { listTrainingWorkers } = mount(async () => list);
-  const user = userEvent.setup();
-  const jobs = await screen.findByRole("tab", { name: "Training jobs" });
-  const nodes = screen.getByRole("tab", { name: "Compute nodes" });
-  const capacity = await screen.findByRole("button", { name: /Online nodes 1 · CPU 8 · GPU 0 · Slots 1\/2/ });
-  jobs.focus();
-  await user.keyboard("{ArrowRight}");
-  expect(nodes).toHaveFocus();
-  expect(nodes).toHaveAttribute("aria-selected", "true");
-  expect(await screen.findByText("CPU node")).toBeVisible();
-  await user.keyboard("{ArrowLeft}");
-  expect(jobs).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(capacity);
-  expect(nodes).toHaveAttribute("aria-selected", "true");
-  expect(listTrainingWorkers).toHaveBeenCalledTimes(1);
+it("keeps the compute node controls in settings only", async () => {
+  mount(async () => list);
+  await screen.findByText("Field study");
+  expect(screen.queryByRole("tab", { name: "Compute nodes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Online nodes/ })).toBeNull();
 });
 
 it("filters the entire workspace, toggles KPIs and clears the cursor on edits", async () => {
@@ -105,7 +101,7 @@ it("filters the entire workspace, toggles KPIs and clears the cursor on edits", 
   fireEvent.change(screen.getByRole("combobox", { name: "All sources" }), { target: { value: "agent" } });
   fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
   expect(await screen.findByText("Next job")).toBeVisible();
-  expect(fetch).toHaveBeenLastCalledWith("ws", expect.objectContaining({ status: "active", device_type: "gpu", created_by_type: "agent", cursor: "second", limit: 50 }));
+  expect(fetch).toHaveBeenLastCalledWith("ws", expect.objectContaining({ status: "active", device_type: "gpu", created_by_type: "agent", cursor: "second", limit: 10 }));
   fireEvent.click(active);
   expect(active).toHaveAttribute("aria-pressed", "false");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: " West " } });

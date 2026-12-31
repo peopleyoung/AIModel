@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
@@ -80,8 +81,7 @@ function AttachmentImportForm({ detail, storage, onBusy }: { detail: AssetDetail
       <AssetField label={t($ => $.role)}>{id => <Input id={id} value={role} disabled={busy || !!upload || complete} onChange={e => { setRole(e.target.value);setPreview(null); }} />}</AssetField>
     </div>
     {preview && <section className="space-y-2 rounded-md border p-3 text-body"><h3 className="font-medium">{t($ => $.import_preview)}</h3>
-      <p className="break-all">{preview.file.relativePath} · {preview.file.sizeBytes.toLocaleString()} B</p>
-      <p className="break-all font-mono text-caption">{t($ => $.sha256)}: {preview.file.sha256}</p>
+      <p className="break-all">{displayText(preview.file.relativePath)} · {preview.file.sizeBytes.toLocaleString()} B</p>
       <p className="text-caption text-muted-foreground">{t($ => $.import_preview_help)}</p>
       <p className="text-caption">{t($ => $.expires_at)}: <time dateTime={preview.expiresAt}>{new Date(preview.expiresAt).toLocaleString()}</time></p>
     </section>}
@@ -99,7 +99,7 @@ function AttachmentImportForm({ detail, storage, onBusy }: { detail: AssetDetail
       {uploads.isPending && <p role="status">{t($ => $.loading)}</p>}
       {uploads.isSuccess && !uploads.data.pages.some(p => p.items.some(item => item.sourceKind === "attachment")) && <p className="text-caption text-muted-foreground">{t($ => $.none)}</p>}
       {uploads.data?.pages.flatMap(p => p.items).filter(item => item.sourceKind === "attachment").map(item => <div key={item.id} className="space-y-2 rounded-md border p-3">
-        <p className="break-all text-caption">{item.sourceReferenceId} · {item.sizeBytes.toLocaleString()} B</p>
+        <p className="break-all text-caption">{item.sizeBytes.toLocaleString()} B</p>
         <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || cancel.isPending || !item.sourceReferenceId} onClick={() => void selectUpload(item)}>{t($ => $.select_resume)}</Button>
           <Button size="sm" variant="outline" disabled={busy || cancel.isPending} onClick={() => cancel.mutate(item.id)}>{t($ => $.cancel_upload)}</Button></div>
       </div>)}

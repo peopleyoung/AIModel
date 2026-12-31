@@ -1,5 +1,7 @@
 "use client";
 
+import { OpenIssues } from "../../issues/components/open-issues";
+import { useOptionalNavigation } from "../../navigation";
 import { useStore } from "zustand";
 import { ListTodo } from "lucide-react";
 import { useAuthStore } from "@multica/core/auth";
@@ -18,6 +20,8 @@ export function MyIssuesPage() {
   const user = useAuthStore((s) => s.user);
   const scope = useStore(myIssuesViewStore, (s) => s.scope);
   const setScope = useStore(myIssuesViewStore, (s) => s.setScope);
+  const open = useOptionalNavigation()?.searchParams?.get("open") === "1";
+  if (open && user) return <OpenIssues userId={user.id} />;
 
   const renderTitle = (refreshing = false) => (
     <PageHeader>

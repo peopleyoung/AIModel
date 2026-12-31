@@ -4,7 +4,7 @@ import { AssetStorageSchema, AssetUploadSchema, AssetDownloadSchema, AssetDatase
 import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSchema, AssetSchema, AssetFileSchema, AssetFilesSummarySchema, AssetRelationSchema, AssetWorkflowResponseSchema, IssueAssetsResponseSchema, CreateAssetCollaborationIssueResponseSchema, assetPageSchema } from "./asset-schemas";
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetFileFilters, AssetFilesSummary, AssetThumbnailWidth, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage, DatasetExportFormat, AssetWorkflowResponse, IssueAssetsResponse, CreateAssetCollaborationIssueInput, CreateAssetCollaborationIssueResponse } from "../assets/types";
-import { PasswordLoginResponseSchema } from "./schemas";
+import { PasswordLoginResponseSchema, WorkbenchSummarySchema } from "./schemas";
 import {
   agentCapabilityPolicySchema,
   agentCapabilityPolicyVersionSchema,
@@ -1048,8 +1048,8 @@ export class ApiClient {
   async trainingCapabilities(wsId: string) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/capabilities`, training.TrainingCapabilitiesSchema);
   }
-  async listTrainingDatasets(wsId: string, cursor = "", projectId = "") {
-    const query = new URLSearchParams({ limit: "100" });
+  async listTrainingDatasets(wsId: string, cursor = "", projectId = "", limit = 100) {
+    const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set("cursor", cursor);
     if (projectId) query.set("project_id", projectId);
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/datasets?${query}`, training.TrainingDatasetsSchema);
@@ -3183,6 +3183,16 @@ export class ApiClient {
   }
 
   // Workspaces
+  async getWorkbenchSummary(wsId: string) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/workbench/summary`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const result = parseWithFallback<z.infer<typeof WorkbenchSummarySchema> | null>(
+      raw, WorkbenchSummarySchema, null, { endpoint },
+    );
+    if (!result) throw new Error("Invalid workbench summary");
+    return result;
+  }
+
   async listWorkspaces(): Promise<Workspace[]> {
     return this.fetch("/api/workspaces");
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { useCursorPage } from "../common/pagination";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Eye, File as FileIcon, Image as ImageIcon, LayoutGrid, List } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,8 +28,6 @@ import { AssetDownloadButton, AssetUploadDialog } from "./asset-transfer";
 import { AssetZipImportDialog } from "./asset-zip-import";
 import { formatAssetBytes } from "./asset-version-summary";
 
-const LIST_PAGE_SIZE = 50;
-const GRID_PAGE_SIZE = 60;
 const DEFAULT_ROLES = ["data", "annotation", "mask", "receipt", "weights", "metadata"];
 
 function isPreviewableImage(file: AssetFile): boolean {
@@ -89,7 +89,7 @@ function AssetFileThumbnail({
   return (
     <img
       src={objectUrl}
-      alt={file.relativePath}
+      alt={displayText(file.relativePath)}
       loading="lazy"
       className="h-28 w-full rounded bg-muted/30 object-contain"
     />
@@ -101,14 +101,12 @@ function AssetFilePreviewDrawer({
   assetId,
   versionId,
   file,
-  showHash,
   onClose,
 }: {
   wsId: string;
   assetId: string;
   versionId: string;
   file: AssetFile | null;
-  showHash: boolean;
   onClose: () => void;
 }) {
   const { t } = useT("assets");
@@ -132,7 +130,7 @@ function AssetFilePreviewDrawer({
         {file && (
           <>
             <SheetHeader>
-              <SheetTitle className="break-all pr-6">{file.relativePath}</SheetTitle>
+              <SheetTitle className="break-all pr-6">{displayText(file.relativePath)}</SheetTitle>
             </SheetHeader>
             <div className="space-y-4 px-4 pb-6">
               {canPreviewImage && (
@@ -146,7 +144,7 @@ function AssetFilePreviewDrawer({
                   {previewUrl && (
                     <img
                       src={previewUrl}
-                      alt={file.relativePath}
+                      alt={displayText(file.relativePath)}
                       className="max-h-[50vh] w-full rounded object-contain"
                     />
                   )}
@@ -155,7 +153,7 @@ function AssetFilePreviewDrawer({
               <dl className="space-y-3 text-body">
                 <div>
                   <dt className="text-caption text-muted-foreground">{t($ => $.relative_path)}</dt>
-                  <dd className="mt-0.5 break-all">{file.relativePath}</dd>
+                  <dd className="mt-0.5 break-all">{displayText(file.relativePath)}</dd>
                 </div>
                 {file.mediaWidth != null && file.mediaHeight != null && (
                   <div>
@@ -183,12 +181,6 @@ function AssetFilePreviewDrawer({
                     <dd className="mt-0.5 break-all">{file.contentType || t($ => $.unknown)}</dd>
                   </div>
                 </div>
-                {showHash && (
-                  <div>
-                    <dt className="text-caption text-muted-foreground">{t($ => $.sha256)}</dt>
-                    <dd className="mt-0.5 break-all font-mono text-caption">{file.sha256 ?? t($ => $.unknown)}</dd>
-                  </div>
-                )}
               </dl>
               {file.managed ? (
                 <div className="pt-2">
@@ -223,7 +215,6 @@ export function AssetFileBrowser({
   const wsId = useWorkspaceId();
   const nav = useNavigation();
   const { asset, version } = detail;
-  const showHash = !(asset.kind === "model" && asset.tags.includes("trained"));
 
   const urlView = nav.searchParams.get("file_view") === "grid" ? "grid" : "list";
   const urlRole = nav.searchParams.get("file_role") ?? "";
@@ -236,8 +227,6 @@ export function AssetFileBrowser({
   const [searchInput, setSearchInput] = useState(urlQuery);
   const [debouncedPrefix, setDebouncedPrefix] = useState(urlPrefix);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
-  const [cursorStack, setCursorStack] = useState<string[]>([""]);
-  const [pageIndex, setPageIndex] = useState(0);
   const [previewFile, setPreviewFile] = useState<AssetFile | null>(null);
 
   const navRef = useRef(nav);
@@ -261,8 +250,6 @@ export function AssetFileBrowser({
       if (trimmedPrefix !== debouncedPrefix || trimmedQuery !== debouncedQuery) {
         setDebouncedPrefix(trimmedPrefix);
         setDebouncedQuery(trimmedQuery);
-        setCursorStack([""]);
-        setPageIndex(0);
         syncUrlParams({ file_prefix: trimmedPrefix, file_q: trimmedQuery });
       }
     }, 300);
@@ -278,12 +265,10 @@ export function AssetFileBrowser({
     [roleFilter, debouncedPrefix, debouncedQuery],
   );
 
-  const pageSize = viewMode === "grid" ? GRID_PAGE_SIZE : LIST_PAGE_SIZE;
-  const currentCursor = cursorStack[pageIndex] ?? "";
-
+  const pagination = useCursorPage(JSON.stringify([wsId, asset.id, version.id, filters, viewMode]));
   const summaryQuery = useQuery(assetFilesSummaryOptions(wsId, asset.id, version.id));
   const filesQuery = useQuery(
-    assetFilesPageOptions(wsId, asset.id, version.id, filters, currentCursor, pageSize),
+    assetFilesPageOptions(wsId, asset.id, version.id, filters, pagination.cursor ?? "", pagination.size),
   );
 
   const roleOptions = useMemo(() => {
@@ -303,15 +288,11 @@ export function AssetFileBrowser({
   const handleViewChange = (nextView: "list" | "grid") => {
     if (nextView === viewMode) return;
     setViewMode(nextView);
-    setCursorStack([""]);
-    setPageIndex(0);
     syncUrlParams({ file_view: nextView === "grid" ? "grid" : "" });
   };
 
   const handleRoleChange = (nextRole: string) => {
     setRoleFilter(nextRole);
-    setCursorStack([""]);
-    setPageIndex(0);
     syncUrlParams({ file_role: nextRole });
   };
 
@@ -321,25 +302,7 @@ export function AssetFileBrowser({
     setSearchInput("");
     setDebouncedPrefix("");
     setDebouncedQuery("");
-    setCursorStack([""]);
-    setPageIndex(0);
     syncUrlParams({ file_role: "", file_prefix: "", file_q: "" });
-  };
-
-  const handleNextPage = () => {
-    const nextCursor = filesQuery.data?.nextCursor;
-    if (!nextCursor) return;
-    setCursorStack((prev) => {
-      const next = prev.slice(0, pageIndex + 1);
-      next.push(nextCursor);
-      return next;
-    });
-    setPageIndex((i) => i + 1);
-  };
-
-  const handlePrevPage = () => {
-    if (pageIndex <= 0) return;
-    setPageIndex((i) => i - 1);
   };
 
   const items = filesQuery.data?.items ?? [];
@@ -444,7 +407,6 @@ export function AssetFileBrowser({
                   t($ => $.relative_path),
                   t($ => $.role),
                   t($ => $.size),
-                  ...(showHash ? [t($ => $.sha256)] : []),
                   t($ => $.verification),
                   t($ => $.download),
                 ].map((title) => (
@@ -461,18 +423,13 @@ export function AssetFileBrowser({
                       onClick={() => setPreviewFile(f)}
                       className="text-left underline-offset-4 hover:underline"
                     >
-                      {f.relativePath}
+                      {displayText(f.relativePath)}
                     </button>
                   </td>
                   <td className="px-3 py-2">{f.role}</td>
                   <td className="px-3 py-2 tabular-nums">
                     {f.sizeBytes != null ? formatAssetBytes(f.sizeBytes) : t($ => $.unknown)}
                   </td>
-                  {showHash && (
-                    <td className="max-w-64 break-all px-3 py-2 font-mono text-caption">
-                      {f.sha256 ?? t($ => $.unknown)}
-                    </td>
-                  )}
                   <td className="px-3 py-2">{label(f.verificationStatus)}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -507,8 +464,8 @@ export function AssetFileBrowser({
             >
               <AssetFileThumbnail wsId={wsId} assetId={asset.id} versionId={version.id} file={f} />
               <div className="min-w-0 space-y-0.5">
-                <p className="truncate text-caption font-medium" title={f.relativePath}>
-                  {f.relativePath}
+                <p className="truncate text-caption font-medium" title={displayText(f.relativePath)}>
+                  {displayText(f.relativePath)}
                 </p>
                 <p className="text-caption text-muted-foreground tabular-nums">
                   {f.role} · {f.sizeBytes != null ? formatAssetBytes(f.sizeBytes) : t($ => $.unknown)}
@@ -519,36 +476,13 @@ export function AssetFileBrowser({
         </div>
       )}
 
-      {(pageIndex > 0 || !!filesQuery.data?.nextCursor) && (
-        <div className="flex items-center justify-between pt-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pageIndex === 0 || filesQuery.isFetching}
-            onClick={handlePrevPage}
-          >
-            {t($ => $.file_browser.prev_page)}
-          </Button>
-          <span className="text-caption text-muted-foreground tabular-nums">
-            {t($ => $.file_browser.page_indicator, { page: pageIndex + 1 })}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!filesQuery.data?.nextCursor || filesQuery.isFetching}
-            onClick={handleNextPage}
-          >
-            {t($ => $.file_browser.next_page)}
-          </Button>
-        </div>
-      )}
+      {pagination.controls(filesQuery.data?.nextCursor, filesQuery.isFetching)}
 
       <AssetFilePreviewDrawer
         wsId={wsId}
         assetId={asset.id}
         versionId={version.id}
         file={previewFile}
-        showHash={showHash}
         onClose={() => setPreviewFile(null)}
       />
     </section>

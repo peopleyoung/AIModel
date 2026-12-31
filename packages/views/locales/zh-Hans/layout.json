@@ -3,7 +3,7 @@
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任务",
-    "issues": "任务",
+    "issues": "任务工单",
     "projects": "项目",
     "autopilots": "自动化",
     "agents": "智能体",
@@ -11,10 +11,11 @@
     "usage": "统计",
     "runtimes": "运行时",
     "skills": "Skills",
-    "settings": "设置",
+    "settings": "系统设置",
     "assets": "资产管理",
     "annotations": "标注",
-    "training": "训练"
+    "training": "训练",
+    "workbench": "工作台"
   },
   "tab": {
     "issue": "任务",
@@ -58,14 +59,35 @@
     "new_issue": "新建任务",
     "new_issue_shortcut": "C",
     "pinned_label": "固定",
-    "work_group": "工作",
-    "ai_team_group": "AI 团队",
+    "work_group": "AI 生产闭环",
+    "ai_team_group": "智能体与自动化",
     "show_more_pins": "再显示 {{count}} 项...",
     "show_fewer_pins": "收起",
     "unread_overflow": "99+",
     "discord_card": {
       "title": "加入 Discord",
       "dismiss": "关闭"
-    }
+    },
+    "collaboration": "协作流转",
+    "insights": "洞察与配置",
+    "create": "新建",
+    "new_agent": "新建智能体",
+    "new_annotation": "新建标注任务",
+    "new_training": "新建训练任务"
+  },
+  "board": {
+    "mine": "我的未完结工单",
+    "open": "未完结工单",
+    "annotations": "进行中标注任务",
+    "training": "训练中",
+    "proposals": "提案待确认",
+    "inbox": "未读通知",
+    "chat": "未读对话消息",
+    "talk": "与智能体对话",
+    "now": "进行中任务",
+    "error": "统计加载失败，点击重试",
+    "back": "返回来源",
+    "home": "返回工作台",
+    "ask": "问智能体"
   }
 }
