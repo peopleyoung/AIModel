@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TrainingLogSchema, type TrainingLog } from "@multica/core/api/training-schemas";
 import {
   TRAINING_LOG_RETAIN_LIMIT,
+  displayLogLevel,
   filterTrainingLogs,
   findFirstErrorLog,
   formatLogLine,
@@ -70,7 +71,16 @@ describe("training-logs-helper", () => {
       "Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size",
       "---------------------",
     ].map((message, index) => makeLog(index + 1, { level: "error", message }));
-    const failures = ["Traceback", "RuntimeError: CUDA out of memory", "640: 67%|██| 2/3\rOOM", "unknown failure"]
+    const failures = [
+      "Traceback",
+      "RuntimeError: CUDA out of memory",
+      "ValueError: invalid training target",
+      "CUDA error: device-side assert triggered",
+      "out of memory while allocating training batch",
+      "training failed: unable to load weights",
+      "640: 67%|██| 2/3\rOOM",
+      "unknown failure",
+    ]
       .map((message, index) => makeLog(index + 10, { level: "error", message }));
     expect(findFirstErrorLog(progress)).toBeNull();
     expect(findFirstErrorLog([...progress, ...failures])).toBe(failures[0]);
@@ -78,6 +88,47 @@ describe("training-logs-helper", () => {
     expect(filterTrainingLogs(progress, "", "info")).toEqual(progress);
     expect(formatLogLine(progress[0]!)).toContain("[1] info train");
     expect(filterTrainingLogs(failures, "", "error")).toEqual(failures);
+  });
+
+  it("downgrades historical space-joined frames and benign stderr while locating real errors", () => {
+    const normalMessages = [
+      `  0%|          | 0/3 [00:00<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:   0%|          | 0/3 [00:06<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:  33%|███▎      | 1/3 [00:06<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  33%|███▎      | 1/3 [00:11<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  67%|██████▋   | 2/3 [00:11<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640:  67%|██████▋   | 2/3 [00:15<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  4.98s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  5.18s/it]`,
+      `                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95):   0%|          | 0/1 [00:00<?, ?it/s]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]`,
+      `  0%|          | 0/3 [00:00<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:   0%|          | 0/3 [00:02<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:  33%|███▎      | 1/3 [00:02<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  33%|███▎      | 1/3 [00:04<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  67%|██████▋   | 2/3 [00:04<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640:  67%|██████▋   | 2/3 [00:06<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.12s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.14s/it]`,
+      `Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size 37/100 0G 2.488 3.135 1.091 26 640 38/100 0G 2.2 3.1 1.0 26 640`,
+      `all 42 51 0.87 0.76 0.81 0.65 scratch 12 18 0.71 0.60 0.55 0.21`,
+      `\u001b[34m\u001b[1mtrain: \u001b[0mScanning /dataset/labels/train...:   0%|          | 0/24 [00:00<?, ?it/s]\u001b[34m\u001b[1mtrain: \u001b[0mScanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 1200.00it/s]`,
+      `\u001b[34m\u001b[1mval: \u001b[0mScanning /dataset/labels/val...:   0%|          | 0/7 [00:00<?, ?it/s]\u001b[34m\u001b[1mval: \u001b[0mScanning /dataset/labels/val... 7 images, 1 backgrounds, 0 corrupt: 100%|██████████| 7/7 [00:00<00:00, 700.00it/s]`,
+      `[34m[1mtrain: [0mScanning /dataset/labels/train...   0%|          | 0/24 [00:00<?, ?it/s] [34m[1mtrain: [0mScanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 269.12it/s]`,
+      `[34m[1mval: [0mScanning /dataset/labels/val...   0%|          | 0/7 [00:00<?, ?it/s] [34m[1mval: [0mScanning /dataset/labels/val... 7 images, 1 backgrounds, 0 corrupt: 100%|██████████| 7/7 [00:00<00:00, 409.11it/s]`,
+      `/usr/local/lib/python3.12/site-packages/ultralytics/utils/plotting.py:954: UserWarning: Glyph 38706 (\\N{CJK UNIFIED IDEOGRAPH-9732}) missing from font(s) DejaVu Sans`,
+      `  plt.savefig(fname, dpi=200)`,
+      `  fig.savefig(save_dir, dpi=250)`,
+      `  fig.savefig(plot_fname, dpi=250)`,
+      `mkdir -p failed for path /nonexistent/.config/matplotlib: [Errno 13] Permission denied: '/nonexistent'`,
+      `Matplotlib created a temporary cache directory at /tmp/matplotlib-nv3flcpb because there was an issue with the default path (/nonexistent/.config/matplotlib); it is highly recommended to set the MPLCONFIGDIR environment variable to a writable directory, in particular to speed up the import of Matplotlib and to better support multiprocessing.`,
+    ].map((message, index) => makeLog(index + 1, { level: "error", message }));
+    const runtimeFailure = makeLog(normalMessages.length + 1, {
+      level: "error",
+      message: "RuntimeError: CUDA out of memory while allocating training batch",
+    });
+    const logs = [...normalMessages, runtimeFailure];
+
+    expect(normalMessages.map(displayLogLevel)).toEqual(normalMessages.map(() => "info"));
+    expect(filterTrainingLogs(logs, "", "error")).toEqual([runtimeFailure]);
+    expect(findFirstErrorLog(logs)).toBe(runtimeFailure);
+    expect(displayLogLevel(makeLog(99, {
+      level: "error",
+      message: `${normalMessages[0]!.message} RuntimeError: failed to write results.csv`,
+    }))).toBe("error");
+    expect(displayLogLevel(makeLog(100, {
+      level: "error",
+      message: "mkdir -p failed for path /training/output: [Errno 13] Permission denied: '/training/output'",
+    }))).toBe("error");
+    expect(displayLogLevel(makeLog(101, {
+      level: "error",
+      message: "plt.savefig(fname, dpi=200) failed to write /training/results.png",
+    }))).toBe("error");
   });
 
   it("finds first error log by level, then error context, then keyword", () => {

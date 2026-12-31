@@ -13,20 +13,53 @@ export function normalizeLogLevel(level: string): NormalizedLogLevel {
   return "info";
 }
 
-// Match historical stderr logs after the worker has stored them. Mixed frames
-// stay errors even if part of the line resembles a tqdm progress bar.
-const ansiFormatting = new RegExp(String.fromCharCode(27) + "\\[[0-9;]*[mK]", "g");
-const trainingBar = /^(?:[\d.eE+GKM/\s-]+:\s*)?\d{1,3}%\|[^|]*\|\s*\d+\/\d+(\s*\[[^\]]*\])?$/;
+// Match historical stderr logs after the worker has stored them. Each frame
+// must be fully covered by known progress or table fragments.
+const ansiFormatting = new RegExp(String.fromCharCode(27) + "?\\[[0-9;]*[mK]", "g");
+const trainingBar = /^(?:[\d.eE+GKM/\s-]+:\s*)?\d{1,3}%\|[^|]*\|\s*\d+\/\d+(?:\s*\[[^\]]*\])?/;
+const trainingScanBar = /^(?:train|val):\s+Scanning\b.*?:\s*\d{1,3}%\|[^|]*\|\s*\d+\/\d+(?:\s*\[[^\]]*\])?/;
 const validationHeader = /^Class\s+Images\s+Instances\s+Box\(P\s+R\s+mAP50\s+mAP50-95\)(\s+Mask\(P\s+R\s+mAP50\s+mAP50-95\))?:?\s*/;
-const trainingTable = /^(Epoch\s+GPU_mem(\s+\w+_loss)+\s+Instances\s+Size|\S+\s+\d+\s+\d+(\s+[\d.eE+-]+){4,8}|[-=]{3,})$/;
+const trainingTable = /^(Epoch\s+GPU_mem(\s+\w+_loss)+\s+Instances\s+Size|\S+\s+\d+\s+\d+(\s+[\d.eE+-]+){4,8}|[-=]{3,})/;
+const trainingEpochRow = /^\d+\/\d+\s+\d+(?:\.\d+)?G(?:\s+[\d.eE+-]+){3}\s+\d+\s+\d+/;
+const matplotlibFontWarning = /^.*UserWarning: Glyph \d+(?: \(\\N\{[^}]+\}\))? missing from font\(s\) [^:\r\n]+\.?$/i;
+const matplotlibSaveFrame = /^\s*(?:plt|fig)\.savefig\([A-Za-z_]\w*,\s*dpi=\d+\)$/i;
+const matplotlibCacheMkdirWarning = /^mkdir -p failed for path .*\/\.config\/matplotlib: \[errno 13\] permission denied: ['"].+['"]$/i;
+const matplotlibCacheFallback = /^Matplotlib created a temporary cache directory at .+ because there was an issue with the default path \(.+\); it is highly recommended to set the MPLCONFIGDIR environment variable to a writable directory, in particular to speed up the import of Matplotlib and to better support multiprocessing\.$/i;
+const trainingFatalError = /traceback|runtimeerror|valueerror|exception|fatal|cuda|oom|out of memory|i\/o error|cannot (open|read|write)|no such file or directory/i;
+const trainingError = /error|exception|traceback|failed|fatal|cuda|oom|out of memory|permission denied|errno|i\/o error|cannot (open|read|write)|no such file or directory/i;
 
 function isTrainingProgress(message: string) {
-  if (/error|exception|traceback|failed|fatal|cuda|oom|out of memory/i.test(message)) return false;
-  const frames = message.replaceAll(ansiFormatting, "").split("\r").map(frame => frame.trim()).filter(Boolean);
-  return frames.length > 0 && frames.every(frame => {
-    const content = frame.replace(validationHeader, "");
-    return !content || trainingBar.test(content) || trainingTable.test(content);
-  });
+  const cleaned = message.replaceAll(ansiFormatting, "");
+  if (isKnownNonFatalTrainingOutput(cleaned)) return true;
+  if (trainingError.test(cleaned)) return false;
+  const frames = cleaned.split("\r").map(frame => frame.trim()).filter(Boolean);
+  return frames.length > 0 && frames.every(isTrainingProgressFrame);
+}
+
+function isKnownNonFatalTrainingOutput(message: string) {
+  if (trainingFatalError.test(message)) return false;
+  if (matplotlibCacheMkdirWarning.test(message)) return true;
+  if (trainingError.test(message)) return false;
+  return matplotlibFontWarning.test(message) || matplotlibCacheFallback.test(message) || matplotlibSaveFrame.test(message);
+}
+
+function isTrainingProgressFrame(input: string) {
+  let frame = input;
+  while (frame.length > 0) {
+    frame = frame.trimStart();
+    if (!frame) return true;
+    let consumed = 0;
+    for (const pattern of [trainingScanBar, validationHeader, trainingBar, trainingTable, trainingEpochRow]) {
+      const match = pattern.exec(frame);
+      if (match?.[0]) {
+        consumed = match[0].length;
+        break;
+      }
+    }
+    if (consumed === 0) return false;
+    frame = frame.slice(consumed);
+  }
+  return true;
 }
 
 export function displayLogLevel(line: TrainingLog) {

@@ -79,7 +79,15 @@ func TestTrainingContainerLogLevelAndErrorSummary(t *testing.T) {
 
 func TestTrainingStderrProgressDoesNotMaskErrors(t *testing.T) {
 	summary := &trainingContainerLogSummary{}
-	for _, message := range []string{"Traceback (most recent call last):", "640: 67%|██ | 2/3\rRuntimeError: CUDA out of memory", "OOM"} {
+	for _, message := range []string{
+		"Traceback (most recent call last):",
+		"640: 67%|██ | 2/3\rRuntimeError: CUDA out of memory",
+		"ValueError: invalid training target",
+		"CUDA error: device-side assert triggered",
+		"out of memory while allocating training batch",
+		"training failed: unable to load weights",
+		"OOM",
+	} {
 		if got := summary.record(trainingContainerLogLine{stderr: true, message: message}); got != "error" {
 			t.Errorf("lost error %q", message)
 		}
@@ -91,6 +99,8 @@ func TestTrainingStderrProgressDoesNotMaskErrors(t *testing.T) {
 		"all 42 51 0.87 0.76 0.81 0.65",
 		"scratch 42 51 0.87 0.76 0.81 0.65",
 		"Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size",
+		"Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size 37/100 0G 2.488 3.135 1.091 26 640 38/100 0G 2.2 3.1 1.0 26 640",
+		"all 42 51 0.87 0.76 0.81 0.65 scratch 12 18 0.71 0.60 0.55 0.21",
 		"---------------------",
 	} {
 		if got := summary.record(trainingContainerLogLine{stderr: true, message: message}); got != "info" {
@@ -99,6 +109,68 @@ func TestTrainingStderrProgressDoesNotMaskErrors(t *testing.T) {
 	}
 	if got := summary.lastError(); got != "OOM" {
 		t.Errorf("progress replaced error summary: %q", got)
+	}
+}
+
+func TestTrainingStderrHistoricalSpaceJoinedFramesAreProgress(t *testing.T) {
+	samples := []struct {
+		name    string
+		message string
+	}{
+		{
+			name:    "sequence 65 epoch frames",
+			message: `  0%|          | 0/3 [00:00<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:   0%|          | 0/3 [00:06<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:  33%|███▎      | 1/3 [00:06<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  33%|███▎      | 1/3 [00:11<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  67%|██████▋   | 2/3 [00:11<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640:  67%|██████▋   | 2/3 [00:15<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  4.98s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  5.18s/it]`,
+		},
+		{
+			name:    "sequence 346 validation frames",
+			message: `                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95):   0%|          | 0/1 [00:00<?, ?it/s]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]`,
+		},
+		{
+			name:    "sequence 353 epoch frames",
+			message: `  0%|          | 0/3 [00:00<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:   0%|          | 0/3 [00:02<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:  33%|███▎      | 1/3 [00:02<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  33%|███▎      | 1/3 [00:04<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  67%|██████▋   | 2/3 [00:04<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640:  67%|██████▋   | 2/3 [00:06<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.12s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.14s/it]`,
+		},
+		{
+			name:    "carriage-return frames remain supported",
+			message: "640: 0%|██| 0/3\r640: 100%|██| 3/3",
+		},
+	}
+	for _, sample := range samples {
+		t.Run(sample.name, func(t *testing.T) {
+			if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: sample.message}); got != "info" {
+				t.Fatalf("historical progress level = %q, want info", got)
+			}
+		})
+	}
+
+	for _, message := range []string{
+		`train: Scanning /dataset/labels/train...:   0%|          | 0/24 [00:00<?, ?it/s]train: Scanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 1200.00it/s]`,
+		`val: Scanning /dataset/labels/val...:   0%|          | 0/7 [00:00<?, ?it/s]val: Scanning /dataset/labels/val... 7 images, 1 backgrounds, 0 corrupt: 100%|██████████| 7/7 [00:00<00:00, 700.00it/s]`,
+		`[34m[1mtrain: [0mScanning /dataset/labels/train...   0%|          | 0/24 [00:00<?, ?it/s] [34m[1mtrain: [0mScanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 269.12it/s]`,
+		`[34m[1mval: [0mScanning /dataset/labels/val...   0%|          | 0/7 [00:00<?, ?it/s] [34m[1mval: [0mScanning /dataset/labels/val... 7 images, 1 backgrounds, 0 corrupt: 100%|██████████| 7/7 [00:00<00:00, 409.11it/s]`,
+		`/usr/local/lib/python3.12/site-packages/ultralytics/utils/plotting.py:954: UserWarning: Glyph 38706 (\N{CJK UNIFIED IDEOGRAPH-9732}) missing from font(s) DejaVu Sans`,
+		`  plt.savefig(fname, dpi=200)`,
+		`  fig.savefig(save_dir, dpi=250)`,
+		`  fig.savefig(plot_fname, dpi=250)`,
+		`mkdir -p failed for path /nonexistent/.config/matplotlib: [Errno 13] Permission denied: '/nonexistent'`,
+		`Matplotlib created a temporary cache directory at /tmp/matplotlib-nv3flcpb because there was an issue with the default path (/nonexistent/.config/matplotlib); it is highly recommended to set the MPLCONFIGDIR environment variable to a writable directory, in particular to speed up the import of Matplotlib and to better support multiprocessing.`,
+	} {
+		if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: message}); got != "info" {
+			t.Errorf("known non-fatal stderr %q level = %q, want info", message, got)
+		}
+	}
+}
+
+func TestTrainingStderrPermissionAndIOFailuresRemainErrors(t *testing.T) {
+	for _, message := range []string{
+		`mkdir -p failed for path /training/output: [Errno 13] Permission denied: '/training/output'`,
+		`train: Scanning /dataset/labels/train...: Permission denied while reading dataset labels`,
+		`/usr/local/lib/python3.12/site-packages/ultralytics/utils/plotting.py:954: UserWarning: Glyph 38706 (\N{CJK UNIFIED IDEOGRAPH-9732}) missing from font(s) DejaVu Sans; RuntimeError: failed to write results.csv`,
+		`plt.savefig(fname, dpi=200) failed to write /training/results.png`,
+		`OSError: [Errno 5] I/O error while writing /training/results.csv`,
+	} {
+		if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: message}); got != "error" {
+			t.Errorf("real failure %q level = %q, want error", message, got)
+		}
 	}
 }
 
