@@ -69,7 +69,56 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+async function expandChannel() {
+  const trigger = await screen.findByRole("button", { name: /^Primary/ });
+  await userEvent.click(trigger);
+  return trigger;
+}
+
 describe("ModelsTab", () => {
+  it("starts collapsed, summarizes the channel and toggles its models independently of actions", async () => {
+    renderModels();
+    const trigger = await screen.findByRole("button", { name: /^Primary/ });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveTextContent(channel.base_url);
+    expect(within(trigger).getByText("1")).toBeVisible();
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add model" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Delete channel Primary" }));
+    expect(await screen.findByRole("alertdialog")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(trigger);
+    expect(screen.getByText(model.name)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Delete First model" }));
+    expect(await screen.findByRole("alertdialog")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument());
+  });
+
+  it("offers an add action in the expanded empty channel", async () => {
+    vi.mocked(api.listWorkspaceModels).mockResolvedValue([]);
+    renderModels();
+    const trigger = await expandChannel();
+    expect(within(trigger).getByText("0")).toBeVisible();
+    expect(screen.getByText("No models configured.")).toBeVisible();
+    const buttons = screen.getAllByRole("button", { name: "Add model" });
+    expect(buttons).toHaveLength(2);
+    const add = buttons.at(-1);
+    if (!add) throw new Error("Missing empty channel action");
+    await userEvent.click(add);
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("tests an embedding model from the model editor and reports its dimensions", async () => {
     vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: true, stage: "complete", code: "ok", duration_ms: 10, dimensions: 1536 });
     renderModels();
@@ -88,13 +137,14 @@ describe("ModelsTab", () => {
   it("shows runtime and image failures with completed checks", async () => {
     vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: false, stage: "image_result", code: "model_image_input_failed", duration_ms: 123, checks: [{ ok: true, stage: "text", code: "ok", duration_ms: 12 }] });
     renderModels();
+    await expandChannel();
     const button = await screen.findByRole("button", { name: "Test connection First model" });
     const resultArea = button.closest("li")?.querySelector('[data-slot="model-connection-result"]');
-    expect(resultArea).toBeInTheDocument();
+    expect(resultArea).not.toBeInTheDocument();
     await userEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent("Tool image result: Image verification failed.");
     expect(screen.getByText("Text response: Passed (12 ms).")).toBeVisible();
-    expect(button.closest("li")?.querySelector('[data-slot="model-connection-result"]')).toBe(resultArea);
+    expect(button.closest("li")?.querySelector('[data-slot="model-connection-result"]')).toBeVisible();
     expect(screen.getByRole("button", { name: "Edit First model" })).toBeEnabled();
   });
   it("preserves an existing credential when saving and keeps the draft after failure", async () => {
@@ -102,9 +152,11 @@ describe("ModelsTab", () => {
       .mockRejectedValueOnce(new Error("Save failed; retry"))
       .mockResolvedValueOnce(model);
     renderModels();
+    const trigger = await expandChannel();
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit First model" }),
     );
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByLabelText("API key (optional)")).not.toBeInTheDocument();
     const name = screen.getByLabelText("Display name");
     await userEvent.clear(name);
@@ -135,6 +187,7 @@ describe("ModelsTab", () => {
   it("saves the selected API protocol without replacing credentials", async () => {
     vi.mocked(api.saveWorkspaceModel).mockResolvedValue(model);
     renderModels();
+    await expandChannel();
     await userEvent.click(await screen.findByRole("button", { name: "Edit First model" }));
     await userEvent.click(screen.getByRole("combobox", { name: "API protocol" }));
     await userEvent.click(await screen.findByRole("option", { name: "Responses" }));
@@ -146,6 +199,7 @@ describe("ModelsTab", () => {
   it("shows workspace models to members without credential management controls", async () => {
     state.role = "member";
     renderModels();
+    await expandChannel();
     expect(await screen.findByText("First model")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: /Edit First model/ }),
@@ -160,8 +214,11 @@ describe("ModelsTab", () => {
     let resolve!: (result: { ok: boolean; stage: "complete"; code: string; duration_ms: number }) => void;
     vi.mocked(api.testWorkspaceModel).mockImplementation(() => new Promise((done) => { resolve = done; }));
     renderModels();
+    const trigger = await expandChannel();
     const button = await screen.findByRole("button", { name: "Test connection First model" });
     await userEvent.click(button);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(button.closest("li")?.querySelector('[data-slot="model-connection-result"]')).toBeVisible();
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
     expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ model: "upstream-a" }), "model-1", expect.any(AbortSignal));
@@ -175,6 +232,7 @@ describe("ModelsTab", () => {
     let resolve!: (result: { ok: boolean; stage: "complete"; code: string; duration_ms: number }) => void;
     vi.mocked(api.testWorkspaceModel).mockImplementation(() => new Promise((done) => { resolve = done; }));
     renderModels();
+    await expandChannel();
     await userEvent.click(await screen.findByRole("button", { name: "Edit First model" }));
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.click(dialog.getByRole("combobox", { name: "API protocol" }));
@@ -205,7 +263,9 @@ describe("ModelsTab", () => {
   it("edits a channel without exposing the saved key and clears it explicitly", async () => {
     vi.mocked(api.saveWorkspaceModelChannel).mockResolvedValue(channel);
     renderModels();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit channel Primary" }));
+    const trigger = await screen.findByRole("button", { name: /^Primary/ });
+    await userEvent.click(screen.getByRole("button", { name: "Edit channel Primary" }));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByLabelText("API key (optional)")).toHaveValue("");
     await userEvent.click(screen.getByLabelText("Remove saved key"));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -249,6 +309,7 @@ describe("ModelsTab", () => {
   it("shows a localized request failure without exposing raw errors or retrying", async () => {
     vi.mocked(api.testWorkspaceModel).mockRejectedValue(new Error("private-upstream-detail"));
     renderModels();
+    await expandChannel();
     await userEvent.click(await screen.findByRole("button", { name: "Test connection First model" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Connection test failed.");
     expect(screen.queryByText(/private-upstream-detail/)).not.toBeInTheDocument();
@@ -260,6 +321,7 @@ describe("ModelsTab", () => {
     let resolve!: (result: { ok: boolean; stage: "complete"; code: string; duration_ms: number }) => void;
     vi.mocked(api.testWorkspaceModel).mockImplementation(() => new Promise((done) => { resolve = done; }));
     renderModels();
+    await expandChannel();
     await userEvent.click(await screen.findByRole("button", { name: "Edit First model" }));
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.click(dialog.getByRole("button", { name: "Test connection" }));

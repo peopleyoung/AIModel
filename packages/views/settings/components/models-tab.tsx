@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import { workspaceModelsOptions, workspaceModelChannelsOptions, discoverWorkspaceModelsOptions } from "@multica/core/workspace/queries";
@@ -18,6 +18,8 @@ import type {
   WorkspaceModel,
   WorkspaceModelInput,
 } from "@multica/core/types/workspace-model";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
@@ -464,80 +466,110 @@ function WorkspaceModels({ wsId }: { wsId: string }) {
           <p className="text-body text-muted-foreground">{t(($) => $.models.channel.empty)}</p>
         ) : channels.data.map((current) => {
           const children = models.data.filter((model) => model.channel_id === current.id);
+          const addModel = (
+            <DialogTrigger render={<Button variant="outline" onClick={() => startBatch(current)} />}>
+              <Plus />{t(($) => $.models.add)}
+            </DialogTrigger>
+          );
           return <SettingsCard key={current.id}>
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="min-w-0 flex-1 break-all">
-                <h3 className="text-body font-medium">{current.name}</h3>
-                <p className="text-caption text-muted-foreground">{current.base_url}</p>
+            <Collapsible>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+                <h3 className="min-w-0 flex-1 basis-48">
+                  <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring">
+                    <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-aria-expanded:rotate-90 motion-reduce:transition-none" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-body font-medium" title={current.name}>{current.name}</span>
+                      <span className="block truncate text-caption text-muted-foreground" title={current.base_url}>{current.base_url}</span>
+                    </span>
+                    <Badge variant="secondary">{children.length}</Badge>
+                  </CollapsibleTrigger>
+                </h3>
+                {canManage && <div className="flex flex-wrap gap-2" onClick={event => event.stopPropagation()}>
+                  {addModel}
+                  <DialogTrigger render={<Button variant="outline" onClick={() => startChannel(current)} aria-label={`${t(($) => $.models.channel.edit)} ${current.name}`} />}>
+                    {t(($) => $.models.channel.edit)}
+                  </DialogTrigger>
+                  <Button variant="ghost" aria-label={`${t(($) => $.models.channel.delete)} ${current.name}`} onClick={() => { setDeleting(current); setDeleteError(""); }}>
+                    {t(($) => $.models.channel.delete)}
+                  </Button>
+                </div>}
               </div>
-              {canManage && <div className="flex flex-wrap gap-2">
-                <DialogTrigger render={<Button variant="outline" onClick={() => startBatch(current)} />}>
-                  <Plus />{t(($) => $.models.add)}
-                </DialogTrigger>
-                <DialogTrigger render={<Button variant="outline" onClick={() => startChannel(current)} aria-label={`${t(($) => $.models.channel.edit)} ${current.name}`} />}>
-                  {t(($) => $.models.channel.edit)}
-                </DialogTrigger>
-                <Button variant="ghost" aria-label={`${t(($) => $.models.channel.delete)} ${current.name}`} onClick={() => { setDeleting(current); setDeleteError(""); }}>
-                  {t(($) => $.models.channel.delete)}
-                </Button>
-              </div>}
-            </div>
-            {!children.length && <p className="px-4 pb-4 text-body text-muted-foreground">{t(($) => $.models.empty)}</p>}
-            <ul className="divide-y divide-border">
-              {children.map((model) => (
-                <li
-                  key={model.id}
-                  className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-body font-medium">
-                      {model.name}
-                      {model.is_default && (
-                        <span className="ml-2 text-caption text-muted-foreground">
-                          {t(($) => $.models.default_badge)}
-                        </span>
-                      )}
-                      {!model.enabled && (
-                        <span className="ml-2 text-caption text-muted-foreground">
-                          {t(($) => $.models.disabled)}
-                        </span>
-                      )}
-                    </p>
-                    <p className="break-all text-caption text-muted-foreground">
-                      {purposes.find(({ value }) => value === model.purpose)?.label ?? t(($) => $.models.purpose_unknown)}
-                      {" · "}{model.model}
-                    </p>
+              <CollapsibleContent
+                className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-starting-style:h-0 data-ending-style:h-0 motion-reduce:transition-none"
+                onClick={event => event.stopPropagation()}
+              >
+                {!children.length ? (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-caption text-muted-foreground">
+                    {t(($) => $.models.empty)}
+                    {canManage && addModel}
                   </div>
-                  {canManage && model.purpose !== "unknown" && (
-                    <div className="w-full min-w-0 sm:w-96 sm:shrink-0">
-                      <ModelConnectionTest wsId={wsId} modelId={model.id} config={model} name={model.name} actions={<>
-                      <DialogTrigger
-                        render={
-                          <Button
-                            variant="outline"
-                            onClick={() => { setChannel(current); startEditor(model); }}
-                            aria-label={`${t(($) => $.models.edit)} ${model.name}`}
-                          />
-                        }
+                ) : (
+                  <ul className="divide-y divide-border border-t">
+                    {children.map((model) => (
+                      <li
+                        key={model.id}
+                        className="flex flex-col items-start justify-between gap-2 px-4 py-2 sm:flex-row"
                       >
-                        {t(($) => $.models.edit)}
-                      </DialogTrigger>
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setDeleting(model);
-                          setDeleteError("");
-                        }}
-                        aria-label={`${t(($) => $.models.delete)} ${model.name}`}
-                      >
-                        {t(($) => $.models.delete)}
-                      </Button>
-                      </>} />
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-body font-medium">
+                            {model.name}
+                            {model.is_default && (
+                              <span className="ml-2 text-caption text-muted-foreground">
+                                {t(($) => $.models.default_badge)}
+                              </span>
+                            )}
+                            {!model.enabled && (
+                              <span className="ml-2 text-caption text-muted-foreground">
+                                {t(($) => $.models.disabled)}
+                              </span>
+                            )}
+                          </p>
+                          <p className="break-all text-caption text-muted-foreground">
+                            {purposes.find(({ value }) => value === model.purpose)?.label ?? t(($) => $.models.purpose_unknown)}
+                            {" · "}{model.model}
+                          </p>
+                        </div>
+                        {canManage && model.purpose !== "unknown" && (
+                          <div className="w-full min-w-0 sm:w-auto sm:max-w-[60%]">
+                            <ModelConnectionTest
+                              wsId={wsId}
+                              modelId={model.id}
+                              config={model}
+                              name={model.name}
+                              actions={
+                                <>
+                                  <DialogTrigger
+                                    render={
+                                      <Button
+                                        variant="outline"
+                                        onClick={() => { setChannel(current); startEditor(model); }}
+                                        aria-label={`${t(($) => $.models.edit)} ${model.name}`}
+                                      />
+                                    }
+                                  >
+                                    {t(($) => $.models.edit)}
+                                  </DialogTrigger>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setDeleting(model);
+                                      setDeleteError("");
+                                    }}
+                                    aria-label={`${t(($) => $.models.delete)} ${model.name}`}
+                                  >
+                                    {t(($) => $.models.delete)}
+                                  </Button>
+                                </>
+                              }
+                            />
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
           </SettingsCard>;
         })}
       </SettingsTab>
