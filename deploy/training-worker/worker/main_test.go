@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestParseTrainingMetricsReadsAllStructuredLines(t *testing.T) {
@@ -113,35 +114,6 @@ func TestTrainingStderrProgressDoesNotMaskErrors(t *testing.T) {
 }
 
 func TestTrainingStderrHistoricalSpaceJoinedFramesAreProgress(t *testing.T) {
-	samples := []struct {
-		name    string
-		message string
-	}{
-		{
-			name:    "sequence 65 epoch frames",
-			message: `  0%|          | 0/3 [00:00<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:   0%|          | 0/3 [00:06<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:  33%|███▎      | 1/3 [00:06<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  33%|███▎      | 1/3 [00:11<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  67%|██████▋   | 2/3 [00:11<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640:  67%|██████▋   | 2/3 [00:15<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  4.98s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  5.18s/it]`,
-		},
-		{
-			name:    "sequence 346 validation frames",
-			message: `                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95):   0%|          | 0/1 [00:00<?, ?it/s]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]`,
-		},
-		{
-			name:    "sequence 353 epoch frames",
-			message: `  0%|          | 0/3 [00:00<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:   0%|          | 0/3 [00:02<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:  33%|███▎      | 1/3 [00:02<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  33%|███▎      | 1/3 [00:04<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  67%|██████▋   | 2/3 [00:04<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640:  67%|██████▋   | 2/3 [00:06<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.12s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.14s/it]`,
-		},
-		{
-			name:    "carriage-return frames remain supported",
-			message: "640: 0%|██| 0/3\r640: 100%|██| 3/3",
-		},
-	}
-	for _, sample := range samples {
-		t.Run(sample.name, func(t *testing.T) {
-			if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: sample.message}); got != "info" {
-				t.Fatalf("historical progress level = %q, want info", got)
-			}
-		})
-	}
-
 	for _, message := range []string{
 		`train: Scanning /dataset/labels/train...:   0%|          | 0/24 [00:00<?, ?it/s]train: Scanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 1200.00it/s]`,
 		`val: Scanning /dataset/labels/val...:   0%|          | 0/7 [00:00<?, ?it/s]val: Scanning /dataset/labels/val... 7 images, 1 backgrounds, 0 corrupt: 100%|██████████| 7/7 [00:00<00:00, 700.00it/s]`,
@@ -171,6 +143,54 @@ func TestTrainingStderrPermissionAndIOFailuresRemainErrors(t *testing.T) {
 		if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: message}); got != "error" {
 			t.Errorf("real failure %q level = %q, want error", message, got)
 		}
+	}
+}
+
+func TestTrainingLogClassificationSharedCases(t *testing.T) {
+	var cases []struct {
+		Name          string `json:"name"`
+		ExpectedLevel string `json:"expectedLevel"`
+		Message       string `json:"message"`
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "training-log-classification.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("empty classification corpus")
+	}
+	for _, sample := range cases {
+		t.Run(sample.Name, func(t *testing.T) {
+			got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: sample.Message})
+			if got != sample.ExpectedLevel {
+				t.Fatalf("classification = %q, want %q", got, sample.ExpectedLevel)
+			}
+		})
+	}
+}
+
+func TestTrainingLogClassificationWorstCasesStayLinear(t *testing.T) {
+	bar := "640: 67%|██████▋   | 2/3 [00:02<00:01, 1.12it/s]"
+	joined := strings.Repeat(bar+" ", 99) + bar
+	lateInvalid := strings.Repeat(bar+" ", 99) + "process exited 137"
+	longDigits := strings.Repeat("1234567890", 10000)
+	started := time.Now()
+	if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: joined}); got != "info" {
+		t.Fatalf("100 valid frames were classified as %q, want info", got)
+	}
+	if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: lateInvalid}); got != "error" {
+		t.Fatalf("illegal suffix after 99 valid frames was downgraded to %q", got)
+	}
+	if got := (&trainingContainerLogSummary{}).record(trainingContainerLogLine{stderr: true, message: longDigits}); got != "error" {
+		t.Fatalf("numeric-only text was downgraded to %q", got)
+	}
+	if elapsed := time.Since(started); elapsed > 250*time.Millisecond {
+		t.Fatalf("classification worst cases took %s for 100-frame, late-invalid and long-number inputs, want under 250ms", elapsed)
+	} else {
+		t.Logf("classified 100 frames, 99 frames plus invalid token, and 100,000 digits in %s", elapsed)
 	}
 }
 

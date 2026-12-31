@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -441,80 +440,6 @@ type trainingContainerLogLine struct {
 
 func epochProgress(status, stage string, epoch, total int32) map[string]any {
 	return map[string]any{"status": status, "progress_stage": stage, "progress_current": epoch, "progress_total": total, "current_epoch": epoch}
-}
-
-// Ultralytics writes progress to stderr. Docker may preserve carriage-return
-// frames or join them with spaces, so every fragment must be recognizable.
-var (
-	trainingANSI                = regexp.MustCompile("\x1b?\\[[0-9;]*[mK]")
-	trainingBar                 = regexp.MustCompile(`^(?:[\d.eE+GKM/\s-]+:\s*)?\d{1,3}%\|[^|]*\|\s*\d+/\d+(\s*\[[^\]]*\])?`)
-	trainingScanBar             = regexp.MustCompile(`^(?:train|val):\s+Scanning\b.*?:\s*\d{1,3}%\|[^|]*\|\s*\d+/\d+(?:\s*\[[^\]]*\])?`)
-	validationHeader            = regexp.MustCompile(`^Class\s+Images\s+Instances\s+Box\(P\s+R\s+mAP50\s+mAP50-95\)(\s+Mask\(P\s+R\s+mAP50\s+mAP50-95\))?:?\s*`)
-	trainingTable               = regexp.MustCompile(`^(Epoch\s+GPU_mem(\s+\w+_loss)+\s+Instances\s+Size|\S+\s+\d+\s+\d+(\s+[\d.eE+-]+){4,8}|[-=]{3,})`)
-	trainingEpochRow            = regexp.MustCompile(`^\d+/\d+\s+\d+(?:\.\d+)?G(?:\s+[\d.eE+-]+){3}\s+\d+\s+\d+`)
-	matplotlibFontWarning       = regexp.MustCompile(`(?i)^.*UserWarning: Glyph \d+(?: \(\\N\{[^}]+\}\))? missing from font\(s\) [^:\r\n]+\.?$`)
-	matplotlibSaveFrame         = regexp.MustCompile(`(?i)^\s*(?:plt|fig)\.savefig\([A-Za-z_]\w*,\s*dpi=\d+\)$`)
-	matplotlibCacheMkdirWarning = regexp.MustCompile(`(?i)^mkdir -p failed for path .*/\.config/matplotlib: \[errno 13\] permission denied: ['"].+['"]$`)
-	matplotlibCacheFallback     = regexp.MustCompile(`(?i)^Matplotlib created a temporary cache directory at .+ because there was an issue with the default path \(.+\); it is highly recommended to set the MPLCONFIGDIR environment variable to a writable directory, in particular to speed up the import of Matplotlib and to better support multiprocessing\.$`)
-	trainingFatalError          = regexp.MustCompile(`(?i)traceback|runtimeerror|valueerror|exception|fatal|cuda|oom|out of memory|i/o error|cannot (open|read|write)|no such file or directory`)
-	trainingError               = regexp.MustCompile(`(?i)error|exception|traceback|failed|fatal|cuda|oom|out of memory|permission denied|errno|i/o error|cannot (open|read|write)|no such file or directory`)
-)
-
-func isTrainingProgressLine(message string) bool {
-	message = trainingANSI.ReplaceAllString(message, "")
-	if isKnownNonFatalTrainingOutput(message) {
-		return true
-	}
-	if trainingError.MatchString(message) {
-		return false
-	}
-	seen := false
-	for _, frame := range strings.Split(message, "\r") {
-		frame = strings.TrimSpace(frame)
-		if frame == "" {
-			continue
-		}
-		seen = true
-		if !isTrainingProgressFrame(frame) {
-			return false
-		}
-	}
-	return seen
-}
-
-func isKnownNonFatalTrainingOutput(message string) bool {
-	if trainingFatalError.MatchString(message) {
-		return false
-	}
-	if matplotlibCacheMkdirWarning.MatchString(message) {
-		return true
-	}
-	if trainingError.MatchString(message) {
-		return false
-	}
-	return matplotlibFontWarning.MatchString(message) || matplotlibCacheFallback.MatchString(message) || matplotlibSaveFrame.MatchString(message)
-}
-
-func isTrainingProgressFrame(frame string) bool {
-	for len(frame) > 0 {
-		frame = strings.TrimLeft(frame, " \t\n")
-		if frame == "" {
-			return true
-		}
-		matched := false
-		for _, pattern := range []*regexp.Regexp{trainingScanBar, validationHeader, trainingBar, trainingTable, trainingEpochRow} {
-			match := pattern.FindStringIndex(frame)
-			if match != nil && match[0] == 0 && match[1] > 0 {
-				frame = frame[match[1]:]
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
-	}
-	return true
 }
 
 type trainingContainerLogSummary struct {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TrainingLogSchema, type TrainingLog } from "@multica/core/api/training-schemas";
 import {
@@ -10,6 +11,10 @@ import {
   normalizeLogLevel,
   sliceRetainedLogs,
 } from "./training-logs-helper";
+
+const corpus: { name: string; expectedLevel: string; message: string }[] = JSON.parse(
+  readFileSync(new URL("../../../testdata/training-log-classification.json", import.meta.url), "utf8"),
+);
 
 function makeLog(sequence: number, overrides: Partial<TrainingLog> = {}): TrainingLog {
   return TrainingLogSchema.parse({
@@ -92,9 +97,7 @@ describe("training-logs-helper", () => {
 
   it("downgrades historical space-joined frames and benign stderr while locating real errors", () => {
     const normalMessages = [
-      `  0%|          | 0/3 [00:00<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:   0%|          | 0/3 [00:06<?, ?it/s]      1/100         0G      5.066      8.725       3.29         18        640:  33%|███▎      | 1/3 [00:06<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  33%|███▎      | 1/3 [00:11<00:12,  6.18s/it]      1/100         0G      4.824      7.864      3.156         17        640:  67%|██████▋   | 2/3 [00:11<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640:  67%|██████▋   | 2/3 [00:15<00:05,  5.47s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  4.98s/it]      1/100         0G      4.876      8.057      2.983         26        640: 100%|██████████| 3/3 [00:15<00:00,  5.18s/it]`,
-      `                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95):   0%|          | 0/1 [00:00<?, ?it/s]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]                 Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100%|██████████| 1/1 [00:01<00:00,  1.73s/it]`,
-      `  0%|          | 0/3 [00:00<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:   0%|          | 0/3 [00:02<?, ?it/s]     37/100         0G      2.488      3.135      1.091         26        640:  33%|███▎      | 1/3 [00:02<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  33%|███▎      | 1/3 [00:04<00:04,  2.02s/it]     37/100         0G       2.42      4.325      1.143          8        640:  67%|██████▋   | 2/3 [00:04<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640:  67%|██████▋   | 2/3 [00:06<00:02,  2.29s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.12s/it]     37/100         0G      2.285      3.795      1.094         21        640: 100%|██████████| 3/3 [00:06<00:00,  2.14s/it]`,
+      ...corpus.filter(sample => sample.expectedLevel === "info").map(sample => sample.message),
       `Epoch GPU_mem box_loss cls_loss dfl_loss Instances Size 37/100 0G 2.488 3.135 1.091 26 640 38/100 0G 2.2 3.1 1.0 26 640`,
       `all 42 51 0.87 0.76 0.81 0.65 scratch 12 18 0.71 0.60 0.55 0.21`,
       `\u001b[34m\u001b[1mtrain: \u001b[0mScanning /dataset/labels/train...:   0%|          | 0/24 [00:00<?, ?it/s]\u001b[34m\u001b[1mtrain: \u001b[0mScanning /dataset/labels/train... 24 images, 1 backgrounds, 0 corrupt: 100%|██████████| 24/24 [00:00<00:00, 1200.00it/s]`,
@@ -152,5 +155,24 @@ describe("training-logs-helper", () => {
     expect(findFirstErrorLog(byKeyword)?.sequence).toBe(2);
 
     expect(findFirstErrorLog([makeLog(1, { level: "info", message: "all good" })])).toBeNull();
+  });
+
+  it("matches the shared Go and TypeScript classification corpus", () => {
+    expect(corpus.length).toBeGreaterThan(0);
+    for (const sample of corpus) {
+      expect(displayLogLevel(makeLog(1, { level: "error", message: sample.message })), sample.name).toBe(sample.expectedLevel);
+    }
+  });
+
+  it("classifies long numeric, 100-frame and late-invalid inputs within a bounded time", () => {
+    const bar = "640: 67%|██████▋   | 2/3 [00:02<00:01, 1.12it/s]";
+    const joined = Array.from({ length: 100 }, () => bar).join(" ");
+    const lateInvalid = `${Array.from({ length: 99 }, () => bar).join(" ")} process exited 137`;
+    const longDigits = "1234567890".repeat(10000);
+    const started = performance.now();
+    expect(displayLogLevel(makeLog(1, { level: "error", message: joined }))).toBe("info");
+    expect(displayLogLevel(makeLog(2, { level: "error", message: lateInvalid }))).toBe("error");
+    expect(displayLogLevel(makeLog(3, { level: "error", message: longDigits }))).toBe("error");
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });
