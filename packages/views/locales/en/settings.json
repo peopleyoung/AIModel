@@ -1562,7 +1562,7 @@
     "builtin_badge": "Built-in",
     "load_into_editor": "Load into editor",
     "custom_title": "Workspace custom policies",
-    "custom_description": "Each publish creates a new immutable version bound by SHA-256 digest.",
+    "custom_description": "Each publication creates a new immutable version.",
     "custom_empty": "No custom capability policies published yet.",
     "version_count": "{{count}} version(s)",
     "status_active": "Active",
@@ -1582,7 +1582,7 @@
     "validate_action": "Validate",
     "validate_failed": "Validation request failed",
     "validation_passed": "Policy is valid and ready to publish",
-    "validation_summary": "{{policyId}} · {{sha}} · {{builtinCount}} built-in tool(s), {{customCount}} custom HTTP MCP tool(s)",
+    "validation_summary": "{{policyId}} · {{builtinCount}} built-in tool(s), {{customCount}} custom HTTP MCP tool(s)",
     "validation_failed": "{{count}} validation error(s) found",
     "publish_action": "Publish immutable version",
     "published_toast": "Published {{policyId}} v{{version}}",
@@ -1658,6 +1658,16 @@
     "agent_audit_description": "Broker audit trail for this agent only (allowed and blocked tool calls).",
     "risk_read": "Read",
     "risk_write": "Write",
-    "risk_compute": "Compute"
+    "risk_compute": "Compute",
+    "audit_states": {
+      "allowed": "Allowed",
+      "denied_policy": "Blocked by policy",
+      "denied_schema": "Invalid parameters",
+      "denied_drift": "Tool definition changed",
+      "denied_limit": "Call limit reached",
+      "denied_claim": "Invalid claim",
+      "credential_revoked": "Credential revoked",
+      "upstream_error": "Upstream error"
+    }
   }
 }

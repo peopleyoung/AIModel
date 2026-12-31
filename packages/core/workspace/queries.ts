@@ -234,3 +234,13 @@ export function agentMcpServersOptions(agentId: string) {
     enabled: agentId !== "",
   });
 }
+
+export function workbenchSummaryOptions(wsId: string, userId: string) {
+  return queryOptions({
+    queryKey: ["workbench", wsId, userId],
+    queryFn: () => api.getWorkbenchSummary(wsId),
+    enabled: !!wsId && !!userId,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: "always",
+  });
+}

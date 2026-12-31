@@ -1562,7 +1562,7 @@
     "builtin_badge": "Intégrée",
     "load_into_editor": "Charger dans l'éditeur",
     "custom_title": "Politiques personnalisées",
-    "custom_description": "Chaque publication crée une nouvelle version immuable identifiée par SHA-256.",
+    "custom_description": "Chaque publication crée une nouvelle version immuable.",
     "custom_empty": "Aucune politique personnalisée publiée.",
     "version_count": "{{count}} version(s)",
     "status_active": "Active",
@@ -1582,7 +1582,7 @@
     "validate_action": "Valider",
     "validate_failed": "La validation a échoué",
     "validation_passed": "Politique valide et prête à être publiée",
-    "validation_summary": "{{policyId}} · {{sha}} · {{builtinCount}} outil(s) intégrés, {{customCount}} outil(s) MCP HTTP personnalisés",
+    "validation_summary": "{{policyId}} · {{builtinCount}} outil(s) intégrés, {{customCount}} outil(s) MCP HTTP personnalisés",
     "validation_failed": "{{count}} erreur(s) de validation détectée(s)",
     "publish_action": "Publier une version immuable",
     "published_toast": "{{policyId}} v{{version}} publiée",
@@ -1658,6 +1658,16 @@
     "agent_audit_description": "Journal d’audit du broker pour cet agent uniquement.",
     "risk_read": "Lecture",
     "risk_write": "Écriture",
-    "risk_compute": "Calcul"
+    "risk_compute": "Calcul",
+    "audit_states": {
+      "allowed": "Autorisé",
+      "denied_policy": "Bloqué par la politique",
+      "denied_schema": "Paramètres invalides",
+      "denied_drift": "Définition de l’outil modifiée",
+      "denied_limit": "Limite d’appels atteinte",
+      "denied_claim": "Autorisation invalide",
+      "credential_revoked": "Identifiant révoqué",
+      "upstream_error": "Erreur du service en amont"
+    }
   }
 }

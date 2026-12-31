@@ -1,3 +1,4 @@
+import { openCreateIssueWithPreference } from "@multica/core/issues/stores/create-mode-store";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
 
@@ -88,7 +89,8 @@ vi.mock("@multica/ui/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuGroup: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  DropdownMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) =>
+    <div role="menuitem" onClick={onClick}>{children}</div>,
   DropdownMenuLabel: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuSeparator: () => null,
   DropdownMenuTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
@@ -137,6 +139,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
   useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme", slug: "acme" }),
   useWorkspacePaths: () => ({
     inbox: () => "/acme/inbox",
+    workbench: () => "/acme/workbench",
     chat: () => "/acme/chat",
     myIssues: () => "/acme/my-issues",
     issues: () => "/acme/issues",
@@ -408,6 +411,15 @@ describe("navigation item presentation", () => {
     }
   });
 
+  it("exposes the four create actions and uses the saved issue mode", () => {
+    renderWithI18n(<AppSidebar />);
+    for (const name of ["New agent", "New annotation task", "New training job"]) {
+      expect(screen.getByRole("menuitem", { name })).toBeVisible();
+    }
+    fireEvent.click(screen.getByRole("menuitem", { name: /^New Issue/ }));
+    expect(openCreateIssueWithPreference).toHaveBeenCalledOnce();
+  });
+
   it("renders the Training nav link beside the work pages", () => {
     const { container } = render(<AppSidebar />);
     expect(container.querySelector('button[data-href="/acme/training"]')).not.toBeNull();
@@ -426,7 +438,7 @@ describe("personal nav — Chat", () => {
   // The mocked SidebarMenuButton exposes the AppLink target as `data-href`
   // and renders the label + badge as its children.
   const chatNav = (container: HTMLElement) =>
-    container.querySelector<HTMLElement>('button[data-href="/acme/chat"]');
+    container.querySelector<HTMLElement>('button[data-href="/acme/workbench"]');
   const chatBadge = (container: HTMLElement) =>
     chatNav(container)?.querySelector("number-flow-react") ?? null;
 
@@ -443,12 +455,13 @@ describe("personal nav — Chat", () => {
     expect(currentChatBadge?.animated).toBe(false);
   });
 
-  it("renders a Chat nav link to the workspace chat route", () => {
+  it("links to workbench and keeps chat and my issues off the sidebar", () => {
     const { container } = render(<AppSidebar />);
     expect(chatNav(container)).not.toBeNull();
+    expect(container.querySelector('[data-href="/acme/chat"], [data-href="/acme/my-issues"]')).toBeNull();
   });
 
-  it("badges the Chat nav with the summed unread_count of chat sessions", () => {
+  it("badges the workbench with the summed unread_count of chat sessions", () => {
     chatSessions.current = [{ id: "a", unread_count: 3 }, { id: "b", unread_count: 2 }, { id: "c", unread_count: 0 }];
     const { container } = render(<AppSidebar />);
     expect(chatBadge(container)).toHaveAttribute("aria-label", "5");

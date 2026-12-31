@@ -1,3 +1,4 @@
+import type { PageProps } from "../../common/pagination";
 import { propertyIdFromViewKey } from "@multica/core/issues/stores/view-store";
 import type {
   TableCalculation,
@@ -45,6 +46,7 @@ export type IssueTableDisplayRow =
   // the wording and the styling for each state.
   | {
       kind: "load_more";
+      pagination?: PageProps;
       key: string;
       state: "loading" | "has_more" | "error" | "end";
       // Rows past this many mean the branch actually paginated, which is what

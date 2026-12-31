@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatPageLink } from "./chat-page-link";
 import { ChatProposals } from "./chat-proposals";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -882,6 +883,7 @@ export function ChatWindow() {
           />
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
+          <ChatPageLink sessionId={activeSessionId} />
           {!isMobile && (
             <Tooltip>
               <TooltipTrigger

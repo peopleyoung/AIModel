@@ -1,5 +1,9 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { useT } from "../i18n";
+import { useAssetLabels } from "./asset-controls";
+
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive } from "lucide-react";
@@ -21,6 +25,8 @@ import {
 } from "@multica/ui/components/ui/dialog";
 
 export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
+  const { t } = useT("assets");
+  const label = useAssetLabels();
   const wsId = useWorkspaceId();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -43,14 +49,14 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
   const commitMutation = useMutation({
     mutationFn: async () => {
       if (mode === "local") {
-        if (!file) throw new Error("请选择本地 ZIP 压缩包");
+        if (!file) throw new Error(t($ => $.zipImport.select_local_zip));
         return api.commitAssetZipImport(wsId, detail.asset.id, detail.version.id, {
           file,
           prefixDir: prefixDir.trim(),
           role: "data",
         });
       }
-      if (!preview) throw new Error("请先预览附件 ZIP 内容");
+      if (!preview) throw new Error(t($ => $.zipImport.preview_first));
       return api.commitAssetZipImport(wsId, detail.asset.id, detail.version.id, {
         previewToken: preview.preview_token,
       });
@@ -75,13 +81,13 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
     >
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
         <Archive className="mr-1.5 size-3.5" />
-        ZIP 批量解包导入
+        {t($ => $.zipImport.ztrigger)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>ZIP 批量解包导入图片</DialogTitle>
+          <DialogTitle>{t($ => $.zipImport.ztitle)}</DialogTitle>
           <DialogDescription>
-            服务端安全解包 ZIP 中的图片（JPG/PNG/WebP/BMP/TIFF），自动记录分辨率与 SHA-256 并写入受管存储。
+            {t($ => $.flow.zip_help)}
           </DialogDescription>
         </DialogHeader>
 
@@ -98,7 +104,7 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
                 setResult(null);
               }}
             >
-              上传本地 ZIP
+              {t($ => $.zipImport.local_tab)}
             </Button>
             <Button
               type="button"
@@ -111,13 +117,13 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
                 setResult(null);
               }}
             >
-              从聊天/任务附件 ID 导入
+              {t($ => $.zipImport.attachment_tab)}
             </Button>
           </div>
 
           {mode === "local" ? (
             <label className="block space-y-1 text-label">
-              <span>选择本地 ZIP 压缩包（如 135.zip）</span>
+              <span>{t($ => $.zipImport.zip_hint)}</span>
               <Input
                 type="file"
                 accept=".zip,application/zip"
@@ -130,10 +136,10 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
             </label>
           ) : (
             <label className="block space-y-1 text-label">
-              <span>附件 UUID</span>
+              <span>{t($ => $.zipImport.attachment)}</span>
               <Input
                 value={attachmentId}
-                placeholder="输入聊天或任务中上传的 ZIP 附件 UUID"
+                placeholder={t($ => $.zipImport.attachment_hint)}
                 disabled={busy}
                 onChange={(e) => {
                   setAttachmentId(e.target.value);
@@ -145,10 +151,10 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
           )}
 
           <label className="block space-y-1 text-label">
-            <span>目标子目录前缀（可选）</span>
+            <span>{t($ => $.zipImport.prefix)}</span>
             <Input
               value={prefixDir}
-              placeholder="例如 images"
+              placeholder={t($ => $.zipImport.prefix_hint)}
               disabled={busy}
               onChange={(e) => setPrefixDir(e.target.value)}
             />
@@ -157,16 +163,16 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
           {preview && (
             <div className="space-y-1.5 rounded-md border p-3 text-caption">
               <p className="font-medium text-foreground">
-                检测到 {preview.inspection.images.length} 张有效图片（{(preview.inspection.total_image_bytes / (1024 * 1024)).toFixed(2)} MiB），跳过 {preview.inspection.skipped.length} 项非图片文件
+                {t($ => $.zipImport.summary, { images: preview.inspection.images.length, size: (preview.inspection.total_image_bytes / (1024 * 1024)).toFixed(2), skipped: preview.inspection.skipped.length })}
               </p>
               <ul className="max-h-36 space-y-0.5 overflow-y-auto font-mono text-[11px] text-muted-foreground">
                 {preview.inspection.images.slice(0, 30).map((img) => (
                   <li key={img.relative_path}>
-                    {img.relative_path} · {img.width}×{img.height}
+                    {displayText(img.relative_path)} · {img.width}×{img.height}
                   </li>
                 ))}
                 {preview.inspection.images.length > 30 && (
-                  <li>… 其余 {preview.inspection.images.length - 30} 张</li>
+                  <li>{t($ => $.zipImport.remainder, { count: preview.inspection.images.length - 30 })}</li>
                 )}
               </ul>
             </div>
@@ -174,19 +180,19 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
 
           {result && (
             <div role="status" className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-caption text-emerald-700 dark:text-emerald-300">
-              成功导入并核验 {result.imported_count} 张图片（当前版本核验状态：{result.verification_status}）。发布该版本后即可创建内置标注任务。
+              {t($ => $.flow.zip_done, { images: result.imported_count, status: label(result.verification_status) })}
             </div>
           )}
 
           {error && (
             <p role="alert" className="text-caption text-destructive">
-              {error instanceof Error ? error.message : "ZIP 导入失败"}
+              {error instanceof Error ? displayText(error.message) : t($ => $.error)}
             </p>
           )}
         </div>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" disabled={busy} />}>关闭</DialogClose>
+          <DialogClose render={<Button variant="outline" disabled={busy} />}>{t($ => $.zipImport.close)}</DialogClose>
           {mode === "attachment" && !preview && (
             <Button
               type="button"
@@ -194,7 +200,7 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
               disabled={!attachmentId.trim() || busy}
               onClick={() => previewMutation.mutate()}
             >
-              {previewMutation.isPending ? "检查中…" : "预览 ZIP 内容"}
+              {previewMutation.isPending ? t($ => $.zipImport.checking) : t($ => $.zipImport.preview)}
             </Button>
           )}
           {(mode === "local" || preview) && (
@@ -203,7 +209,7 @@ export function AssetZipImportDialog({ detail }: { detail: AssetDetail }) {
               disabled={busy || (mode === "local" ? !file : !preview)}
               onClick={() => commitMutation.mutate()}
             >
-              {commitMutation.isPending ? "正在解包并核验…" : "确认解包入库"}
+              {commitMutation.isPending ? t($ => $.zipImport.extract) : t($ => $.zipImport.commit)}
             </Button>
           )}
         </DialogFooter>

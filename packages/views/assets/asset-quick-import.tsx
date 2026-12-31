@@ -1,5 +1,8 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { useT } from "../i18n";
+
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
@@ -36,6 +39,7 @@ function stripExtension(filename: string): string {
 }
 
 export function AssetQuickImportDialog() {
+  const { t } = useT("assets");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -47,13 +51,13 @@ export function AssetQuickImportDialog() {
     >
       <DialogTrigger render={<Button size="sm" />}>
         <Upload className="mr-1.5 size-3.5" />
-        导入资产
+        {t($ => $.quickImport.trigger)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>导入数据集或模型</DialogTitle>
+          <DialogTitle>{t($ => $.quickImport.title)}</DialogTitle>
           <DialogDescription>
-            选择 ZIP 压缩包、多张图片或模型权重文件，一步完成受管存储写入与 SHA-256 核验。
+            {t($ => $.flow.quick_help)}
           </DialogDescription>
         </DialogHeader>
         {open && <QuickImportForm onBusy={setBusy} onDone={() => setOpen(false)} />}
@@ -63,6 +67,7 @@ export function AssetQuickImportDialog() {
 }
 
 function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; onDone: () => void }) {
+  const { t } = useT("assets");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const nav = useNavigation();
@@ -102,22 +107,26 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
     },
     mutationFn: async () => {
       if (!storage.data?.enabled) {
-        throw new Error("资产受管存储未启用，无法上传文件");
+        throw new Error(t($ => $.quickImport.storage));
       }
       if (files.length === 0) {
-        throw new Error(kind === "dataset" ? "请选择 ZIP 压缩包或图片文件" : "请选择模型权重文件");
+        throw new Error(
+          kind === "dataset"
+            ? t($ => $.quickImport.select_dataset_files)
+            : t($ => $.quickImport.select_model_files),
+        );
       }
       const trimmedName = name.trim();
       const trimmedVersion = versionLabel.trim() || "v1";
-      if (!trimmedName) throw new Error("请填写资产名称");
+      if (!trimmedName) throw new Error(t($ => $.quickImport.name_required));
 
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setStatusText("正在创建资产记录…");
+      setStatusText(t($ => $.quickImport.creating));
       const sourceSummary = isSingleZip
-        ? `从本地 ZIP 导入：${files[0]!.name}`
-        : `从本地上传 ${files.length} 个文件`;
+        ? t($ => $.quickImport.local_zip) + ": " + displayText(files[0]!.name)
+        : t($ => $.quickImport.file_count, { count: files.length, size: (files.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024)).toFixed(2) });
 
       const created = await api.createAsset(wsId, {
         kind,
@@ -139,13 +148,13 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
           relations: [],
         },
       });
-      if (!created) throw new Error("创建资产记录失败");
+      if (!created) throw new Error(t($ => $.quickImport.create_failed));
 
       const assetId = created.asset.id;
       const versionId = created.version.id;
 
       if (isSingleZip) {
-        setStatusText(`正在上传并安全解包 ${files[0]!.name}…`);
+        setStatusText(t($ => $.quickImport.extracting, { name: displayText(files[0]!.name) }));
         await api.commitAssetZipImport(
           wsId,
           assetId,
@@ -155,11 +164,11 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
         );
       } else {
         let currentDetail: AssetDetail | null = await api.getAsset(wsId, assetId, versionId);
-        if (!currentDetail) throw new Error("无法读取新创建的资产版本");
+        if (!currentDetail) throw new Error(t($ => $.quickImport.read_failed));
         const roleName = kind === "model" ? "weights" : "data";
         for (let i = 0; i < files.length; i++) {
           const f = files[i]!;
-          setStatusText(`正在上传并核验文件 (${i + 1}/${files.length})：${f.name}`);
+          setStatusText(t($ => $.quickImport.uploading, { index: i + 1, total: files.length, name: displayText(f.name) }));
           const relPath = f.webkitRelativePath || f.name;
           const intent = await prepareAssetUpload({
             client: api,
@@ -187,7 +196,7 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
       }
 
       if (isAdmin && autoPublish) {
-        setStatusText("正在发布已核验版本…");
+        setStatusText(t($ => $.quickImport.publishing));
         const latest = await api.getAsset(wsId, assetId, versionId);
         if (latest) {
           await api.publishAssetVersion(wsId, assetId, versionId, latest.version.revision);
@@ -223,7 +232,7 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
             setFiles([]);
           }}
         >
-          数据集（ZIP / 图片）
+          {t($ => $.quickImport.dataset)}
         </Button>
         <Button
           type="button"
@@ -235,12 +244,16 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
             setFiles([]);
           }}
         >
-          模型权重
+          {t($ => $.quickImport.model)}
         </Button>
       </div>
 
       <label className="block space-y-1 text-label">
-        <span>{kind === "dataset" ? "选择 ZIP 压缩包或多张图片" : "选择模型权重文件（如 .pt / .onnx / .safetensors）"}</span>
+        <span>
+          {kind === "dataset"
+            ? t($ => $.quickImport.select_dataset_files)
+            : t($ => $.quickImport.select_model_files)}
+        </span>
         <Input
           type="file"
           multiple
@@ -257,32 +270,32 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
         {files.length > 0 && (
           <p className="text-caption text-muted-foreground">
             {isSingleZip
-              ? `已选 ZIP：${files[0]!.name}（将自动解包并核验全部图片）`
-              : `已选 ${files.length} 个文件（共 ${(files.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024)).toFixed(2)} MiB）`}
+              ? t($ => $.labeling.zip_selected, { name: displayText(files[0]!.name) })
+              : t($ => $.quickImport.file_count, { count: files.length, size: (files.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024)).toFixed(2) })}
           </p>
         )}
       </label>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-label">
-          <span>资产名称</span>
+          <span>{t($ => $.quickImport.name)}</span>
           <Input
             value={name}
             required
             maxLength={200}
             disabled={disabled}
-            placeholder={kind === "dataset" ? "例如：工业件露铜数据集" : "例如：yolo11m-base"}
+            placeholder={kind === "dataset" ? t($ => $.quickImport.dataset_hint) : t($ => $.quickImport.model_hint)}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
         <label className="block space-y-1 text-label">
-          <span>版本标签</span>
+          <span>{t($ => $.quickImport.version)}</span>
           <Input
             value={versionLabel}
             required
             maxLength={100}
             disabled={disabled}
-            placeholder="v1"
+            placeholder={t($ => $.quickImport.version_hint)}
             onChange={(e) => setVersionLabel(e.target.value)}
           />
         </label>
@@ -290,14 +303,14 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-label">
-          <span>关联项目（可选）</span>
+          <span>{t($ => $.quickImport.project)}</span>
           <select
             className="w-full rounded-md border bg-background px-2.5 py-1.5 text-body"
             disabled={disabled}
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
           >
-            <option value="">不关联特定项目</option>
+            <option value="">{t($ => $.quickImport.none)}</option>
             {(projects.data ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.title}
@@ -308,11 +321,11 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
 
         {kind === "model" && (
           <label className="block space-y-1 text-label">
-            <span>框架（可选）</span>
+            <span>{t($ => $.quickImport.framework)}</span>
             <Input
               value={framework}
               disabled={disabled}
-              placeholder="例如：PyTorch / Ultralytics / ONNX"
+              placeholder={t($ => $.quickImport.framework_hint)}
               onChange={(e) => setFramework(e.target.value)}
             />
           </label>
@@ -327,37 +340,37 @@ function QuickImportForm({ onBusy, onDone }: { onBusy: (busy: boolean) => void; 
             disabled={disabled}
             onChange={(e) => setAutoPublish(e.target.checked)}
           />
-          <span>核验完成后立即发布（可直接用于标注或训练）</span>
+          <span>{t($ => $.quickImport.publish)}</span>
         </label>
       )}
 
       {storage.isSuccess && !storage.data.enabled && (
         <p role="alert" className="text-caption text-destructive">
-          资产受管存储未启用，请先配置服务端存储后再导入文件。
+          {t($ => $.quickImport.storage)}
         </p>
       )}
 
       {disabled && statusText && (
         <p role="status" className="text-caption text-muted-foreground">
-          {statusText}
+          {displayText(statusText)}
         </p>
       )}
 
       {importMutation.isError && (
         <p role="alert" className="text-caption text-destructive">
-          {importMutation.error instanceof Error ? importMutation.error.message : "导入失败"}
+          {importMutation.error instanceof Error ? displayText(importMutation.error.message) : t($ => $.error)}
         </p>
       )}
 
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={disabled} />}>
-          取消
+          {t($ => $.quickImport.cancel)}
         </DialogClose>
         <Button
           type="submit"
           disabled={disabled || files.length === 0 || !name.trim() || !storage.data?.enabled}
         >
-          {disabled ? "正在导入…" : "开始导入"}
+          {disabled ? t($ => $.quickImport.importing) : t($ => $.quickImport.start)}
         </Button>
       </DialogFooter>
     </form>

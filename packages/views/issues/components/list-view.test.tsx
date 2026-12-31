@@ -276,8 +276,8 @@ describe("ListView status header collapse", () => {
     try {
       renderListView(issues, ["todo"], [], vi.fn(), [], { get });
       expect(get).toHaveBeenCalledWith("list");
-      expect(seedRows).toBe(30);
-      expect(spacerHeight).toBe("calc(70 * var(--issue-row-height))");
+      expect(seedRows).toBe(10);
+      expect(spacerHeight).toBeUndefined();
       expect(screen.getByTestId("virtuoso-mock")).toHaveAttribute("data-estimated-height", String(height));
     } finally {
       styles.remove();

@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentHubHeader } from "../../agents/components/agent-hub-header";
+import { usePagedRows } from "../../common/pagination";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronRight,
@@ -37,7 +39,6 @@ import {
 } from "./mika-runtime-choice";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import {
-  CollectionPageHeader,
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
@@ -382,7 +383,7 @@ function PageHeaderBar({
 }) {
   const { t, i18n } = useT("runtimes");
   return (
-    <CollectionPageHeader
+    <AgentHubHeader
       icon={Server}
       title={t(($) => $.page.title)}
       count={totalCount}
@@ -419,6 +420,7 @@ function MachineList({
   bootstrapping?: boolean;
 }) {
   const { t } = useT("runtimes");
+  const page = usePagedRows(machines);
   if (machines.length === 0) {
     return (
       <CollectionPageState
@@ -440,10 +442,11 @@ function MachineList({
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <div className="divide-y">
-        {machines.map((machine) => (
+        {page.items.map((machine) => (
           <MachineRow key={machine.id} machine={machine} />
         ))}
       </div>
+      {page.controls}
     </div>
   );
 }

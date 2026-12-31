@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowPage } from "../../common/pagination";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { cn } from "@multica/ui/lib/utils";
 
@@ -33,7 +34,6 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import { BoardColumn, BOARD_CARD_WIDTH, type BoardColumnGroup } from "./board-column";
 import { BoardCardContent } from "./board-card";
 import { HiddenColumnsPanel, HiddenColumnRow } from "./hidden-columns-panel";
-import { InfiniteScrollSentinel } from "./infinite-scroll-sentinel";
 import { ListLoadMoreFooter } from "./list-load-more-footer";
 import type { ChildProgress } from "./list-row";
 import type { IssueCreateDefaults } from "../surface/types";
@@ -423,6 +423,8 @@ function BoardViewImpl({
           isLoading: pages.some((page) => page.isLoading),
           isFetching: pages.some((page) => page.isFetching),
           isError: pages.some((page) => page.isError),
+          activate: pages.some(page => page.activate)
+            ? () => pages.forEach(page => page.activate?.()) : undefined,
           loadMore: () => {
             for (const page of pages) {
               if (page.hasMore) page.loadMore();
@@ -701,6 +703,12 @@ function BoardViewImpl({
     setColumns(buildColumns(groupedIssues, groups, grouping, groupingOptionIds));
   }, [groupedIssues, groups, grouping, groupingOptionIds, setColumns, isDraggingRef]);
 
+  const groupPage = useWindowPage(groups, grouping, {
+    hasMore: groupBranches?.hasMoreGroups,
+    busy: groupBranches?.isLoadingMoreGroups,
+    load: groupBranches?.loadMoreGroups,
+  });
+
   return (
     <DndContext
       sensors={sensors}
@@ -740,7 +748,7 @@ function BoardViewImpl({
             </div>
           )
         ) : (
-          groups.map((group) =>
+          groupPage.items.map((group) =>
             isStatusGroup(group) ? (
               <ServerPaginatedBoardColumn
                 key={group.id}
@@ -785,15 +793,9 @@ function BoardViewImpl({
             ),
           )
         )}
-        {groupBranches?.hasMoreGroups && (
-          <div className="flex w-8 shrink-0 items-center justify-center">
-            <InfiniteScrollSentinel
-              onVisible={groupBranches.loadMoreGroups}
-              loading={groupBranches.isLoadingMoreGroups}
-            />
-          </div>
+        {(groupBranches?.hasMoreGroups || groups.length > 10) && (
+          <div className="w-72 shrink-0">{groupPage.controls}</div>
         )}
-
 
         {grouping === "status" && hiddenStatuses.length > 0 && (
           <BoardHiddenColumnsPanel
@@ -844,20 +846,18 @@ const ServerPaginatedBoardColumn = memo(function ServerPaginatedBoardColumn({
   onCreateIssue?: (defaults: IssueCreateDefaults) => void;
   sortLabel?: string | null;
 }) {
-  const footer = page ? (
-    <ListLoadMoreFooter
-      hasMore={page.hasMore}
-      isLoading={page.isLoading || page.isFetching}
-      total={page.total}
-      onLoadMore={page.loadMore}
-      isError={page.isError}
-      onRetry={page.retry}
-    />
-  ) : undefined;
+  const activate = page && "activate" in page ? page.activate : undefined;
+  useEffect(() => { activate?.(); }, [activate]);
+  const windowPage = useWindowPage(issueIds, group.id, {
+    hasMore: page?.hasMore, busy: page?.isLoading || page?.isFetching, load: page?.loadMore,
+  });
+  const footer = page?.isError ? (
+    <ListLoadMoreFooter hasMore={false} isLoading={false} total={0} onLoadMore={page.loadMore} isError onRetry={page.retry} />
+  ) : issueIds.length ? windowPage.controls : undefined;
   return (
     <BoardColumn
       group={group}
-      issueIds={issueIds}
+      issueIds={windowPage.items}
       issueMap={issueMap}
       childProgressMap={childProgressMap}
       projectMap={projectMap}

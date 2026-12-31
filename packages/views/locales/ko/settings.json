@@ -1552,7 +1552,7 @@
     "builtin_badge": "내장",
     "load_into_editor": "편집기로 불러오기",
     "custom_title": "워크스페이스 사용자 정의 정책",
-    "custom_description": "게시할 때마다 SHA-256 다이제스트로 고정된 새 불변 버전이 생성됩니다.",
+    "custom_description": "게시할 때마다 변경할 수 없는 새 버전이 생성됩니다.",
     "custom_empty": "게시된 사용자 정의 정책이 없습니다.",
     "version_count": "{{count}}개 버전",
     "status_active": "활성",
@@ -1572,7 +1572,7 @@
     "validate_action": "검증",
     "validate_failed": "검증 요청에 실패했습니다",
     "validation_passed": "정책이 유효하며 게시할 준비가 되었습니다",
-    "validation_summary": "{{policyId}} · {{sha}} · 내장 도구 {{builtinCount}}개, 사용자 정의 HTTP MCP 도구 {{customCount}}개",
+    "validation_summary": "{{policyId}} · 내장 도구 {{builtinCount}}개, 사용자 정의 HTTP MCP 도구 {{customCount}}개",
     "validation_failed": "{{count}}개의 검증 오류가 발견되었습니다",
     "publish_action": "불변 버전 게시",
     "published_toast": "{{policyId}} v{{version}} 게시됨",
@@ -1648,6 +1648,16 @@
     "agent_audit_description": "이 에이전트에 대해 브로커가 기록한 도구 호출 허용/차단 감사 로그입니다.",
     "risk_read": "읽기",
     "risk_write": "쓰기",
-    "risk_compute": "연산"
+    "risk_compute": "연산",
+    "audit_states": {
+      "allowed": "허용됨",
+      "denied_policy": "정책으로 차단됨",
+      "denied_schema": "잘못된 매개변수",
+      "denied_drift": "도구 정의 변경됨",
+      "denied_limit": "호출 한도 도달",
+      "denied_claim": "잘못된 권한 클레임",
+      "credential_revoked": "인증 정보 취소됨",
+      "upstream_error": "상위 서비스 오류"
+    }
   }
 }

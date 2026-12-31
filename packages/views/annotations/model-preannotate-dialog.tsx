@@ -1,5 +1,7 @@
 "use client";
 
+import { useT } from "../i18n";
+import { displayText } from "../common/display-text";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cpu, Loader2, Sparkles } from "lucide-react";
@@ -21,19 +23,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@multica/ui/components/ui/dialog";
-
-const MATCH_KIND_LABEL: Record<string, string> = {
-  exact: "标签完全一致",
-  superset: "标签完全覆盖（超集）",
-  partial: "部分匹配",
-  none: "标签不匹配",
-};
-
-function formatMetric(match: EvaluatedModelMatch): string {
-  if (!match.has_metric || !match.metric_key) return "无评估指标（按发布时间优先）";
-  const src = match.metric_source === "evaluation" ? "评估记录" : "元数据";
-  return `${src} ${match.metric_key}=${match.metric_score.toFixed(4)}`;
-}
 
 export function ModelPreannotateDialog({
   workspaceId,
@@ -78,8 +67,31 @@ export function ModelPreannotateDialog({
     }
   }, [activeJob?.status, client, workspaceId]);
 
+  const { t } = useT("assets");
+  const MATCH_KIND_LABEL: Record<string, string> = {
+    exact: t($ => $.labeling.exact), superset: t($ => $.labeling.superset_match),
+    partial: t($ => $.labeling.partial), none: t($ => $.labeling.mismatch),
+  };
+  function formatMetric(match: EvaluatedModelMatch) {
+    if (!match.has_metric || !match.metric_key) return t($ => $.labeling.no_metrics);
+    const src = match.metric_source === "evaluation" ? t($ => $.labeling.evaluation) : t($ => $.labeling.metadata);
+    return `${src} ${match.metric_key}=${match.metric_score.toFixed(4)}`;
+  }
+  function rejection(m: EvaluatedModelMatch) {
+    const reason = m.reject_reason;
+    if (reason && /publish|未发布/i.test(reason)) return t($ => $.flow.unpublished);
+    if (reason && /onnx/i.test(reason)) return t($ => $.flow.no_onnx);
+    if (!m.eligible || reason) return displayText(reason) || t($ => $.flow.rejected);
+    const file = m.candidate.weights_relative_path;
+    if (!m.candidate.has_weights || !(file ? /\.onnx$/i.test(file) : m.candidate.format?.toLowerCase() === "onnx")) {
+      return t($ => $.flow.no_onnx);
+    }
+    return "";
+  }
   const candidates = modelsQuery.data?.candidates ?? [];
-  const recommended = modelsQuery.data?.selected ?? null;
+  const best = modelsQuery.data?.selected;
+  const recommended = best && !rejection(best) ? best : null;
+  const selected = candidates.find(m => selectedModelKey === `${m.candidate.asset_id}:${m.candidate.version_id}`);
 
   useEffect(() => {
     if (!selectedModelKey && recommended) {
@@ -125,9 +137,10 @@ export function ModelPreannotateDialog({
   });
 
   const canStart =
+    !modelsQuery.isFetching && !modelsQuery.isError &&
     !startMutation.isPending &&
     !activeJobRunning &&
-    (selectionMode === "auto_best" ? Boolean(recommended) : Boolean(selectedModelKey));
+    (selectionMode === "auto_best" ? Boolean(recommended) : Boolean(selected && !rejection(selected)));
 
   const pct =
     activeJob && activeJob.progress_total > 0
@@ -138,13 +151,13 @@ export function ModelPreannotateDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Cpu className="mr-1.5 size-3.5" />
-        模型预标注
+        {t($ => $.labeling.preannotate)}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>使用平台模型推理预标注</DialogTitle>
+          <DialogTitle>{t($ => $.labeling.infer)}</DialogTitle>
           <DialogDescription>
-            推理结果仅写入 AI 预标注草稿（ai_draft），绝不覆盖已人工标注或已审核通过的条目。
+            {t($ => $.labeling.infer_hint)}
           </DialogDescription>
         </DialogHeader>
 
@@ -157,7 +170,7 @@ export function ModelPreannotateDialog({
               onClick={() => setSelectionMode("auto_best")}
             >
               <Sparkles className="mr-1 size-3.5" />
-              自动选优（推荐）
+              {t($ => $.labeling.auto)}
             </Button>
             <Button
               type="button"
@@ -165,7 +178,7 @@ export function ModelPreannotateDialog({
               variant={selectionMode === "explicit" ? "default" : "outline"}
               onClick={() => setSelectionMode("explicit")}
             >
-              指定模型版本
+              {t($ => $.labeling.explicit)}
             </Button>
             <label className="ml-auto flex items-center gap-1.5 text-caption text-muted-foreground">
               <input
@@ -173,80 +186,81 @@ export function ModelPreannotateDialog({
                 checked={allowSuperset}
                 onChange={(e) => setAllowSuperset(e.target.checked)}
               />
-              允许标签超集模型
+              {t($ => $.labeling.superset)}
             </label>
           </div>
 
           {modelsQuery.isPending ? (
-            <p className="text-caption text-muted-foreground">正在检索与当前标签匹配的平台模型…</p>
+            <p className="text-caption text-muted-foreground">{t($ => $.labeling.matching)}</p>
           ) : modelsQuery.isError ? (
             <p role="alert" className="text-caption text-destructive">
-              检索候选模型失败：{modelsQuery.error.message}
+              {t($ => $.labeling.match_error)} {displayText(modelsQuery.error.message)}
             </p>
           ) : selectionMode === "auto_best" ? (
             recommended ? (
               <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-caption">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-medium text-foreground">
                   <span>
-                    {recommended.candidate.asset_name} ({recommended.candidate.version_label})
+                    {displayText(recommended.candidate.asset_name)} ({displayText(recommended.candidate.version_label)})
                   </span>
                   <span className="rounded border bg-background px-1.5 py-0.5 text-[11px]">
                     {MATCH_KIND_LABEL[recommended.label_match_kind] ?? recommended.label_match_kind}
                   </span>
                 </div>
                 <p className="text-muted-foreground">
-                  {formatMetric(recommended)} · 框架：{recommended.candidate.framework || "ONNX"} · 权重：
-                  {recommended.candidate.weights_relative_path || "已就绪"}
+                  {formatMetric(recommended)} {t($ => $.labeling.framework)} {recommended.candidate.framework || "ONNX"} {t($ => $.labeling.weights)}
+                  {displayText(recommended.candidate.weights_relative_path) || t($ => $.labeling.ready)}
                 </p>
                 {recommended.ignored_classes.length > 0 && (
                   <p className="text-muted-foreground">
-                    将自动忽略模型多余类别：{recommended.ignored_classes.join("、")}
+                    {t($ => $.labeling.ignored)} {displayText(recommended.ignored_classes.join(", "))}
                   </p>
                 )}
               </div>
             ) : (
               <div className="rounded-md border border-dashed p-3 text-caption text-muted-foreground">
-                未找到与当前标注规范标签完全匹配的已发布且含权重模型（已筛除{" "}
-                {modelsQuery.data?.rejected_count ?? 0} 个不兼容版本）。可切换「指定模型版本」查看详情。
+                {t($ => $.labeling.no_model)}{" "}
+                {modelsQuery.data?.rejected_count ?? 0} {t($ => $.labeling.choose_model)}
               </div>
             )
           ) : (
             <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-md border p-2">
               {candidates.length === 0 ? (
-                <p className="p-2 text-caption text-muted-foreground">当前工作空间暂无已发布的模型版本。</p>
+                <p className="p-2 text-caption text-muted-foreground">{t($ => $.labeling.no_published)}</p>
               ) : (
                 candidates.map((m) => {
                   const key = `${m.candidate.asset_id}:${m.candidate.version_id}`;
-                  const checked = selectedModelKey === key;
+                  const reason = rejection(m);
+                  const checked = !reason && selectedModelKey === key;
                   return (
                     <label
                       key={key}
                       className={`flex cursor-pointer items-start gap-2 rounded-md border p-2 text-caption ${
                         checked ? "border-primary bg-accent/40" : "border-transparent hover:bg-accent/20"
-                      } ${!m.candidate.has_weights ? "opacity-60" : ""}`}
+                      } ${reason ? "opacity-60" : ""}`}
                     >
                       <input
                         type="radio"
                         name="explicit-model"
                         className="mt-0.5"
-                        disabled={!m.candidate.has_weights}
+                        disabled={!!reason}
                         checked={checked}
                         onChange={() => setSelectedModelKey(key)}
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
                           <span className="truncate">
-                            {m.candidate.asset_name} ({m.candidate.version_label})
+                            {displayText(m.candidate.asset_name)} ({displayText(m.candidate.version_label)})
                           </span>
                           <span className="rounded border px-1 py-0.5 text-[11px] font-normal">
                             {MATCH_KIND_LABEL[m.label_match_kind] ?? m.label_match_kind}
                           </span>
                         </div>
                         <p className="text-muted-foreground">
-                          {formatMetric(m)} · 类别：{m.candidate.classes.join(", ") || "未声明"}
+                          {formatMetric(m)} {t($ => $.labeling.classes)} {displayText(m.candidate.classes.join(", ")) || t($ => $.labeling.unspecified)}
                         </p>
-                        {m.reject_reason && (
-                          <p className="text-amber-600 dark:text-amber-400">说明：{m.reject_reason}</p>
+                        {reason && (
+                          <p className="text-amber-600 dark:text-amber-400">{reason}</p>
                         )}
                       </div>
                     </label>
@@ -258,7 +272,7 @@ export function ModelPreannotateDialog({
 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1 text-caption">
-              <span>置信度阈值：{confidence.toFixed(2)}</span>
+              <span>{t($ => $.labeling.confidence)} {confidence.toFixed(2)}</span>
               <input
                 type="range"
                 min={0.05}
@@ -270,7 +284,7 @@ export function ModelPreannotateDialog({
               />
             </label>
             <label className="space-y-1 text-caption">
-              <span>NMS IoU：{iou.toFixed(2)}</span>
+              <span>{t($ => $.labeling.iou)} {iou.toFixed(2)}</span>
               <input
                 type="range"
                 min={0.1}
@@ -282,14 +296,14 @@ export function ModelPreannotateDialog({
               />
             </label>
             <label className="space-y-1 text-caption">
-              <span>预标注范围</span>
+              <span>{t($ => $.labeling.scope)}</span>
               <select
                 value={scope}
                 onChange={(e) => setScope(e.target.value as "unannotated" | "all_unapproved")}
                 className="w-full rounded-md border bg-background px-2 py-1 text-caption"
               >
-                <option value="unannotated">仅未标注图片</option>
-                <option value="all_unapproved">所有未通过审核的图片（仅覆盖草稿）</option>
+                <option value="unannotated">{t($ => $.labeling.unannotated)}</option>
+                <option value="all_unapproved">{t($ => $.labeling.unapproved)}</option>
               </select>
             </label>
           </div>
@@ -299,8 +313,8 @@ export function ModelPreannotateDialog({
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 font-medium">
                   {activeJobRunning && <Loader2 className="size-3.5 animate-spin text-primary" />}
-                  任务状态：{activeJob.status}
-                  {activeJob.progress_stage ? ` · ${activeJob.progress_stage}` : ""}
+                  {t($ => $.labeling.status)} {t($ => $.flow[activeJob.status === "failed" ? "job_failed" : activeJob.status])}
+                  {activeJob.progress_stage ? ` · ${displayText(activeJob.progress_stage)}` : ""}
                 </span>
                 {activeJob.progress_total > 0 && (
                   <span className="tabular-nums text-muted-foreground">
@@ -318,13 +332,13 @@ export function ModelPreannotateDialog({
               )}
               {activeJob.status === "succeeded" && (
                 <p className="text-emerald-600 dark:text-emerald-400">
-                  预标注完成！已为 {String(activeJob.report.preannotated_items ?? 0)} 张图片写入{" "}
-                  {String(activeJob.report.total_marks ?? 0)} 个 AI 预标注草稿。关闭弹窗即可在画布中直接编辑或采纳。
+                  {t($ => $.labeling.result_images)} {String(activeJob.report.preannotated_items ?? 0)} {t($ => $.labeling.result_drafts)}{" "}
+                  {String(activeJob.report.total_marks ?? 0)} {t($ => $.labeling.result_hint)}
                 </p>
               )}
               {activeJob.status === "failed" && (
                 <p role="alert" className="text-destructive">
-                  推理失败：{activeJob.error_message || "未知错误"}
+                  {t($ => $.labeling.inference_error)} {displayText(activeJob.error_message) || t($ => $.labeling.unknown_error)}
                 </p>
               )}
             </div>
@@ -345,11 +359,11 @@ export function ModelPreannotateDialog({
               disabled={cancelMutation.isPending}
               onClick={() => cancelMutation.mutate()}
             >
-              取消推理
+              {t($ => $.labeling.cancel_inference)}
             </Button>
           )}
           <Button type="button" disabled={!canStart} onClick={() => startMutation.mutate()}>
-            {startMutation.isPending ? "正在启动…" : activeJobRunning ? "推理运行中…" : "开始推理预标注"}
+            {startMutation.isPending ? t($ => $.labeling.starting) : activeJobRunning ? t($ => $.labeling.inferring) : t($ => $.labeling.run)}
           </Button>
         </DialogFooter>
       </DialogContent>

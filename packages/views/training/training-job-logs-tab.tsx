@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Search } from "lucide-react";
 import type { TrainingLog } from "@multica/core/api/training-schemas";
@@ -231,7 +232,7 @@ export function TrainingJobLogsTab({
                         : ""
                   }`}
                 >
-                  {formatLogLine(line)}
+                  {displayText(formatLogLine(line))}
                 </div>
               );
             })}

@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import type { AssetDetail, AssetEvaluationSummary, AssetVersion } from "@multica/core/assets";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -62,7 +63,6 @@ export function AssetTechDrawer({
         ] satisfies [string, string | number | null][])
       : []),
     [t(($) => $.evaluation_context), version.metadata.evaluationContext],
-    [t(($) => $.manifest), version.manifestDigest],
     [t(($) => $.verified_at), version.verifiedAt],
   ];
 
@@ -72,7 +72,7 @@ export function AssetTechDrawer({
         <SheetHeader>
           <SheetTitle>{t(($) => $.tech_drawer_title)}</SheetTitle>
           <SheetDescription>
-            {`${asset.name} · ${version.label} (#${version.revision})`}
+            {displayText(`${asset.name} · ${version.label} (#${version.revision})`)}
           </SheetDescription>
         </SheetHeader>
 
@@ -83,11 +83,11 @@ export function AssetTechDrawer({
             <dl className="grid grid-cols-2 gap-2 rounded-md border p-3 text-caption">
               <div>
                 <dt className="text-muted-foreground">{t(($) => $.name)}</dt>
-                <dd className="break-all font-mono">{asset.id}</dd>
+                <dd className="break-all font-mono">{displayText(asset.name)}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t(($) => $.version)}</dt>
-                <dd className="break-all font-mono">{version.id}</dd>
+                <dd className="break-all font-mono">{displayText(version.label)}</dd>
               </div>
             </dl>
           </section>
@@ -104,7 +104,7 @@ export function AssetTechDrawer({
                   aria-current={v.id === version.id ? "page" : undefined}
                   className="rounded-md border px-2.5 py-1 text-caption hover:bg-surface-hover aria-[current=page]:bg-accent aria-[current=page]:font-medium"
                 >
-                  {v.label} · {label(v.publicationStatus)}
+                  {displayText(v.label)} · {label(v.publicationStatus)}
                 </AppLink>
               ))}
             </div>
@@ -151,11 +151,6 @@ export function AssetTechDrawer({
                       )}
                     </div>
                     {ev.device && <p className="text-muted-foreground">{ev.device}</p>}
-                    {ev.contextDigest && (
-                      <p className="break-all font-mono text-[11px] text-muted-foreground">
-                        {ev.contextDigest}
-                      </p>
-                    )}
                   </div>
                 ))}
               </div>
@@ -175,11 +170,11 @@ export function AssetTechDrawer({
                       {label(l.kind)} · {t(($) => $.availability)}: {label(l.availability)}
                     </p>
                     <p className="break-all font-mono">
-                      {[l.node, l.path, l.referenceId].filter(Boolean).join(" · ")}
+                      {displayText([l.node, l.path].filter(Boolean).join(" · "))}
                     </p>
                     {l.description && (
                       <p className="whitespace-pre-wrap break-words text-muted-foreground">
-                        {l.description}
+                        {displayText(l.description)}
                       </p>
                     )}
                   </div>

@@ -18,7 +18,6 @@ import { runtimeDisplayLabel } from "@multica/core/runtimes";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import {
   AGENT_SCOPES,
-  type AgentColumnKey,
   type AgentListFilters,
   type AgentsScope,
   type AgentSortDirection,
@@ -42,7 +41,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@multica/ui/components/ui/popover";
-import { Switch } from "@multica/ui/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -55,17 +53,6 @@ import { useT } from "../../i18n";
 import type { AgentListRow } from "./agents-page";
 import { PAGE_GUTTER } from "../../layout/page-header";
 import { cn } from "@multica/ui/lib/utils";
-
-const COLUMN_KEYS: AgentColumnKey[] = [
-  "status",
-  "owner",
-  "access",
-  "runtime",
-  "lastActive",
-  "runs",
-  "model",
-  "created",
-];
 
 const SORT_FIELDS: AgentSortField[] = [
   "lastActive",
@@ -107,8 +94,6 @@ export function AgentListToolbar({
   sortDirection,
   onSortFieldChange,
   onSortDirectionChange,
-  hiddenColumns,
-  onToggleColumn,
   allRows,
   members,
   visibleCount,
@@ -126,8 +111,6 @@ export function AgentListToolbar({
   sortDirection: AgentSortDirection;
   onSortFieldChange: (field: AgentSortField) => void;
   onSortDirectionChange: (direction: AgentSortDirection) => void;
-  hiddenColumns: AgentColumnKey[];
-  onToggleColumn: (key: AgentColumnKey) => void;
   /** Rows within the current scope, unfiltered — filter option lists and
    *  counts derive from this set. */
   allRows: AgentListRow[];
@@ -166,6 +149,7 @@ export function AgentListToolbar({
   // Owner options: members who own at least one agent in the current scope.
   const memberById = new Map(members.map((m) => [m.user_id, m]));
   const ownerCounts = new Map<string, number>();
+  const modelNames = new Map(allRows.map(row => [row.agent.model, row.modelName]));
   const modelCounts = new Map<string, number>();
   for (const row of allRows) {
     const oid = row.agent.owner_id;
@@ -187,16 +171,6 @@ export function AgentListToolbar({
     created: t(($) => $.columns.created),
   };
 
-  const COLUMN_LABELS: Record<AgentColumnKey, string> = {
-    status: t(($) => $.columns.status),
-    owner: t(($) => $.columns.owner),
-    access: t(($) => $.columns.access),
-    runtime: t(($) => $.columns.runtime),
-    lastActive: t(($) => $.columns.last_active),
-    runs: t(($) => $.columns.runs),
-    model: t(($) => $.columns.model),
-    created: t(($) => $.columns.created),
-  };
   const sortLabel = SORT_LABELS[sortField];
 
   const countBadge = (n: number) => (
@@ -211,14 +185,14 @@ export function AgentListToolbar({
           styling and the <md dropdown collapse follow the issues header's
           scope buttons. */}
       <div className="flex min-w-0 items-center gap-2">
-        <div className="relative hidden shrink-0 md:block">
+        <div className="relative shrink-0">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label={t(($) => $.page.search_placeholder)}
             placeholder={t(($) => $.page.search_placeholder)}
-            className="h-8 w-56 pl-8 text-body"
+            className="h-8 w-40 pl-8 md:w-[300px] text-body"
           />
         </div>
 
@@ -500,7 +474,7 @@ export function AgentListToolbar({
                       className={FILTER_ITEM_CLASS}
                     >
                       <HoverCheck checked={filters.models.includes(model)} />
-                      <span className="min-w-0 truncate">{model}</span>
+                      <span className="min-w-0 truncate">{modelNames.get(model) || "—"}</span>
                       {countBadge(count)}
                     </DropdownMenuCheckboxItem>
                   ))}
@@ -594,26 +568,6 @@ export function AgentListToolbar({
               </div>
             </div>
 
-            <div className="px-3 py-2.5">
-              <span className="text-caption font-medium text-muted-foreground">
-                {t(($) => $.toolbar.section_columns)}
-              </span>
-              <div className="mt-2 space-y-2">
-                {COLUMN_KEYS.map((key) => (
-                  <label
-                    key={key}
-                    className="flex cursor-pointer items-center justify-between"
-                  >
-                    <span className="text-body">{COLUMN_LABELS[key]}</span>
-                    <Switch
-                      size="sm"
-                      checked={!hiddenColumns.includes(key)}
-                      onCheckedChange={() => onToggleColumn(key)}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
           </PopoverContent>
         </Popover>
       </div>

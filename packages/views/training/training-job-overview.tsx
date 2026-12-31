@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+
 import { Activity, Cpu, Database, Layers } from "lucide-react";
 import type { TrainingJob, TrainingWorker } from "@multica/core/api/training-schemas";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -106,13 +108,13 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt, metricEpoch
           <Database aria-hidden className="size-4" />
           {t($ => $.detail.dataset_card)}
         </h2>
-        <p className="truncate font-medium">{trainingDatasetLabel(job)}</p>
+        <p className="truncate font-medium">{displayText(trainingDatasetLabel(job))}</p>
         <dl className="space-y-1 text-caption">
           <div>
             <dt className="text-muted-foreground">{t($ => $.classes)}</dt>
-            <dd className="truncate" title={job.dataset_classes.join(", ") || undefined}>
+            <dd className="truncate" title={displayText(job.dataset_classes.join(", ")) || undefined}>
               {job.dataset_classes.length > 0
-                ? `${job.dataset_classes.length} · ${job.dataset_classes.join(", ")}`
+                ? `${job.dataset_classes.length} · ${displayText(job.dataset_classes.join(", "))}`
                 : "—"}
             </dd>
           </div>
@@ -172,8 +174,8 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt, metricEpoch
         <dl className="space-y-1 text-caption">
           <div>
             <dt className="text-muted-foreground">{t($ => $.node_name)}</dt>
-            <dd className="truncate" title={worker?.node_name || undefined}>
-              {worker?.node_name || "—"}
+            <dd className="truncate" title={displayText(worker?.node_name) || undefined}>
+              {displayText(worker?.node_name) || "—"}
             </dd>
           </div>
           <div>
@@ -182,7 +184,7 @@ export function TrainingJobOverview({ job, worker, workersUpdatedAt, metricEpoch
           </div>
           <div>
             <dt className="text-muted-foreground">{t($ => $.detail.node_selector)}</dt>
-            <dd className="truncate" title={selectorSummary}>{selectorSummary}</dd>
+            <dd className="truncate" title={displayText(selectorSummary)}>{displayText(selectorSummary)}</dd>
           </div>
         </dl>
       </article>

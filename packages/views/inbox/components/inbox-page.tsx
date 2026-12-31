@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowPage } from "../../common/pagination";
 import {
   useState,
   useEffect,
@@ -150,7 +151,15 @@ export function InboxPage() {
   // The paginated endpoint guarantees the projection, including on empty pages.
   const priorityFilterSupport = isArchivedView ? "supported" : inboxPriorityFilterSupport(rawItems);
   const effectiveFilters = useMemo(() => inboxFiltersForPrioritySupport(filters, priorityFilterSupport), [filters, priorityFilterSupport]);
-  const visibleItems = useMemo(() => filterInboxItems(viewItems, effectiveFilters), [viewItems, effectiveFilters]);
+  const unreadOnly = !isArchivedView && searchParams.get("unread") === "1";
+  const visibleItems = useMemo(() => {
+    const filtered = filterInboxItems(viewItems, effectiveFilters);
+    return unreadOnly ? filtered.filter(item => !item.read) : filtered;
+  }, [viewItems, effectiveFilters, unreadOnly]);
+  const page = useWindowPage(visibleItems, JSON.stringify([wsId, view, effectiveFilters, unreadOnly]), {
+    hasMore: isArchivedView && archiveQuery.hasNextPage,
+    busy: archiveQuery.isFetchingNextPage, load: loadNextArchivedPage,
+  });
   const hasActiveFilters = inboxFilterCount(effectiveFilters) > 0;
   const selectedOnPage = viewItems.find((i) => (i.issue_id ?? i.id) === selectedKey);
   // A deep link can point beyond every loaded page. Resolve its group directly
@@ -590,10 +599,10 @@ export function InboxPage() {
       }}
     >
       <InboxList
-        items={visibleItems}
+        items={page.items}
         view={view}
         selectedKey={selectedKey}
-        onLoadMore={isArchivedView && archiveQuery.hasNextPage ? loadNextArchivedPage : undefined}
+        onLoadMore={isArchivedView && archiveQuery.isFetchNextPageError ? loadNextArchivedPage : undefined}
         loadingMore={archiveQuery.isFetchingNextPage}
         loadMoreError={archiveQuery.isFetchNextPageError}
         onSelect={handleSelect}
@@ -616,6 +625,7 @@ export function InboxPage() {
           ) : undefined
         }
       />
+      {(visibleItems.length > 0 || archiveQuery.hasNextPage && isArchivedView) && page.controls}
     </InboxContextMenuProvider>
   );
 

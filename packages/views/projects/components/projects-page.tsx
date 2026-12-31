@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagedRows } from "../../common/pagination";
 import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import {
   ArrowDown,
@@ -864,7 +865,7 @@ export function ProjectsPage() {
     return m;
   }, [projects]);
 
-  const visible = useMemo(() => {
+  const matchingRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = projects.filter((p) => {
       if (q && !p.title.toLowerCase().includes(q) && !matchesPinyin(p.title, q)) {
@@ -903,6 +904,7 @@ export function ProjectsPage() {
     });
     return sorted;
   }, [projects, search, filters, sortField, sortDirection]);
+  const { items: visible, controls: pagination } = usePagedRows(matchingRows, JSON.stringify([wsId, search, filters, sortField, sortDirection]));
 
   const selectedProjects = visible.filter((p) => selectedIds.has(p.id));
   const allSelected = visible.length > 0 && selectedProjects.length === visible.length;
@@ -982,7 +984,7 @@ export function ProjectsPage() {
                   title={t(($) => $.toolbar.result_count_title)}
                   className="hidden shrink-0 text-caption tabular-nums text-muted-foreground md:inline"
                 >
-                  {visible.length} / {projects.length}
+                  {matchingRows.length} / {projects.length}
                 </span>
               )}
             </div>
@@ -1283,6 +1285,7 @@ export function ProjectsPage() {
             </div>
           )}
 
+          {pagination}
           <ProjectBatchToolbar
             rows={selectedProjects}
             pinnedIds={pinnedProjectIds}

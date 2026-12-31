@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useState } from "react";
 import { ArrowUpRight, Plus } from "lucide-react";
 import type { AssetWorkflowResponse } from "@multica/core/assets";
@@ -101,7 +102,7 @@ export function AssetWorkflowTab({
                         href={paths.issueDetail(issue.id)}
                         className="font-mono text-caption font-medium text-primary hover:underline"
                       >
-                        {issue.identifier || issue.id}
+                        {displayText(issue.identifier || issue.id)}
                       </AppLink>
                       <Badge variant="outline">
                         {issue.statusName || issue.status}

@@ -14,7 +14,8 @@
     "settings": "Paramètres",
     "assets": "Actifs",
     "annotations": "Annotations",
-    "training": "Entraînement"
+    "training": "Entraînement",
+    "workbench": "Tableau de bord"
   },
   "tab": {
     "issue": "Tâche",
@@ -58,14 +59,35 @@
     "new_issue": "Nouvelle tâche",
     "new_issue_shortcut": "C",
     "pinned_label": "Épinglés",
-    "work_group": "Travail",
-    "ai_team_group": "Équipe IA",
+    "work_group": "Cycle de production IA",
+    "ai_team_group": "Agents et automatisation",
     "show_more_pins": "Afficher {{count}} de plus…",
     "show_fewer_pins": "Afficher moins",
     "unread_overflow": "99+",
     "discord_card": {
       "title": "Rejoignez notre Discord",
       "dismiss": "Ignorer"
-    }
+    },
+    "collaboration": "Collaboration",
+    "insights": "Analyses et paramètres",
+    "create": "Créer",
+    "new_agent": "Nouvel agent",
+    "new_annotation": "Nouvelle tâche d’annotation",
+    "new_training": "Nouvel entraînement"
+  },
+  "board": {
+    "mine": "Mes tâches ouvertes",
+    "open": "Tâches ouvertes",
+    "annotations": "Annotations en cours",
+    "training": "Entraînements en cours",
+    "proposals": "Propositions à confirmer",
+    "inbox": "Notifications non lues",
+    "chat": "Messages non lus",
+    "talk": "Discuter avec un agent",
+    "now": "En cours",
+    "error": "Échec du chargement des totaux. Réessayer",
+    "back": "Retour à la source",
+    "home": "Retour au tableau de bord",
+    "ask": "Demander à un agent"
   }
 }

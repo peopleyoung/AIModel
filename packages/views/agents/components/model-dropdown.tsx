@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../../common/display-text";
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -53,7 +54,7 @@ export function ModelDropdown({
     ...models.map((model) => ({ value: model.id, label: model.label })),
   ];
   if (value && !models.some((model) => model.id === value))
-    items.push({ value, label: value });
+    items.push({ value, label: displayText(value) });
   if (query.isError)
     return (
       <p role="status" className="text-body text-muted-foreground">
@@ -63,7 +64,7 @@ export function ModelDropdown({
   if (!native || query.data?.supported === false)
     return (
       <div className="text-body text-muted-foreground">
-        {value || defaultLabel}
+        {displayText(value) || defaultLabel}
       </div>
     );
   return (

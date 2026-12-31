@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "エージェント",
-    "tagline": "タスクを引き受け、コメントし、ステータスを更新する AI チームメイトです。",
+    "tagline": "エージェントの役割、モデル、実行方法を設定",
     "learn_more": "詳細はこちら →",
     "new_agent": "新規エージェント",
     "search_placeholder": "エージェントを検索...",
@@ -9,7 +9,11 @@
     "of_total": "{{total}} 件中 {{visible}} 件",
     "list_load_failed": "エージェントを読み込めませんでした",
     "list_load_failed_default": "エージェント一覧の取得中に問題が発生しました。",
-    "try_again": "再試行"
+    "try_again": "再試行",
+    "total": "合計",
+    "running": "実行中",
+    "chat": "チャット",
+    "configure": "設定"
   },
   "scope": {
     "mine": "自分のもの",
@@ -67,7 +71,9 @@
     "model": "モデル",
     "created": "作成日時",
     "owner": "オーナー",
-    "access": "アクセス"
+    "access": "アクセス",
+    "squad": "チーム",
+    "actions": "操作"
   },
   "row": {
     "you": "あなた",

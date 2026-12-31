@@ -79,7 +79,7 @@ describe("shared training UI", () => {
     mocks.runs.mockResolvedValue({ items: [run], nextCursor: "" });
     mocks.cancel.mockImplementation(async () => { mocks.runs.mockResolvedValue({ items: [{ ...run, state: "cancelling" }], nextCursor: "" }); });
     mount();
-    expect(await screen.findByRole("link", { name: /Dataset · v/ })).toHaveAttribute("href", "/ml/assets/a?version=v");
+    expect(await screen.findByRole("link", { name: /Dataset/ })).toHaveAttribute("href", "/ml/assets/a?version=v");
     fireEvent.click(screen.getByRole("button", { name: "Cancel training" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("remains active until");fireEvent.click(within(dialog).getByRole("button", { name: "Cancel training" }));
@@ -87,10 +87,10 @@ describe("shared training UI", () => {
     expect(mocks.cancel).toHaveBeenCalledWith("ws", "run");
     expect(screen.queryByRole("button", { name: "Cancel training" })).not.toBeInTheDocument();
   });
-  it("shows immutable provenance for members without cancellation rights", async () => {
+  it("hides private digests for members without cancellation rights", async () => {
     mocks.runs.mockResolvedValue({ items: [{ ...run, state: "succeeded", outputAssetId: "candidate", outputVersionId: "model-v" }], nextCursor: "" });mount(false, detail, "other");
     expect(await screen.findByRole("link", { name: "Open candidate model" })).toHaveAttribute("href", "/ml/assets/candidate?version=model-v");
     expect(screen.queryByRole("button", { name: "Cancel training" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Fixed input and execution digests"));expect(screen.getByText("Configuration SHA-256")).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/SHA-256|[a-f0-9]{32,}/i);
   });
 });

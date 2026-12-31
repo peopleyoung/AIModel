@@ -74,6 +74,9 @@ export function ChatFab() {
         )}
       >
         <MessageCircle className="size-5" />
+        <span className="absolute right-full mr-2 hidden whitespace-nowrap rounded-full border bg-background px-2 py-1 text-caption shadow-sm md:block">
+          {t($ => $.fab.default)}
+        </span>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={10}>
         {tooltip}

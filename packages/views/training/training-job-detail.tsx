@@ -1,5 +1,7 @@
 "use client";
 
+import { AskAgent } from "../navigation/source-link";
+import { displayText } from "../common/display-text";
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -135,6 +137,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
   const headerActions = (
     <div className="flex flex-wrap items-center gap-2">
       {backLink}
+      <AskAgent topic="training" name={currentJob.title} />
       {canCancel && (
         <Button
           type="button"
@@ -185,7 +188,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <CollectionPageHeader
         icon={Database}
-        title={currentJob.title || t($ => $.title)}
+        title={displayText(currentJob.title) || t($ => $.title)}
         actions={headerActions}
       />
 
@@ -259,7 +262,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
               </div>
               <div className="sm:col-span-2">
                 <dt className="text-muted-foreground">{t($ => $.detail.error_message)}</dt>
-                <dd className="break-words">{currentJob.error_message || "—"}</dd>
+                <dd className="break-words">{displayText(currentJob.error_message) || "—"}</dd>
               </div>
               <div className="sm:col-span-2 lg:col-span-4">
                 <dt className="text-muted-foreground">{t($ => $.detail.suggested_action)}</dt>
@@ -275,7 +278,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
                 <ul className="list-disc space-y-0.5 pl-5">
                   {currentJob.warnings.map((warning, index) => (
                     <li key={`${warning}-${index}`}>
-                      {warning === "no_online_worker" ? t($ => $.no_online_worker) : warning}
+                      {warning === "no_online_worker" ? t($ => $.no_online_worker) : displayText(warning)}
                     </li>
                   ))}
                 </ul>
@@ -312,7 +315,7 @@ export function TrainingJobDetail({ wsId, jobId }: { wsId: string; jobId: string
               isLoading={logs.isPending}
               serverTruncated={Boolean(logs.data?.truncated)}
               errorCode={currentJob.error_code}
-              errorMessage={currentJob.error_message}
+              errorMessage={displayText(currentJob.error_message)}
               focusErrorToken={focusErrorToken}
               onErrorFocusHandled={handleErrorFocusHandled}
             />

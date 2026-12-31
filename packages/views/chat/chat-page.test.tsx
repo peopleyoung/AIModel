@@ -91,7 +91,7 @@ vi.mock("@multica/ui/hooks/use-mobile", () => ({
 }));
 vi.mock("@multica/core/paths", () => ({
   useRequiredWorkspaceSlug: () => "acme",
-  useWorkspacePaths: () => ({ chat: () => "/acme/chat" }),
+  useWorkspacePaths: () => ({ chat: () => "/acme/chat", workbench: () => "/acme/workbench", chatSession: (id: string) => "/acme/chat?session=" + id }),
 }));
 const platformWorkspace = vi.hoisted(() => ({ slug: "acme" }));
 vi.mock("@multica/core/platform", async (importOriginal) => ({
@@ -110,6 +110,7 @@ const storeRef = vi.hoisted(() => ({
 }));
 const storeListeners = vi.hoisted(() => new Set<() => void>());
 const availableAgentsRef = vi.hoisted(() => ({ current: [] as Agent[] }));
+const prefill = vi.hoisted(() => vi.fn());
 const agentsSettledRef = vi.hoisted(() => ({ current: true }));
 const showConversation = vi.hoisted(() => ({ current: false }));
 const mockStartNewChat = vi.hoisted(() => vi.fn());
@@ -180,6 +181,7 @@ vi.mock("./components/use-chat-controller", async () => {
       handleUploadFile: vi.fn(),
       handleNewChat: vi.fn(),
       handleStartNewChat: mockStartNewChat,
+      prefillConversationStarter: prefill,
       handleSelectSession: vi.fn(),
       advanceSelectionAfterArchive: vi.fn(),
       archiveSession: vi.fn(),
@@ -407,6 +409,14 @@ describe("ChatPage URL synchronization", () => {
 });
 
 describe("ChatPage ?agent= deep link", () => {
+  it("prefills the business context and keeps the workspace return path", () => {
+    const trainer = { ...agent, name: "Training", id: "trainer" };
+    availableAgentsRef.current = [agent, trainer];
+    const { replace } = renderPage("topic=training&context=Plants&from=%2Facme%2Ftraining");
+    expect(mockStartNewChat).toHaveBeenCalledWith(trainer);
+    expect(prefill).toHaveBeenCalledWith("Plants");
+    expect(replace).toHaveBeenCalledWith("/acme/chat?from=%2Facme%2Ftraining");
+  });
   it("starts a new chat with the linked agent and strips the param", () => {
     const { replace } = renderPage("agent=agent-1");
     expect(mockStartNewChat).toHaveBeenCalledTimes(1);

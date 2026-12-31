@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentHubHeader } from "../../agents/components/agent-hub-header";
+import { usePagedRows } from "../../common/pagination";
 import { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -56,7 +58,6 @@ import {
   useRowLink,
 } from "../../navigation";
 import {
-  CollectionPageHeader,
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
@@ -170,7 +171,7 @@ function PageHeaderBar({
 }) {
   const { t, i18n } = useT("skills");
   return (
-    <CollectionPageHeader
+    <AgentHubHeader
       icon={SkillIcon}
       title={t(($) => $.page.title)}
       count={totalCount}
@@ -682,7 +683,7 @@ export default function SkillsPage() {
   }, [skills, assignments, membersById, runtimesById, currentUserId, myRole]);
 
   // Visible rows: name search + filters, then sort.
-  const rows = useMemo<SkillRow[]>(() => {
+  const matchingRows = useMemo<SkillRow[]>(() => {
     const filtered = allRows.filter((row) =>
       rowMatchesFilters(row, filters, search),
     );
@@ -710,6 +711,7 @@ export default function SkillsPage() {
     });
     return filtered;
   }, [allRows, search, filters, sortField, sortDirection]);
+  const { items: rows, controls: pagination } = usePagedRows(matchingRows, JSON.stringify([wsId, search, filters, sortField, sortDirection]));
 
   // Row virtualization — Linear-style: the virtualizer only does the math
   // (visible index range + offsets); the DOM stays ours. Offsets become
@@ -828,7 +830,7 @@ export default function SkillsPage() {
             hiddenColumns={hiddenColumns}
             onToggleColumn={toggleColumn}
             allRows={allRows}
-            visibleCount={rows.length}
+            visibleCount={matchingRows.length}
           />
           <div
             ref={listScrollRef}
@@ -913,6 +915,7 @@ export default function SkillsPage() {
             </ListGridBody>
           </ListGrid>
           </div>
+        {pagination}
         </>
       )}
 

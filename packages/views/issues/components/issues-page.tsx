@@ -1,5 +1,7 @@
 "use client";
 
+import { OpenIssues } from "./open-issues";
+import { useOptionalNavigation } from "../../navigation";
 import { ListTodo } from "lucide-react";
 import type {
   Issue,
@@ -58,6 +60,8 @@ function IssuesSurfaceHeader({
 export function IssuesPage() {
   const { t } = useT("issues");
   const scope = useIssuesScope("issues");
+  const open = useOptionalNavigation()?.searchParams?.get("open") === "1";
+  if (open) return <OpenIssues />;
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">

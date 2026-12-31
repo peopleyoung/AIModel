@@ -128,5 +128,14 @@
   },
   "navigation": {
     "open_in_new_tab": "새 탭에서 열기"
+  },
+  "pagination": {
+    "label": "페이지 이동",
+    "page": "{{page}}페이지",
+    "total": "총 {{total}}개",
+    "size": "페이지당 항목 수",
+    "per_page": "페이지당 {{size}}개",
+    "previous": "이전 페이지",
+    "next": "다음 페이지"
   }
 }

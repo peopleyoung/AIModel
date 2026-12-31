@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+import { useCursorPage } from "../common/pagination";
 import { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, CircleCheck, CircleX, ClipboardCheck, Search } from "lucide-react";
@@ -16,37 +18,36 @@ import { AppLink } from "../navigation";
 const buckets = [
   ["proposed", ClipboardCheck], ["active", Activity], ["succeeded", CircleCheck], ["failed", CircleX],
 ] as const;
-const limit = 50;
 const selectStyle = "h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-label focus-visible:ring-2 focus-visible:ring-ring";
 
-export function TrainingJobsTab({ wsId, workers }: { wsId: string; workers: TrainingWorker[] }) {
+export function TrainingJobsTab({ wsId, workers, initialStatus }: { wsId: string; workers: TrainingWorker[]; initialStatus?: string }) {
   const { t } = useT("training");
   const client = useQueryClient();
-  const [filters, setFilters] = useState<TrainingJobFilters>({});
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [filters, setFilters] = useState<TrainingJobFilters>({ status: initialStatus });
+  const paging = useCursorPage(JSON.stringify([wsId, filters]));
+  const limit = paging.size;
   const input = filters.q?.trim() ?? "";
   const search = useDebouncedValue(input, 250);
   const q = input && search ? search : undefined;
   const waiting = !!input && input !== search;
   const options = (cursor?: string) => trainingJobsOptions(wsId, { ...filters, q, cursor, limit });
   const jobs = useQuery({
-    ...options(cursors.at(-1)),
+    ...options(paging.cursor),
     enabled: !!wsId && !waiting,
     placeholderData: keepPreviousData,
   });
-  const advancing = cursors.length > 0 && (jobs.isPlaceholderData || !jobs.data);
-  const previous = advancing ? client.getQueryData(options(cursors.at(-2)).queryKey) : undefined;
+  const advancing = paging.index > 0 && (jobs.isPlaceholderData || !jobs.data);
+  const previous = advancing ? client.getQueryData(options(paging.previous).queryKey) : undefined;
   const page = advancing ? previous : jobs.data;
   const rows = page?.items ?? [];
   const summary = page?.summary;
   const filtered = !!(filters.status || filters.device_type || filters.created_by_type || input);
   const loading = waiting || jobs.isPending || jobs.isPlaceholderData;
-  const offset = (cursors.length - Number(advancing)) * limit;
+  const offset = (paging.index - Number(advancing)) * limit;
   const update = (patch: TrainingJobFilters) => {
     setFilters(current => ({ ...current, ...patch }));
-    setCursors([]);
   };
-  const clear = () => { setFilters({}); setCursors([]); };
+  const clear = () => { setFilters({}); };
   const names = new Map(workers.map(worker => [worker.id, worker.node_name]));
 
   return <div className="space-y-4">
@@ -97,17 +98,12 @@ export function TrainingJobsTab({ wsId, workers }: { wsId: string; workers: Trai
     </div> : rows.length ? <div className="divide-y rounded-xl border">
       {rows.map(job => <TrainingRow key={job.id} job={job} node={job.worker_id ? names.get(job.worker_id) : undefined} />)}
     </div> : !jobs.isError && <p role="status" className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-      {filtered || cursors.length ? t($ => $.center.none) : t($ => $.empty_jobs)}
+      {filtered || paging.index ? t($ => $.center.none) : t($ => $.empty_jobs)}
     </p>}
 
-    {(cursors.length > 0 || (!!page?.next_cursor && !loading)) && <footer className="flex flex-wrap items-center justify-end gap-2">
-      <span role="status" className="mr-auto text-caption text-muted-foreground">
-        {loading ? t($ => $.center.next_loading) : rows.length > 0 && t($ => $.center.range, { from: offset + 1, to: offset + rows.length })}
-      </span>
-      <Button variant="outline" disabled={!cursors.length || loading} onClick={() => setCursors(cursors.slice(0, -1))}>{t($ => $.center.previous)}</Button>
-      <Button variant="outline" disabled={!page?.next_cursor || loading || advancing} aria-busy={loading}
-        onClick={() => page?.next_cursor && setCursors([...cursors, page.next_cursor])}>{t($ => $.next_page)}</Button>
-    </footer>}
+    {advancing && loading && <span role="status">{t($ => $.center.next_loading)}</span>}
+    {rows.length > 0 && !loading && <span className="text-caption text-muted-foreground">{t($ => $.center.range, { from: offset + 1, to: offset + rows.length })}</span>}
+    {(!loading || advancing) && paging.controls(jobs.data?.next_cursor, loading)}
   </div>;
 }
 
@@ -124,7 +120,7 @@ function TrainingRow({ job, node }: { job: TrainingJob; node?: string }) {
   return <AppLink href={paths.trainingJob(job.id)}
     className="grid items-center gap-2 p-3 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[2fr_1.4fr_1.4fr_1fr_1fr]">
     <div className="min-w-0">
-      <p className="truncate font-medium">{job.title || t($ => $.title)}</p>
+      <p className="truncate font-medium">{displayText(job.title || t($ => $.title))}</p>
       <p className="truncate text-caption text-muted-foreground">
         {source === "member" || source === "agent" ? t($ => $.center[source]) : "—"} · {recipe?.model_spec ?? "—"}
       </p>
@@ -135,12 +131,12 @@ function TrainingRow({ job, node }: { job: TrainingJob; node?: string }) {
       {job.pending_cancel_proposal && <p className="text-caption font-medium">{t($ => $.center.pending_cancel)}</p>}
     </div>
     <div className="min-w-0 text-label">
-      <p className="truncate">{trainingDatasetLabel(job)}</p>
+      <p className="truncate">{displayText(trainingDatasetLabel(job))}</p>
       <p className="truncate text-caption text-muted-foreground">{recipe?.task_type ?? job.dataset_task_type}</p>
     </div>
     <div className="min-w-0 text-label">
       <p>{!device ? "—" : device.device_type === "cpu" ? `CPU × ${device.cpu_count ?? 4}` : `GPU × ${device.gpu_count}`}</p>
-      <p className="truncate text-caption text-muted-foreground">{node || "—"}</p>
+      <p className="truncate text-caption text-muted-foreground">{displayText(node || "—")}</p>
     </div>
     <div className="min-w-0 text-caption text-muted-foreground md:text-right">
       {value !== undefined && <p className="tabular-nums">{metric} · {value.toFixed(3)}</p>}

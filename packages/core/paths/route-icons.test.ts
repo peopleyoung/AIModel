@@ -43,6 +43,7 @@ describe("workspace page coverage", () => {
 
 describe("pageForSegment", () => {
   it("maps a known segment to its page key", () => {
+    expect(resolveRouteIconName("/acme/workbench")).toBe("LayoutDashboard");
     expect(pageForSegment("projects")).toBe("projects");
     expect(pageForSegment("my-issues")).toBe("myIssues");
     expect(pageForSegment("settings")).toBe("settings");

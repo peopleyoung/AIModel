@@ -706,7 +706,6 @@ export function TrainingWorkerOnboardingDialog({
               <div className="min-w-0 space-y-1">
                 <p className="font-medium">{commandExpired ? t($ => $.onboarding_code_expired) : displayStateLabel}</p>
                 <p className="break-words text-caption text-muted-foreground">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
-                {onboarding.workerId && <p className="break-all text-caption text-muted-foreground"><span>{t($ => $.onboarding_worker_id)} </span><code translate="no">{onboarding.workerId}</code></p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && !workerOnline && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_exchange_success)}</p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && workerOnline && <p className="text-caption">{workerComputeType === "cpu" || workerGpuCount === undefined ? t($ => $.onboarding_worker_online_status) : t($ => $.onboarding_worker_online_gpu_count, { count: workerGpuCount })}</p>}
                 {onboarding.mode === "command" && onboarding.state === "succeeded" && !workerOnline && workerWaitTimedOutId === workerWaitTrackingId && <div className="space-y-2">

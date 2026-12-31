@@ -1,5 +1,6 @@
 "use client";
 
+import { Pagination, pageWindow, type WindowPosition } from "../../common/pagination";
 import { useStatusLabel } from "../utils/status-label";
 import {
   useCallback,
@@ -1839,9 +1840,16 @@ export function TableView({
     [getActorName, groupProjectMap, propertyById, t],
   );
 
+  const [windows, setWindows] = useState<{ identity: string; byKey: Record<string, WindowPosition> }>({ identity: serverIdentity, byKey: {} });
   const serverDisplayRows = useMemo<IssueTableDisplayRow[]>(() => {
     const result: IssueTableDisplayRow[] = [];
     const seenIssueIds = new Set<string>();
+    const windowFor = (key: string, count: number, hasMore: boolean, busy: boolean, load: () => void) =>
+      pageWindow(count, windows.identity === serverIdentity ? windows.byKey[key] : undefined, { hasMore, busy, load },
+        position => setWindows(prev => ({
+          identity: serverIdentity,
+          byKey: { ...(prev.identity === serverIdentity ? prev.byKey : {}), [key]: position },
+        })));
     const appendBranch = (
       groupKey: string | null,
       parentId: string | null,
@@ -1871,7 +1879,11 @@ export function TableView({
           total: 0,
         });
       }
-      for (const row of data.rows) {
+      const next = data.nextCursor;
+      const branch = windowFor(key, data.rows.length, !!next, data.loading, () => {
+        if (next) loadNextServerBranchPage(key, next);
+      });
+      for (const row of data.rows.slice(branch.offset, branch.end)) {
         // A realtime move can briefly leave the same entity in old and new
         // branch caches. Render the first authoritative position only; duplicate
         // ids otherwise create duplicate React keys and duplicate selection.
@@ -1901,30 +1913,15 @@ export function TableView({
           total: data.total,
           onLoad: () => retryServerBranch(key),
         });
-      } else if (data.nextCursor) {
-        const nextCursor = data.nextCursor;
-        result.push({
-          kind: "load_more",
-          key: `more:${key}:${nextCursor}`,
-          state: data.loading ? "loading" : "has_more",
-          total: data.total,
-          onLoad: () => loadNextServerBranchPage(key, nextCursor),
-        });
-      } else if (data.rows.length > 0) {
-        // Reaching the end is only worth marking on a branch that paginated;
-        // the footer applies that rule, so the row is pushed unconditionally
-        // and carries the total for it to judge by.
-        result.push({
-          kind: "load_more",
-          key: `end:${key}`,
-          state: "end",
-          total: data.total,
-        });
+      }
+      if (data.rows.length > 0) {
+        result.push({ kind: "load_more", key: "page:" + key, state: "end", total: data.total, pagination: branch.pagination });
       }
     };
 
+    const groups = windowFor("groups", serverGroups.length, !!hasNextServerGroupPage, fetchingNextServerGroupPage, () => void fetchNextServerGroupPage());
     if (usesServerGrouping) {
-      for (const descriptor of serverGroups) {
+      for (const descriptor of serverGroups.slice(groups.offset, groups.end)) {
         const collapsed = collapsedGroupSet.has(descriptor.key);
         result.push({
           kind: "group",
@@ -1957,14 +1954,8 @@ export function TableView({
         total: 0,
         onLoad: () => void refetchServerGroups(),
       });
-    } else if (usesServerGrouping && hasNextServerGroupPage) {
-      result.push({
-        kind: "load_more",
-        key: "more:groups",
-        state: fetchingNextServerGroupPage ? "loading" : "has_more",
-        total: 0,
-        onLoad: () => void fetchNextServerGroupPage(),
-      });
+    } else if (usesServerGrouping && (hasNextServerGroupPage || serverGroups.length > 10)) {
+      result.push({ kind: "load_more", key: "page:groups", state: "end", total: 0, pagination: groups.pagination });
     }
 
     // Nothing has landed yet and something is still in flight: show the grid
@@ -1982,6 +1973,8 @@ export function TableView({
 
     return result;
   }, [
+    windows,
+    serverIdentity,
     collapsedGroupSet,
     collapsedParentSet,
     activeServerBranches,
@@ -2532,14 +2525,8 @@ export function TableView({
                       colSpan={table.getVisibleLeafColumns().length}
                       className="p-0"
                     >
-                      {/* The same footer Board / List / Swimlane end their
-                        * columns with. Hand-rolling it here had left the table
-                        * as the one surface where a failed page read as muted
-                        * body text rather than an error, and where reaching the
-                        * end of a paginated branch said nothing at all. The row
-                        * only supplies the cell it lives in. */}
                       <div className="sticky left-0 w-full">
-                        <ListLoadMoreFooter
+                        {loadMoreRow.pagination ? <Pagination {...loadMoreRow.pagination} /> : <ListLoadMoreFooter
                           hasMore={
                             loadMoreRow.state === "loading" ||
                             loadMoreRow.state === "has_more"
@@ -2549,7 +2536,7 @@ export function TableView({
                           onLoadMore={() => loadMoreRow.onLoad?.()}
                           isError={loadMoreRow.state === "error"}
                           onRetry={loadMoreRow.onLoad}
-                        />
+                        />}
                       </div>
                     </TableCell>
                   </TableRow>

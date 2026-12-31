@@ -1,5 +1,7 @@
 "use client";
 
+import { displayText } from "../common/display-text";
+
 import { useEffect, useId, useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -35,7 +37,7 @@ function formatBytes(value: number) {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Request failed";
+  return error instanceof Error ? displayText(error.message) : "Request failed";
 }
 
 function getCommandExpiry(onboarding: TrainingWorkerOnboarding) {
@@ -195,10 +197,10 @@ export function TrainingWorkersPanel({ wsId, workers }: {
       <table className="w-full text-left text-body [&_td]:px-2 [&_td]:py-3 [&_th]:whitespace-nowrap [&_th]:px-2">
         <thead><tr className="border-b bg-muted/30 text-caption"><th className="p-2">{t($ => $.node_name)}</th><th>{t($ => $.status)}</th><th>{t($ => $.labels)}</th><th>{t($ => $.compute_device)}</th><th>{t($ => $.free_memory)}</th><th>{t($ => $.slots)}</th><th>{t($ => $.worker_version)}</th><th>{t($ => $.heartbeat)}</th><th /></tr></thead>
         <tbody>{workers.data.items.map(worker => <tr key={worker.id} className="border-b last:border-0">
-          <td className="p-2"><button className="underline underline-offset-2" onClick={() => setDetails(worker.id)}>{worker.node_name}</button></td>
-          <td>{worker.state === "active" ? (isOnline(worker, now) ? t($ => $.center.online) : t($ => $.center.offline)) : t($ => $.worker_state[worker.state])}</td><td>{Object.entries(worker.labels).map(([key, value]) => `${key}=${value}`).join(", ") || "—"}</td>
+          <td className="p-2"><button className="underline underline-offset-2" onClick={() => setDetails(worker.id)}>{displayText(worker.node_name)}</button></td>
+          <td>{worker.state === "active" ? (isOnline(worker, now) ? t($ => $.center.online) : t($ => $.center.offline)) : t($ => $.worker_state[worker.state])}</td><td>{displayText(Object.entries(worker.labels).map(([key, value]) => `${key}=${value}`).join(", ")) || "—"}</td>
           <td>{workerComputeType(worker) === "cpu" ? `${worker.hardware.cpu_count || "?"} ${t($ => $.cpu)}` : `${worker.gpu_count} ${t($ => $.gpu)}`}</td><td>{workerComputeType(worker) === "cpu" ? "—" : formatBytes(worker.hardware.gpus.reduce((sum, gpu) => sum + gpu.free_memory_bytes, 0))}</td>
-          <td>{worker.active_jobs}/{worker.max_parallel_jobs}</td><td>{worker.worker_version || "—"}</td><td>{worker.last_heartbeat_at || "—"}</td>
+          <td>{worker.active_jobs}/{worker.max_parallel_jobs}</td><td>{displayText(worker.worker_version) || "—"}</td><td>{worker.last_heartbeat_at || "—"}</td>
           <td className="space-x-1 whitespace-nowrap">{administrator && <>
             {worker.state !== "revoked" && <Button size="xs" variant="outline" disabled={busy} onClick={() => rotate(worker.id)}>{t($ => $.rotate)}</Button>}
             {worker.state === "draining" ? <Button size="xs" variant="outline" disabled={busy} onClick={() => runAction(worker.id, "resume")}>{t($ => $.resume)}</Button> : (worker.state === "active" || worker.state === "pending") && <Button size="xs" variant="outline" disabled={busy} onClick={() => runAction(worker.id, "drain")}>{t($ => $.drain)}</Button>}
@@ -223,7 +225,7 @@ export function TrainingWorkersPanel({ wsId, workers }: {
           const deletable = canDeleteOnboarding(onboarding);
           return <li key={onboarding.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
             <div className="min-w-0">
-              <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
+              <p className="break-words font-medium">{displayText(onboarding.nodeName || onboarding.targetHost) || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
               <p className="text-caption text-muted-foreground">{onboarding.mode === "command" ? t($ => $.onboarding_mode_command) : t($ => $.onboarding_mode_ssh)} · {onboardingStateLabel(onboarding)}</p>
             </div>
             <div className="flex items-center gap-2">
@@ -265,12 +267,12 @@ export function TrainingWorkersPanel({ wsId, workers }: {
       </DialogContent>
     </Dialog>}
     <Dialog open={!!details} onOpenChange={open => { if (!open) setDetails(null); }}>
-      <DialogContent><DialogHeader><DialogTitle>{details?.node_name}</DialogTitle><DialogDescription>{t($ => $.details)}</DialogDescription></DialogHeader>
+      <DialogContent><DialogHeader><DialogTitle>{displayText(details?.node_name)}</DialogTitle><DialogDescription>{t($ => $.details)}</DialogDescription></DialogHeader>
         <dl className="space-y-3 text-body"><div><dt className="text-caption text-muted-foreground">{t($ => $.compute_device)}</dt><dd>{details && workerComputeType(details) === "cpu" ? `${details.hardware.cpu_count || "?"} ${t($ => $.cpu)}` : `${details?.gpu_count ?? 0} ${t($ => $.gpu)}`}</dd></div><div><dt className="text-caption text-muted-foreground">{t($ => $.gpus)}</dt><dd>{details?.hardware.gpus.map(gpu => `${gpu.model || "GPU"} · ${(gpu.memory_bytes / 1024 ** 3).toFixed(1)} GB`).join(", ") || details?.gpu_count}</dd></div>
-          <div><dt className="text-caption text-muted-foreground">{t($ => $.p2p)}</dt><dd>{details?.hardware.p2p_summary || (details?.hardware.p2p_matrix.length ? `${details.hardware.p2p_matrix.length} × ${details.hardware.p2p_matrix.length}` : "—")}</dd></div>
+          <div><dt className="text-caption text-muted-foreground">{t($ => $.p2p)}</dt><dd>{displayText(details?.hardware.p2p_summary) || (details?.hardware.p2p_matrix.length ? `${details.hardware.p2p_matrix.length} × ${details.hardware.p2p_matrix.length}` : "—")}</dd></div>
           {administrator && details && details.hardware.disk_free_bytes > 0 && <div><dt className="text-caption text-muted-foreground">{t($ => $.center.free_disk)}</dt><dd>{formatBytes(details.hardware.disk_free_bytes)}</dd></div>}
-          <div><dt className="text-caption text-muted-foreground">{t($ => $.cache)}</dt><dd>{details?.hardware.pretrained_cache.join(", ") || "—"}</dd></div>
-          <div><dt className="text-caption text-muted-foreground">{t($ => $.recent_error)}</dt><dd>{details?.hardware.recent_error || "—"}</dd></div>
+          <div><dt className="text-caption text-muted-foreground">{t($ => $.cache)}</dt><dd>{displayText(details?.hardware.pretrained_cache.join(", ")) || "—"}</dd></div>
+          <div><dt className="text-caption text-muted-foreground">{t($ => $.recent_error)}</dt><dd>{displayText(details?.hardware.recent_error) || "—"}</dd></div>
         </dl>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
@@ -67,7 +68,6 @@ function TrainingApprovalDialog({ detail, revoke }: { detail: AssetDetail; revok
   return <Dialog open={open} onOpenChange={next => { if (!mutation.isPending) setOpen(next); }}>
     <DialogTrigger render={<Button size="sm" variant="outline" />}>{title}</DialogTrigger>
     <DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{revoke ? t($ => $.training.revoke_help) : t($ => $.training.approval_help)}</DialogDescription></DialogHeader>
-      <p className="break-all font-mono text-caption">{detail.version.manifestDigest}</p>
       {!revoke && <AssetField label={t($ => $.training.rationale)}>{id => <Textarea id={id} value={rationale} maxLength={2000} minLength={10} disabled={mutation.isPending} onChange={e => setRationale(e.target.value)} />}</AssetField>}
       {mutation.isError && <p role="alert" className="text-body text-destructive">{errorLabel(mutation.error)}</p>}
       <DialogFooter><DialogClose render={<Button variant="outline" disabled={mutation.isPending} />}>{t($ => $.cancel)}</DialogClose>
@@ -125,9 +125,8 @@ function TrainingForm({ detail, capabilities, onBusy, onSaved }: { detail: Asset
   }
   return <form className="space-y-4" onSubmit={save}>
     <fieldset disabled={submit.isPending} className="min-w-0 space-y-4">
-      <p className="break-all text-caption">{detail.asset.name} · {detail.version.label} · {detail.version.manifestDigest}</p>
-      <AssetSelect label={t($ => $.training.runner)} value={runnerId} onChange={setRunnerId} options={capabilities.runners.map(r => ({ value: r.id, label: r.id }))} />
-      {runner && <dl className="space-y-2 break-all font-mono text-caption"><div><dt>{t($ => $.training.code)}</dt><dd>{runner.codeSHA256}</dd></div><div><dt>{t($ => $.training.environment)}</dt><dd>{runner.environmentSHA256}</dd></div></dl>}
+      <p className="break-all text-caption">{displayText(detail.asset.name)} · {displayText(detail.version.label)}</p>
+      <AssetSelect label={t($ => $.training.runner)} value={runnerId} onChange={setRunnerId} options={capabilities.runners.map(r => ({ value: r.id, label: displayText(r.id) }))} />
       <div className="grid gap-3 sm:grid-cols-2">
         <AssetField label={t($ => $.training.output_name)}>{id => <Input id={id} value={outputName} maxLength={200} required onChange={e => setOutputName(e.target.value)} />}</AssetField>
         <AssetField label={t($ => $.framework)}>{id => <Input id={id} value={framework} maxLength={200} onChange={e => setFramework(e.target.value)} />}</AssetField>
@@ -137,7 +136,7 @@ function TrainingForm({ detail, capabilities, onBusy, onSaved }: { detail: Asset
       {evaluation && <div className="space-y-3">
         <AssetField label={t($ => $.training.evaluation_split)}>{id => <Input id={id} value={split} maxLength={200} required onChange={e => setSplit(e.target.value)} />}</AssetField>
         <AssetField label={t($ => $.training.protocol)}>{id => <Textarea id={id} value={protocol} maxLength={2000} required onChange={e => setProtocol(e.target.value)} />}</AssetField>
-        <AssetField label={t($ => $.training.evaluation_code)}>{id => <Input id={id} value={evaluationCode} pattern="[a-f0-9]{64}" required onChange={e => setEvaluationCode(e.target.value)} />}</AssetField>
+        <AssetField label={t($ => $.training.evaluation_code)}>{id => <Input id={id} type="password" autoComplete="off" value={evaluationCode} pattern="[a-f0-9]{64}" required onChange={e => setEvaluationCode(e.target.value)} />}</AssetField>
         <p className="text-caption text-muted-foreground">{t($ => $.training.evaluation_approval)}</p>
       </div>}
       <AssetField label={t($ => $.training.config)}>{id => <Textarea id={id} value={config} maxLength={65536} rows={5} className="font-mono" required onChange={e => setConfig(e.target.value)} />}</AssetField>
@@ -159,8 +158,7 @@ function VersionPicker({ kind, title, value, onChange }: { kind: "dataset" | "mo
   if (value && !items.some(i => i.version.id === value.version.id)) items.unshift(value);
   return <div className="space-y-2">
     <AssetField label={title}>{id => <Input id={id} value={search} onChange={e => setSearch(e.target.value)} />}</AssetField>
-    <AssetSelect label={t($ => $.version)} value={value?.version.id ?? ""} onChange={id => onChange(items.find(i => i.version.id === id) ?? null)} options={[{ value: "", label: t($ => $.none) }, ...items.map(i => ({ value: i.version.id, label: `${i.asset.name} · ${i.version.label}` }))]} />
-    {value && <p className="break-all font-mono text-caption">{value.version.id} · {value.version.manifestDigest}</p>}
+    <AssetSelect label={t($ => $.version)} value={value?.version.id ?? ""} onChange={id => onChange(items.find(i => i.version.id === id) ?? null)} options={[{ value: "", label: t($ => $.none) }, ...items.map(i => ({ value: i.version.id, label: displayText(i.asset.name + " · " + i.version.label) }))]} />
     {choices.isPending && <p role="status">{t($ => $.loading)}</p>}
     {choices.isError && <Retry onClick={() => choices.refetch()} />}
     {choices.hasNextPage && <Button type="button" variant="outline" disabled={choices.isFetchingNextPage} onClick={() => choices.fetchNextPage()}>{t($ => $.more)}</Button>}
@@ -172,14 +170,9 @@ function TrainingRunCard({ run, canCancel }: { run: AssetTrainingRun; canCancel:
   const labels: Record<string, string> = { queued: t($ => $.training.queued), preparing: t($ => $.training.preparing), running: t($ => $.training.running), collecting: t($ => $.training.collecting), cancelling: t($ => $.training.cancelling), succeeded: t($ => $.training.succeeded), failed: t($ => $.training.failed), cancelled: t($ => $.training.cancelled), unknown: t($ => $.unknown) };
   const roles: Record<string, string> = { dataset: t($ => $.dataset), base_model: t($ => $.base_model), evaluation: t($ => $.training.evaluation) };
   return <article className="space-y-3 rounded-lg border p-3 text-body">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{run.runnerId} · {labels[run.state]}</h3><time className="text-caption text-muted-foreground" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time></div>
-    <ul className="space-y-1">{run.inputs.map(input => <li key={input.role}><AppLink className="break-all underline" href={paths.assetDetail(input.assetId, input.versionId)}>{roles[input.role] ?? t($ => $.unknown)} · {input.versionId}</AppLink></li>)}</ul>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{displayText(run.runnerId)} · {labels[run.state]}</h3><time className="text-caption text-muted-foreground" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time></div>
+    <ul className="space-y-1">{run.inputs.map(input => <li key={input.role}><AppLink className="break-all underline" href={paths.assetDetail(input.assetId, input.versionId)}>{roles[input.role] ?? t($ => $.unknown)}</AppLink></li>)}</ul>
     {run.outputAssetId && run.outputVersionId && <AppLink className="inline-block underline" href={paths.assetDetail(run.outputAssetId, run.outputVersionId)}>{t($ => $.training.candidate)}</AppLink>}
-    <details><summary className="cursor-pointer text-caption">{t($ => $.training.provenance)}</summary><dl className="mt-2 space-y-2 break-all font-mono text-caption">{[
-      [t($ => $.training.run_id), run.id], [t($ => $.training.spec_digest), run.specDigest], [t($ => $.training.config_digest), run.configSHA256],
-      [t($ => $.training.code), run.codeSHA256], [t($ => $.training.environment), run.environmentSHA256],
-      ...run.inputs.map(input => [roles[input.role] ?? t($ => $.unknown), input.manifestDigest]),
-    ].map(([title, value]) => <div key={title}><dt>{title}</dt><dd>{value}</dd></div>)}</dl></details>
     {run.errorCode && <p className="text-caption text-muted-foreground">{t($ => $.training.run_error)}</p>}
     {canCancel && activeStates.has(run.state) && run.state !== "cancelling" && <TrainingCancelDialog runId={run.id} />}
   </article>;
@@ -208,7 +201,7 @@ function EvaluationList({ detail }: { detail: AssetDetail }) {
     {evaluations.isSuccess && !evaluations.data.items.length && <p className="text-caption text-muted-foreground">{t($ => $.none)}</p>}
     {evaluations.data?.items.map(item => <dl key={item.id} className="space-y-2 rounded-lg border p-3 text-caption">
       <div><dt>{t($ => $.training.source)}</dt><dd>{item.source === "executor_reported" ? t($ => $.training.executor_reported) : t($ => $.unknown)}</dd></div>
-      {[[t($ => $.training.run_id), item.trainingRunId], [t($ => $.dataset), item.datasetVersionId], [t($ => $.manifest), item.datasetManifest], [t($ => $.training.evaluation_split), item.split], [t($ => $.training.protocol), item.protocol], [t($ => $.training.code), item.codeSHA256], [t($ => $.training.environment), item.environmentSHA256], [t($ => $.training.device), item.device], [t($ => $.evaluation_context), item.contextDigest], ...Object.entries(item.metrics).map(([key, value]) => [key, String(value)])].map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd></div>)}
+      {[[t($ => $.training.evaluation_split), item.split], [t($ => $.training.protocol), item.protocol], [t($ => $.training.device), item.device], ...Object.entries(item.metrics).map(([key, value]) => [key, String(value)])].map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd></div>)}
     </dl>)}
   </div>;
 }

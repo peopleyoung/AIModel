@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagedRows } from "../../common/pagination";
 import { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -698,7 +699,7 @@ export function AutopilotsPage() {
   }, [autopilots, scope]);
 
   // Visible rows: filters, then sort.
-  const rows = useMemo<Autopilot[]>(() => {
+  const matchingRows = useMemo<Autopilot[]>(() => {
     const filtered = scopeRows.filter((a) => {
       if (
         filters.assignees.length > 0 &&
@@ -755,6 +756,7 @@ export function AutopilotsPage() {
     });
     return filtered;
   }, [scopeRows, filters, sortField, sortDirection]);
+  const { items: rows, controls: pagination } = usePagedRows(matchingRows, JSON.stringify([wsId, scope, filters, sortField, sortDirection]));
 
   // Row virtualization — same wiring as the skills list: headless math,
   // offsets as padding on the body, fixed-height rows.
@@ -924,7 +926,7 @@ export function AutopilotsPage() {
               hiddenColumns={hiddenColumns}
               onToggleColumn={toggleColumn}
               allRows={scopeRows}
-              visibleCount={rows.length}
+              visibleCount={matchingRows.length}
             />
             <div
               ref={listScrollRef}
@@ -1022,7 +1024,8 @@ export function AutopilotsPage() {
                 </ListGridBody>
               </ListGrid>
             </div>
-          </>
+          {pagination}
+        </>
         )}
 
         <AutopilotBatchToolbar

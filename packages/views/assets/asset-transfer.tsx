@@ -102,12 +102,11 @@ function AssetUploadForm({ detail, storage, onBusy }: { detail: AssetDetail; sto
   return <div className="space-y-4">
     <p className="text-caption text-muted-foreground">{t($ => $.max_file_bytes, { bytes: storage.maxFileBytes.toLocaleString() })}</p>
     <AssetField label={t($ => $.local_file)}>{id => <Input id={id} type="file" multiple disabled={busy || cancel.isPending} onChange={e => { const list = Array.from(e.target.files ?? []); const next = list[0] ?? null; setBatchFiles(list); setBatchIndex(0); setFile(next); setError(null); if (!upload && next) setPath(next.name); }} />}</AssetField>
-    {batchFiles.length > 1 && <p className="text-caption text-muted-foreground">已选择 {batchFiles.length} 个文件{busy ? `（正在上传第 ${batchIndex}/${batchFiles.length} 个）` : ""}</p>}
+    {batchFiles.length > 1 && <p className="text-caption text-muted-foreground">{t($ => $.labeling.selected)} {batchFiles.length} {t($ => $.labeling.files)} {busy ? t($ => $.labeling.upload_progress, { index: batchIndex, total: batchFiles.length }) : ""}</p>}
     {!upload && <div className="grid gap-3 sm:grid-cols-2">
       <AssetField label={t($ => $.relative_path)}>{id => <Input id={id} value={path} disabled={busy} onChange={e => setPath(e.target.value)} />}</AssetField>
       <AssetField label={t($ => $.role)}>{id => <Input id={id} value={role} disabled={busy} onChange={e => setRole(e.target.value)} />}</AssetField>
     </div>}
-    {upload && <p className="break-all text-caption">{t($ => $.upload_session)}: {upload.id}</p>}
     {progress && <div role="status" className="space-y-2 text-body" aria-live="polite">
       <p>{paused ? t($ => $.paused) : phases[progress.phase]}</p>
       <progress aria-label={phases[progress.phase]} className="w-full" max={Math.max(1, progress.total)} value={progress.phase === "complete" ? Math.max(1, progress.total) : progress.bytes} />
@@ -124,7 +123,7 @@ function AssetUploadForm({ detail, storage, onBusy }: { detail: AssetDetail; sto
       {uploads.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => uploads.refetch()}>{t($ => $.retry)}</Button></p>}
       {uploads.isSuccess && !uploads.data.pages.some(p => p.items.some(item => !item.sourceKind)) && <p className="text-caption text-muted-foreground">{t($ => $.none)}</p>}
       {uploads.data?.pages.flatMap(p => p.items).filter(item => !item.sourceKind).map(item => <div key={item.id} className="space-y-2 rounded-md border p-3">
-        <p className="break-all text-caption">{item.id} · {item.sizeBytes.toLocaleString()} B</p>
+        <p className="break-all text-caption">{item.sizeBytes.toLocaleString()} B</p>
         <p className="text-caption">{t($ => $.expires_at)}: <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleString()}</time></p>
         <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || cancel.isPending || item.state === "unknown"} onClick={() => { setUpload(item); setFile(null); setProgress(null); setError(null); setPaused(false); }}>{t($ => $.select_resume)}</Button>
           <Button size="sm" variant="outline" disabled={busy || cancel.isPending} onClick={() => cancel.mutate(item.id)}>{t($ => $.cancel_upload)}</Button></div>

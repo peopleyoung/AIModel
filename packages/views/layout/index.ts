@@ -1,3 +1,4 @@
+export { WorkbenchPage } from "./workbench-page";
 export { AppSidebar } from "./app-sidebar";
 export {
   CollectionPageHeader,

@@ -1,9 +1,13 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithI18n } from "../test/i18n";
+import type { ReactElement } from "react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
 import { AnnotationsPage } from "./annotations-page";
 import { AnnotationWorkbench } from "./annotation-workbench";
+
+const render = (ui: ReactElement) => renderWithI18n(ui, { locale: "zh-Hans" });
 
 const mocks = vi.hoisted(() => ({
   listAnnotationTasks: vi.fn(),
@@ -110,6 +114,23 @@ describe("AnnotationsPage", () => {
     mocks.confirmAnnotationTask.mockResolvedValue({ id: "task-1", status: "draft" });
   });
 
+  it("pages through 27 tasks and sends supported filters before the server limit", async () => {
+    mocks.listAnnotationTasks.mockResolvedValue(Array.from({ length: 27 }, (_, i) => ({
+      id: String(i), title: "Plot " + i, status: "in_progress", annotator_id: "u-1",
+      spec: { labels: [], geometry_types: [] }, total_items: 1, approved_items: 0, completed_items: 0,
+    })));
+    renderPage();
+    await screen.findByText("Plot 0");
+    expect(screen.getAllByText(/^Plot /)).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "第 3 页" }));
+    expect(screen.getAllByText(/^Plot /)).toHaveLength(7);
+    expect(screen.getByText("Plot 26")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("每页条数"), { target: { value: "20" } });
+    expect(screen.getAllByText(/^Plot /)).toHaveLength(20);
+    fireEvent.click(screen.getByRole("button", { name: "待确认提案" }));
+    await waitFor(() => expect(mocks.listAnnotationTasks).toHaveBeenLastCalledWith({ status: "proposed" }));
+  });
+
   it("lists agent-proposed annotation task and confirms into workbench", async () => {
     renderPage();
     expect(await screen.findByText("工业部件 35 张缺陷标注")).toBeInTheDocument();
@@ -117,7 +138,7 @@ describe("AnnotationsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /确认并进入标注/ }));
     await waitFor(() => {
       expect(mocks.confirmAnnotationTask).toHaveBeenCalledWith("task-1");
-      expect(mocks.push).toHaveBeenCalledWith("/acme/annotations/task-1");
+      expect(mocks.push).toHaveBeenCalledWith("/acme/annotations/task-1?from=%2Facme%2Fannotations");
     });
   });
 

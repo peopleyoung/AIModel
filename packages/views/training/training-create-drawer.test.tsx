@@ -25,7 +25,7 @@ function preview(recipe: TrainingRecipe, matching = 0) {
   };
 }
 
-async function open(hasGPU = false, check = vi.fn<ApiClient["trainingPreflight"]>(async (_, recipe) => preview(recipe))) {
+async function open(hasGPU = false, check = vi.fn<ApiClient["trainingPreflight"]>(async (_, recipe) => preview(recipe)), initialDatasetId?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const list = vi.fn(async (_ws: string, cursor?: string) => cursor
     ? { items: [dataset], next_cursor: "" }
@@ -43,18 +43,28 @@ async function open(hasGPU = false, check = vi.fn<ApiClient["trainingPreflight"]
   });
   const drawer = (gpuAvailable: boolean, time: number) => (
     <QueryClientProvider client={client}>
-      <TrainingCreateDrawer wsId="ws" workers={gpuAvailable ? [gpu] : []} now={time} />
+      <TrainingCreateDrawer initialDatasetId={initialDatasetId} wsId="ws" workers={gpuAvailable ? [gpu] : []} now={time} />
     </QueryClientProvider>
   );
   const { rerender } = renderWithI18n(drawer(hasGPU, now));
   fireEvent.click(screen.getByRole("button", { name: "New training job" }));
-  expect(await screen.findByRole("radio", { name: /Draft/ })).toBeDisabled();
-  expect(screen.getByText("Verification required")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Load more datasets" }));
-  fireEvent.click(await screen.findByRole("radio", { name: /Plants/ }));
-  expect(list).toHaveBeenCalledWith("ws", "more");
+  if (!initialDatasetId) {
+    expect(await screen.findByRole("radio", { name: /Draft/ })).toBeDisabled();
+    expect(screen.getByText("Verification required")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Plants/ }));
+  } else {
+    expect(await screen.findByRole("radio", { name: /Plants/ })).toBeChecked();
+  }
+  expect(list).toHaveBeenCalledWith("ws", "more", "", 10);
   return { check, create, confirm, client, updateWorkers: (gpuAvailable: boolean, elapsed: number) => rerender(drawer(gpuAvailable, now + elapsed)) };
 }
+it("preselects a derived dataset found after the first cursor", async () => {
+  const { check } = await open(false, undefined, dataset.version_id);
+  await checked();
+  expect(check).toHaveBeenCalledWith("ws", expect.objectContaining({ dataset_version_id: dataset.version_id }));
+});
+
 const button = (name: string) => screen.getByRole("button", { name });
 const field = (name: string) => screen.getByRole("spinbutton", { name });
 const save = () => button("Save proposal");

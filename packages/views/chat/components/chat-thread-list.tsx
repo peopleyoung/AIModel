@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagedRows } from "../../common/pagination";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -479,6 +480,7 @@ export function ChatThreadList({
 
   // Archived view: a back header, then the archived rows. Delete lives only
   // here (via each row's hover actions).
+  const page = usePagedRows(view === "archived" ? archivedSessions : historySessions, view);
   if (view === "archived") {
     return (
       <>
@@ -493,7 +495,8 @@ export function ChatThreadList({
             {archivedSessions.length}
           </span>
         </button>
-        {archivedSessions.map(renderRow)}
+        {page.items.map(renderRow)}
+        {page.controls}
       </>
     );
   }
@@ -527,7 +530,8 @@ export function ChatThreadList({
 
   return (
     <>
-      {historySessions.map(renderRow)}
+      {page.items.map(renderRow)}
+      {page.controls}
       {archivedEntry}
     </>
   );

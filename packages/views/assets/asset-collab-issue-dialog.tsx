@@ -1,5 +1,6 @@
 "use client";
 
+import { displayText } from "../common/display-text";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronRight, GitBranch, Sparkles } from "lucide-react";
@@ -281,8 +282,8 @@ function AssetCollabIssueForm({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-caption">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{label(asset.kind)}</Badge>
-          <span className="font-medium text-foreground">{asset.name}</span>
-          <span className="text-muted-foreground">{version.label}</span>
+          <span className="font-medium text-foreground">{displayText(asset.name)}</span>
+          <span className="text-muted-foreground">{displayText(version.label)}</span>
         </div>
         <span className="text-muted-foreground">{t(($) => $.collab_binding_note)}</span>
       </div>
@@ -353,7 +354,7 @@ function AssetCollabIssueForm({
                   <optgroup label={t(($) => $.collab_group_members)}>
                     {(members.data ?? []).map((m) => (
                       <option key={m.user_id} value={`member:${m.user_id}`}>
-                        {m.name || m.user_id}
+                        {displayText(m.name || m.user_id)}
                       </option>
                     ))}
                   </optgroup>
@@ -453,7 +454,7 @@ function AssetCollabIssueForm({
                         />
                         {parentIssueId && (
                           <div className="flex items-center justify-between rounded border bg-muted/40 px-2 py-1 text-caption">
-                            <span>{parentIssueLabel || parentIssueId}</span>
+                            <span>{displayText(parentIssueLabel) || "—"}</span>
                             <button
                               type="button"
                               className="text-muted-foreground underline"

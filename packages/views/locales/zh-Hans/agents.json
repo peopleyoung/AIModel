@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "智能体",
-    "tagline": "能领取任务、留下评论、推进状态的 AI 队友。",
+    "tagline": "配置智能体的职责、模型和运行方式",
     "learn_more": "了解更多 →",
     "new_agent": "新建智能体",
     "search_placeholder": "搜索智能体...",
@@ -9,7 +9,11 @@
     "of_total": "{{visible}} / {{total}}",
     "list_load_failed": "无法加载智能体列表",
     "list_load_failed_default": "获取智能体列表时出错。",
-    "try_again": "重试"
+    "try_again": "重试",
+    "total": "总计",
+    "running": "运行中",
+    "chat": "对话",
+    "configure": "配置"
   },
   "scope": {
     "mine": "我的",
@@ -75,7 +79,9 @@
     "model": "模型",
     "created": "创建时间",
     "owner": "owner",
-    "access": "访问权限"
+    "access": "访问权限",
+    "squad": "所属小队",
+    "actions": "操作"
   },
   "row": {
     "you": "你",

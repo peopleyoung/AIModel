@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { Agent } from "@multica/core/types";
 import type { AgentActivity } from "@multica/core/agents";
 import type { SupportedLocale } from "@multica/core/i18n";
@@ -20,6 +20,7 @@ import { AgentsPage } from "./agents-page";
 const mocks = vi.hoisted(() => ({
   agents: [] as Agent[],
   agentsLoading: false,
+  agentsPlaceholder: false,
   runCounts: [] as Array<{ agent_id: string; run_count: number }>,
   runCountsPending: false,
   activity: {
@@ -55,10 +56,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey?: readonly unknown[] }) => {
     const key = options.queryKey?.[0];
+    if (key === "models") return { data: [{ id: "12345678-abcd-4321-8282-111122223333", name: "Plant detector" }] };
     if (key === "agents") {
       return {
         data: mocks.agents,
         isLoading: mocks.agentsLoading,
+        isPlaceholderData: mocks.agentsPlaceholder,
+        isFetching: mocks.agentsPlaceholder,
         error: null,
         refetch: vi.fn(),
       };
@@ -68,6 +72,7 @@ vi.mock("@tanstack/react-query", () => ({
     }
     return { data: [], isLoading: false, isPending: false };
   },
+  useQueries: () => [],
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 
@@ -127,6 +132,8 @@ vi.mock("@multica/core/hooks", () => ({
 
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
+    agents: () => "/test-workspace/agents",
+    chatWithAgent: (id: string) => "/test-workspace/chat?agent=" + id,
     newAgent: () => "/test-workspace/agents/new",
     newAgentManual: () => "/test-workspace/agents/new/manual",
     agentDetail: (id: string) => `/test-workspace/agents/${id}`,
@@ -134,7 +141,9 @@ vi.mock("@multica/core/paths", () => ({
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
+  squadListOptions: () => ({ queryKey: ["squads"] }),
   agentListOptions: () => ({ queryKey: ["agents"] }),
+  workspaceModelsOptions: () => ({ queryKey: ["models"] }),
   memberListOptions: () => ({ queryKey: ["members"] }),
   workspaceKeys: { agents: (wsId: string) => ["agents", wsId] },
 }));
@@ -241,6 +250,7 @@ function betaPrecedesAlpha(): boolean {
 beforeEach(() => {
   mocks.agents = [ALPHA, BETA];
   mocks.agentsLoading = false;
+  mocks.agentsPlaceholder = false;
   mocks.runCounts = [];
   mocks.runCountsPending = false;
   mocks.activity = { byAgent: new Map(), loading: false };
@@ -258,7 +268,44 @@ beforeEach(() => {
   };
 });
 
+it("resolves workspace models and routes row actions without triggering the row link", () => {
+  const navigation = makeAdapter();
+  mocks.agents = [{ ...ALPHA, model: "12345678-abcd-4321-8282-111122223333" }, BETA];
+  mocks.presence.byAgent.set(ALPHA.id, { availability: "online", runningCount: 1, queuedCount: 0 });
+  mocks.presence.byAgent.set(BETA.id, { availability: "online", runningCount: 0, queuedCount: 0 });
+  renderWithI18n(<NavigationProvider value={navigation}><AgentsPage /></NavigationProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /Running.*1/ }));
+  expect(screen.getByText("Plant detector")).toBeVisible();
+  expect(screen.queryByText("Beta Agent")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+  expect(navigation.push).toHaveBeenCalledOnce();
+  expect(navigation.push).toHaveBeenCalledWith("/test-workspace/chat?agent=a-alpha&from=%2Ftest-workspace%2Fagents");
+  fireEvent.click(screen.getByRole("button", { name: "Configure" }));
+  expect(navigation.push).toHaveBeenLastCalledWith("/test-workspace/agents/a-alpha");
+});
+
 describe("AgentsPage listReady gate", () => {
+  it("keeps placeholder rows out of the filtered empty state until the agent list resolves", () => {
+    mocks.viewState.sortField = "name";
+    const navigation = makeAdapter();
+
+    const view = renderWithI18n(
+      <NavigationProvider value={navigation}>
+        <AgentsPage />
+      </NavigationProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Idle.*0/ }));
+    mocks.agentsPlaceholder = true;
+    view.rerender(
+      <NavigationProvider value={navigation}>
+        <AgentsPage />
+      </NavigationProvider>,
+    );
+
+    expect(screen.queryByText("No matches")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("skeleton").length).toBeGreaterThan(0);
+  });
+
   it("shows only a skeleton (no real rows) while lastActive deps are pending", () => {
     // Default lastActive sort depends on activity + run-counts.
     mocks.activity = { byAgent: new Map(), loading: true };

@@ -9,9 +9,9 @@ import { renderWithI18n } from "../test/i18n";
 import { safeReportUrl, TrainingPage } from "./training-page";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
-vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ training: () => "/training", trainingJob: (id: string) => `/training/${id}`, assetDetail: (assetId: string, versionId: string) => `/assets/${assetId}?version=${versionId}` }) }));
+vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ training: () => "/training", settings: () => "/settings", chat: () => "/chat", trainingJob: (id: string) => `/training/${id}`, assetDetail: (assetId: string, versionId: string) => `/assets/${assetId}?version=${versionId}` }) }));
 vi.mock("../layout/collection-page", () => ({ CollectionPageHeader: () => null }));
-vi.mock("../navigation", () => ({ AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>, useNavigation: () => ({ push: vi.fn() }) }));
+vi.mock("../navigation", () => ({ AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>, useNavigation: () => ({ push: vi.fn(), pathname: "/training", searchParams: new URLSearchParams(), hash: "" }) }));
 
 const jobId = "00000000-0000-4000-8000-000000000031";
 const job = TrainingJobSchema.parse({ id: jobId, workspace_id: "workspace-1", version: 5, status: "running", title: "Validation run", recipe: defaultTrainingRecipe("00000000-0000-4000-8000-000000000032"), dataset_name: "Dataset", dataset_version_id: "00000000-0000-4000-8000-000000000032" });

@@ -16,10 +16,10 @@ export function issueStatusArchiveConflictCount(error: unknown): number | null {
 }
 
 /** Open the full exact-status list, not a previously filtered or saved view. */
-export function createIssueStatusListStore(key: string) {
+export function createIssueStatusListStore(key: string | string[]) {
   return createStore<IssueViewState>()((set) => ({
     ...viewStoreSlice(set),
-    viewMode: "list", grouping: "status", statusFilters: [key],
+    viewMode: "list", grouping: "status", statusFilters: Array.isArray(key) ? key : [key],
     priorityFilters: [], assigneeFilters: [], includeNoAssignee: false,
     creatorFilters: [], projectFilters: [], includeNoProject: false,
     labelFilters: [], propertyFilters: {}, dateFilter: null,

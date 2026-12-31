@@ -1,8 +1,7 @@
-import { RuntimesPage } from "@multica/views/runtimes";
+"use client";
 
-const cloudRuntimeEnabled =
-  process.env.NEXT_PUBLIC_ENABLE_CLOUD_RUNTIME === "true";
+import { AgentListRedirect } from "@multica/views/agents";
 
-export default function RuntimesRoute() {
-  return <RuntimesPage cloudRuntimeEnabled={cloudRuntimeEnabled} />;
+export default function Page() {
+  return <AgentListRedirect tab="runtimes" />;
 }

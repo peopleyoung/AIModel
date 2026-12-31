@@ -242,11 +242,6 @@ export function McpToolPinDialog({
                             {row.description}
                           </span>
                         ) : null}
-                        <span className="block break-all font-mono text-micro text-muted-foreground">
-                          {t(($) => $.mcp_pins.schema_digest, {
-                            digest: row.schema_digest.slice(0, 24),
-                          })}
-                        </span>
                       </span>
                     </label>
 

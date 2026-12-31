@@ -34,6 +34,7 @@ export interface IssueGroupPageState {
   isLoading: boolean;
   isFetching: boolean;
   isError: boolean;
+  activate?: () => void;
   loadMore: () => void;
   retry: () => void;
 }
@@ -152,7 +153,7 @@ export function useIssueGroupBranches({
    * rows only for the currently visible secondary buckets. */
   secondaryValues?: readonly string[];
   /** Compound and include-empty property responses carry zero-count keys.
-   * Activate those when their mounted sentinel becomes visible so drag
+   * Activate those when their column mounts so drag
    * targets have live heads. */
   observeEmptyBranches?: boolean;
   enabled: boolean;
@@ -383,7 +384,7 @@ export function useIssueGroupBranches({
         if (previous.identity !== identity) return previous;
         const current = previous.cursors[key] ?? [];
         // A descriptor does not install a row observer by itself. The first
-        // visible sentinel activates the head; subsequent calls append the
+        // mounted column activates the head; subsequent calls append the
         // server cursor. This bounds Swimlane's first paint to mounted lanes
         // instead of lanes × statuses across the complete catalog.
         if (current.length === 0) {
@@ -439,6 +440,8 @@ export function useIssueGroupBranches({
               isLoading: enabled && (branch?.isLoading ?? false),
               isFetching: enabled && (branch?.isFetching ?? false),
               isError: enabled && (branch?.isError ?? false),
+              activate: enabled && !active && (descriptor.count > 0 || observeEmptyBranches)
+                ? () => loadMore(descriptor.key) : undefined,
               loadMore: () => loadMore(descriptor.key),
               retry: () => retry(descriptor.key),
             },
