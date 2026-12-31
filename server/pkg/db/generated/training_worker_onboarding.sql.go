@@ -241,6 +241,20 @@ func (q *Queries) CreateTrainingWorkerOnboarding(ctx context.Context, arg Create
 	return i, err
 }
 
+const deleteTrainingWorkerOnboarding = `-- name: DeleteTrainingWorkerOnboarding :exec
+DELETE FROM training_worker_onboarding WHERE workspace_id = $1 AND id = $2
+`
+
+type DeleteTrainingWorkerOnboardingParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) DeleteTrainingWorkerOnboarding(ctx context.Context, arg DeleteTrainingWorkerOnboardingParams) error {
+	_, err := q.db.Exec(ctx, deleteTrainingWorkerOnboarding, arg.WorkspaceID, arg.ID)
+	return err
+}
+
 const deleteTrainingWorkerOnboardingsForWorkspace = `-- name: DeleteTrainingWorkerOnboardingsForWorkspace :exec
 DELETE FROM training_worker_onboarding WHERE workspace_id = $1
 `

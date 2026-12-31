@@ -46,6 +46,7 @@ export function trainingWorkerOnboardingsOptions(wsId: string, active = true) {
     refetchInterval: query => {
       if (!active) return false;
       const hasActiveOnboarding = query.state.data?.items.some(item => {
+        if (item.state === "cancelled") return item.errorMessage === "token_revoke_pending";
         if (item.state === "running") return true;
         if (item.state !== "pending") return false;
         if (item.mode !== "command") return true;

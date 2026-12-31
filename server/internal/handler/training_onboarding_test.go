@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
 func TestRenderTrainingInstallScriptIsSingleUseBootstrapOnly(t *testing.T) {
@@ -455,4 +456,60 @@ func TestServeTrainingManagedFileRejectsSymlinkReplacementAndServesRanges(t *tes
 	if rangeRecorder.Code != http.StatusPartialContent || rangeRecorder.Body.String() != "archive" || rangeRecorder.Header().Get("Content-Range") != "bytes 8-14/23" {
 		t.Fatalf("range response = %d %q %q", rangeRecorder.Code, rangeRecorder.Body.String(), rangeRecorder.Header().Get("Content-Range"))
 	}
+}
+
+func TestTrainingWorkerOnboardingDelete(t *testing.T) {
+	ctx := t.Context()
+	scope := newAssetTestScope(t)
+	ws := parseUUID(scope.ws)
+	svc := &service.TrainingService{Queries: testHandler.Queries, TxStarter: testPool}
+	previous := testHandler.Training
+	testHandler.Training = svc
+	t.Cleanup(func() { testHandler.Training = previous })
+	dbfx.Cleanup(t, "DELETE FROM training_worker_onboarding WHERE workspace_id=$1", scope.ws)
+	dbfx.Cleanup(t, "DELETE FROM training_worker WHERE workspace_id=$1", scope.ws)
+
+	row, code, err := svc.CreateTrainingWorkerOnboarding(ctx, ws, parseUUID(scope.owner), service.TrainingOnboardingRequest{Mode: "command", NodeName: "node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := func(scope assetTestScope, user, id string, want int) {
+		t.Helper()
+		req := scope.request("DELETE", "/training/workers/onboarding/"+id, user, nil, "onboardingId", id)
+		testutil.Call(t, testHandler.TrainingWorkerOnboardingDelete, req).Want(want)
+	}
+	id := row.ID.String()
+	remove(scope, scope.owner, "invalid", http.StatusBadRequest)
+	remove(scope, scope.owner, id, http.StatusConflict)
+	ssh := dbfx.Insert(t, "training_worker_onboarding", testutil.Cols{
+		"id": testutil.Raw("gen_random_uuid()"), "workspace_id": scope.ws, "created_by": scope.owner,
+		"mode": "ssh", "state": "running",
+	})
+	remove(scope, scope.owner, ssh, http.StatusConflict)
+	credential, err := svc.ExchangeTrainingWorkerBootstrap(ctx, code, service.TrainingWorkerBootstrapRegistration{Hostname: "node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Heartbeat(ctx, ws, credential.WorkerID, service.TrainingWorkerRegistration{NodeName: "node", Labels: map[string]string{}, MaxParallelJobs: 1}); err != nil {
+		t.Fatal(err)
+	}
+	other := newAssetTestScope(t)
+	remove(other, other.owner, id, http.StatusNotFound)
+	remove(scope, scope.member, id, http.StatusForbidden)
+	remove(scope, scope.owner, id, http.StatusNoContent)
+	remove(scope, scope.owner, id, http.StatusNotFound)
+	dbfx.Exec(t, "UPDATE training_worker_onboarding SET state='failed' WHERE workspace_id=$1 AND id=$2", scope.ws, ssh)
+	remove(scope, scope.owner, ssh, http.StatusNoContent)
+	worker, err := svc.AuthenticateWorker(ctx, credential.WorkerID, credential.Generation, credential.Token)
+	if err != nil || worker.State != "active" || !worker.LastHeartbeatAt.Valid {
+		t.Fatalf("worker after history deletion: state=%q, heartbeat=%v, err=%v", worker.State, worker.LastHeartbeatAt.Valid, err)
+	}
+
+	cancelled := dbfx.Insert(t, "training_worker_onboarding", testutil.Cols{
+		"id": testutil.Raw("gen_random_uuid()"), "workspace_id": scope.ws, "created_by": scope.owner,
+		"mode": "ssh", "state": "cancelled", "error_message": "token_revoke_pending",
+	})
+	remove(scope, scope.owner, cancelled, http.StatusConflict)
+	dbfx.Exec(t, "UPDATE training_worker_onboarding SET error_message='' WHERE workspace_id=$1 AND id=$2", scope.ws, cancelled)
+	remove(scope, scope.owner, cancelled, http.StatusNoContent)
 }

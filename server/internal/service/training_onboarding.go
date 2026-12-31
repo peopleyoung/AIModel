@@ -31,6 +31,7 @@ import (
 )
 
 var (
+	ErrTrainingOnboardingBusy         = errors.New("training onboarding or token cleanup is still in progress")
 	ErrTrainingOnboardingTarget       = errors.New("training onboarding target is not allowed")
 	ErrTrainingOnboardingCode         = errors.New("training onboarding code is invalid or expired")
 	ErrTrainingOnboardingPreflight    = errors.New("training onboarding preflight failed")
@@ -745,6 +746,30 @@ func (s *TrainingService) failTrainingWorkerOnboarding(ctx context.Context, row 
 		_, err := s.saveTrainingWorkerOnboarding(ctx, row)
 		return err
 	}()
+}
+
+func trainingOnboardingDeletable(row db.TrainingWorkerOnboarding) bool {
+	switch row.State {
+	case "succeeded", "failed":
+		return true
+	case "cancelled":
+		return row.ErrorMessage != "token_revoke_pending"
+	default:
+		return false
+	}
+}
+
+func (s *TrainingService) DeleteTrainingWorkerOnboarding(ctx context.Context, ws, id pgtype.UUID) error {
+	return s.transaction(ctx, ws, func(q *db.Queries) error {
+		row, err := q.LockTrainingWorkerOnboarding(ctx, db.LockTrainingWorkerOnboardingParams{WorkspaceID: ws, ID: id})
+		if err != nil {
+			return err
+		}
+		if !trainingOnboardingDeletable(row) {
+			return ErrTrainingOnboardingBusy
+		}
+		return q.DeleteTrainingWorkerOnboarding(ctx, db.DeleteTrainingWorkerOnboardingParams{WorkspaceID: ws, ID: id})
+	})
 }
 
 func (s *TrainingService) CancelTrainingWorkerOnboarding(ctx context.Context, ws, id pgtype.UUID) (db.TrainingWorkerOnboarding, error) {

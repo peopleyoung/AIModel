@@ -37,6 +37,10 @@ describe("training client", () => {
     const historyPolling = trainingWorkerOnboardingsOptions(id).refetchInterval as (query: { state: { data?: { items?: { state: string; mode?: string; bootstrapCodeExpiresAt?: string | null; createdAt?: string }[] } } }) => number | false;
     expect(historyPolling({ state: { data: { items: [{ state: "pending" }] } } })).toBe(30_000);
     expect(historyPolling({ state: { data: { items: [{ state: "pending", mode: "command", bootstrapCodeExpiresAt: "2020-01-01T00:15:00Z", createdAt: "2020-01-01T00:00:00Z" }] } } })).toBe(false);
+    const cancelled = { state: "cancelled", errorMessage: "token_revoke_pending" };
+    expect(historyPolling({ state: { data: { items: [cancelled] } } })).toBe(30_000);
+    cancelled.errorMessage = "";
+    expect(historyPolling({ state: { data: { items: [cancelled] } } })).toBe(false);
     expect(historyPolling({ state: { data: { items: [{ state: "succeeded" }] } } })).toBe(false);
     const workerPolling = trainingWorkerOptions(id, "worker-1").refetchInterval as (query: { state: { data?: { state?: string; last_heartbeat_at?: string | null } } }) => number | false;
     expect(workerPolling({ state: { data: { state: "pending", last_heartbeat_at: null } } })).toBe(5000);
@@ -129,6 +133,20 @@ describe("training client", () => {
     expect(fetch.mock.calls[1]?.[1]?.signal).toBe(signal);
     expect(fetch.mock.calls[0]?.[1]?.signal).toBe(createController.signal);
     expect(fetch.mock.calls[3]?.[1]?.signal).toBe(signal);
+  });
+
+  it("deletes one onboarding record and rejects an unexpected response body", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] })));
+    vi.stubGlobal("fetch", fetch);
+    const client = new ApiClient("");
+    await expect(client.deleteTrainingWorkerOnboarding(id, "attempt/one")).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/workspaces/${id}/training/workers/onboarding/attempt%2Fone`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    await expect(client.deleteTrainingWorkerOnboarding(id, "attempt/two")).rejects.toThrow("Invalid training response");
   });
 
   it("omits trust_on_first_use from command-mode onboarding requests", async () => {

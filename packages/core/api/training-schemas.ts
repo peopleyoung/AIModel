@@ -245,6 +245,7 @@ export const TrainingWorkerOnboardingSchema = TrainingWorkerOnboardingWireSchema
   installCommand: onboarding.install_command,
 }));
 export type TrainingWorkerOnboarding = z.infer<typeof TrainingWorkerOnboardingSchema>;
+export const TrainingWorkerOnboardingDeleteSchema = z.undefined();
 export const TrainingWorkerOnboardingsSchema = z.object({ items: safeItems(TrainingWorkerOnboardingSchema).default([]) });
 export const TrainingWorkerOnboardingConfigSchema = z.object({
   platform_public_url: text,

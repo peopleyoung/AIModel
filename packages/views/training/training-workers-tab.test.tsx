@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance } from "@multica/core/api";
-import type { ApiClient } from "@multica/core/api/client";
+import { ApiClient } from "@multica/core/api/client";
+import { trainingKeys } from "@multica/core/api/training-queries";
 import { renderWithI18n } from "../test/i18n";
 import { TrainingWorkersTab } from "./training-workers-tab";
 
@@ -160,6 +161,65 @@ describe("TrainingWorkersTab", () => {
     expect(rotateTrainingWorkerToken).not.toHaveBeenCalled();
   });
 
+  it("disables deletion during onboarding and token cleanup", async () => {
+    const items = [
+      { id: "pending", state: "pending" },
+      { id: "running", state: "running" },
+      { id: "cleanup", state: "cancelled", errorMessage: "token_revoke_pending" },
+      { id: "unknown", state: "unknown" },
+    ];
+    setApiInstance(Object.assign(new ApiClient(""), configDefaults, {
+      listTrainingWorkers: async () => ({ items: [] }),
+      listTrainingWorkerOnboardings: async () => ({ items }),
+    }));
+    mount();
+    const buttons = await screen.findAllByRole("button", { name: "Delete" });
+    expect(buttons).toHaveLength(4);
+    expect(screen.getByText("Wait for onboarding and token cleanup to finish.")).toBeVisible();
+    for (const button of buttons) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription("Wait for onboarding and token cleanup to finish.");
+    }
+  });
+
+  it("confirms history deletion, retains failed attempts for retry and refreshes the empty list", async () => {
+    const record = { id: "done", nodeName: "gpu-worker", state: "succeeded", mode: "command" };
+    const list = vi.fn().mockResolvedValueOnce({ items: [record] }).mockResolvedValue({ items: [] });
+    const remove = vi.fn().mockRejectedValueOnce(new Error("Cleanup in progress")).mockResolvedValue(undefined);
+    setApiInstance(Object.assign(new ApiClient(""), configDefaults, {
+      listTrainingWorkers: async () => ({ items: [worker] }),
+      listTrainingWorkerOnboardings: list,
+      deleteTrainingWorkerOnboarding: remove,
+    }));
+    const client = mount();
+    const detailKey = trainingKeys.onboarding("workspace-1", record.id);
+    client.setQueryData(detailKey, record);
+    const history = screen.getByRole("region", { name: "Recent onboarding attempts" });
+    const button = await within(history).findByRole("button", { name: "Delete" });
+    expect(within(history).getByRole("heading")).toHaveTextContent("1");
+    fireEvent.click(button);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("This only deletes the onboarding record. The worker and its token are unaffected.");
+    expect(remove).not.toHaveBeenCalled();
+    const confirm = within(dialog).getByRole("button", { name: "Delete" });
+    fireEvent.click(confirm);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Cleanup in progress");
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(button).toBeInTheDocument();
+    expect(client.getQueryData(detailKey)).toEqual(record);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(remove).toHaveBeenLastCalledWith("workspace-1", "done");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(detailKey)).toBeUndefined();
+    expect(await within(history).findByText("No worker onboarding attempts yet.")).toBeVisible();
+    expect(within(history).getByRole("heading")).toHaveTextContent("0");
+    expect(screen.getByRole("button", { name: "gpu-worker" })).toBeVisible();
+  });
+
   it("renders expired onboarding history, opens its status, and refreshes history when closed", async () => {
     const expired = {
       id: "onboarding-expired",
@@ -202,6 +262,7 @@ describe("TrainingWorkersTab", () => {
     expect(getOnboarding).toHaveBeenCalledWith("workspace-1", "onboarding-expired", expect.anything());
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(listOnboardings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument());
   });
 
   it("distinguishes command history entries that have no node name or target host", async () => {

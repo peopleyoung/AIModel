@@ -109,6 +109,30 @@ func (h *Handler) TrainingWorkerOnboardingGet(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, service.TrainingWorkerOnboardingView(row))
 }
 
+func (h *Handler) TrainingWorkerOnboardingDelete(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.trainingService(w)
+	if !ok {
+		return
+	}
+	ws, _, ok := h.trainingWorkspace(w, r, true, true)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "onboardingId"), "onboarding_id")
+	if !ok {
+		return
+	}
+	if err := s.DeleteTrainingWorkerOnboarding(r.Context(), ws, id); err != nil {
+		if errors.Is(err, service.ErrTrainingOnboardingBusy) {
+			writeErrorCode(w, http.StatusConflict, "training_onboarding_busy", "wait for onboarding and token cleanup to finish before deleting this record")
+			return
+		}
+		trainingHTTPError(w, err, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) TrainingWorkerOnboardingCancel(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.trainingService(w)
 	if !ok {

@@ -2925,3 +2925,23 @@ func TestTrainingOnboardingPanicIsRecoveredAndPersisted(t *testing.T) {
 		t.Fatalf("panic message was not persisted: %q", final.ErrorMessage)
 	}
 }
+
+func TestTrainingOnboardingDeletable(t *testing.T) {
+	for _, tt := range []struct {
+		state, message string
+		want           bool
+	}{
+		{"pending", "", false},
+		{"running", "", false},
+		{"cancelled", "token_revoke_pending", false},
+		{"cancelled", "", true},
+		{"failed", "ssh failed", true},
+		{"succeeded", "", true},
+		{"unknown", "", false},
+	} {
+		row := db.TrainingWorkerOnboarding{State: tt.state, ErrorMessage: tt.message}
+		if got := trainingOnboardingDeletable(row); got != tt.want {
+			t.Errorf("state=%q message=%q: deletable=%v, want %v", tt.state, tt.message, got, tt.want)
+		}
+	}
+}

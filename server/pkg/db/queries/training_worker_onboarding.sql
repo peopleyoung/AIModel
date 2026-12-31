@@ -132,5 +132,8 @@ WHERE bootstrap_code_hash = sqlc.arg(bootstrap_code_hash)
   AND bootstrap_code_expires_at > now()
 RETURNING *;
 
+-- name: DeleteTrainingWorkerOnboarding :exec
+DELETE FROM training_worker_onboarding WHERE workspace_id = $1 AND id = $2;
+
 -- name: DeleteTrainingWorkerOnboardingsForWorkspace :exec
 DELETE FROM training_worker_onboarding WHERE workspace_id = $1;

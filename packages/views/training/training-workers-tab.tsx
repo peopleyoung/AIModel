@@ -1,15 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
-import { useTrainingWorkerAction, useTrainingWorkerCredential } from "@multica/core/api/training-mutations";
+import { useDeleteTrainingWorkerOnboarding, useTrainingWorkerAction, useTrainingWorkerCredential } from "@multica/core/api/training-mutations";
 import { trainingWorkerOnboardingConfigOptions, trainingWorkerOnboardingsOptions, trainingWorkersOptions } from "@multica/core/api/training-queries";
 import type { TrainingWorker, TrainingWorkerOnboarding } from "@multica/core/api/training-schemas";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@multica/ui/components/ui/alert-dialog";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
+import { Spinner } from "@multica/ui/components/ui/spinner";
 import { TrainingWorkerOnboardingDialog } from "./training-worker-onboarding-dialog";
 import { TrainingOfflineReadiness } from "./training-offline-readiness";
 import { isOnline } from "./training-capacity";
@@ -45,6 +52,11 @@ function isExpiredPendingCommand(onboarding: TrainingWorkerOnboarding, now = Dat
   return expiresAt !== undefined && expiresAt <= now;
 }
 
+function canDeleteOnboarding({ state, errorMessage }: TrainingWorkerOnboarding) {
+  return state === "succeeded" || state === "failed" ||
+    (state === "cancelled" && errorMessage !== "token_revoke_pending");
+}
+
 function workerComputeType(worker: TrainingWorker) {
   return worker.hardware.compute_type || (worker.gpu_count > 0 ? "gpu" : "cpu");
 }
@@ -60,10 +72,15 @@ export function TrainingWorkersPanel({ wsId, workers }: {
   workers: UseQueryResult<{ items: TrainingWorker[] }>;
 }) {
   const { t } = useT("training");
+  const { t: common } = useT("common");
   const { role } = useCurrentMember(wsId);
   const administrator = role === "owner" || role === "admin";
   const config = useQuery(trainingWorkerOnboardingConfigOptions(wsId, administrator));
   const onboardings = useQuery(trainingWorkerOnboardingsOptions(wsId, administrator));
+  const recentOnboardings = onboardings.data?.items.slice(0, 5);
+  const deleteHintId = useId();
+  const removeOnboarding = useDeleteTrainingWorkerOnboarding(wsId);
+  const [deletingId, setDeletingId] = useState<string>();
   const [historyClockNow, setHistoryClockNow] = useState(() => Date.now());
   const [name, setName] = useState("");
   const [labelText, setLabelText] = useState("");
@@ -129,6 +146,19 @@ export function TrainingWorkersPanel({ wsId, workers }: {
     }
     if (copiedSuccessfully) setCopied(true);
   };
+  function deleteRecord() {
+    if (!deletingId || removeOnboarding.isPending) return;
+    removeOnboarding.mutate(deletingId, {
+      onSuccess: () => {
+        if (selectedOnboardingId === deletingId) {
+          setOnboardingOpen(false);
+          setSelectedOnboardingId(undefined);
+        }
+        setDeletingId(undefined);
+        toast.success(t($ => $.onboarding_deleted));
+      },
+    });
+  }
   const onboardingStateLabel = (onboarding: TrainingWorkerOnboarding) => {
     if (isExpiredPendingCommand(onboarding, Math.max(historyClockNow, Date.now()))) return t($ => $.onboarding_history_expired);
     const state = onboarding.state;
@@ -178,19 +208,53 @@ export function TrainingWorkersPanel({ wsId, workers }: {
       </table>
     </div>}
     {administrator && <section className="space-y-2" aria-label={t($ => $.onboarding_history_title)}>
-      <h3 className="text-body font-medium">{t($ => $.onboarding_history_title)}</h3>
+      <h3 className="flex items-center gap-2 text-body font-medium">
+        {t($ => $.onboarding_history_title)}
+        {recentOnboardings && <Badge variant="secondary">{recentOnboardings.length}</Badge>}
+      </h3>
       {onboardings.isPending && <p role="status">{t($ => $.onboarding_loading)}</p>}
       {onboardings.isError && <p role="alert" className="text-destructive">{t($ => $.onboarding_status_load_failed)}</p>}
-      {onboardings.data?.items.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_empty)}</p>}
-      {!!onboardings.data?.items.length && <ul className="space-y-2">
-        {onboardings.data.items.slice(0, 5).map(onboarding => <li key={onboarding.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-          <div className="min-w-0">
-            <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
-            <p className="text-caption text-muted-foreground">{onboarding.mode === "command" ? t($ => $.onboarding_mode_command) : t($ => $.onboarding_mode_ssh)} · {onboardingStateLabel(onboarding)}</p>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => { setSelectedOnboardingId(onboarding.id); setOnboardingOpen(true); }}>{t($ => $.onboarding_view_status)}</Button>
-        </li>)}
+      {recentOnboardings?.length === 0 && <p className="text-caption text-muted-foreground">{t($ => $.onboarding_empty)}</p>}
+      {recentOnboardings?.some(item => !canDeleteOnboarding(item)) && (
+        <p id={deleteHintId} className="text-caption text-muted-foreground">{t($ => $.onboarding_delete_disabled)}</p>
+      )}
+      {!!recentOnboardings?.length && <ul className="space-y-2">
+        {recentOnboardings.map(onboarding => {
+          const deletable = canDeleteOnboarding(onboarding);
+          return <li key={onboarding.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+            <div className="min-w-0">
+              <p className="break-words font-medium">{onboarding.nodeName || onboarding.targetHost || `${t($ => $.onboarding_pending_target)} · ${onboarding.id.slice(0, 8)}`}</p>
+              <p className="text-caption text-muted-foreground">{onboarding.mode === "command" ? t($ => $.onboarding_mode_command) : t($ => $.onboarding_mode_ssh)} · {onboardingStateLabel(onboarding)}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => { setSelectedOnboardingId(onboarding.id); setOnboardingOpen(true); }}>{t($ => $.onboarding_view_status)}</Button>
+              <Button type="button" size="sm" variant="ghost" className="text-destructive"
+                disabled={!deletable || removeOnboarding.isPending} aria-describedby={deletable ? undefined : deleteHintId}
+                onClick={() => { removeOnboarding.reset(); setDeletingId(onboarding.id); }}>
+                {common($ => $.delete)}
+              </Button>
+            </div>
+          </li>;
+        })}
       </ul>}
+      <AlertDialog open={!!deletingId} onOpenChange={open => {
+        if (!open && !removeOnboarding.isPending) setDeletingId(undefined);
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t($ => $.onboarding_delete_title)}</AlertDialogTitle>
+            <AlertDialogDescription>{t($ => $.onboarding_delete_description)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {removeOnboarding.isError && <p role="alert" className="break-words text-destructive">{errorMessage(removeOnboarding.error)}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeOnboarding.isPending}>{common($ => $.cancel)}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={removeOnboarding.isPending} aria-busy={removeOnboarding.isPending} onClick={deleteRecord}>
+              {removeOnboarding.isPending && <Spinner aria-hidden />}
+              {common($ => $.delete)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>}
     {action.isError && <p role="alert" className="text-destructive">{errorMessage(action.error)}</p>}
     {create.isError && <p role="alert" className="text-destructive">{errorMessage(create.error)}</p>}

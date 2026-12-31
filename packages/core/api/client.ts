@@ -1088,6 +1088,9 @@ export class ApiClient {
   async getTrainingWorkerOnboarding(wsId: string, onboardingId: string, signal?: AbortSignal) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}`, training.TrainingWorkerOnboardingSchema, signal ? { signal } : undefined);
   }
+  async deleteTrainingWorkerOnboarding(wsId: string, onboardingId: string) {
+    return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}`, training.TrainingWorkerOnboardingDeleteSchema, { method: "DELETE" });
+  }
   async cancelTrainingWorkerOnboarding(wsId: string, onboardingId: string) {
     return this.trainingResponse(`/api/workspaces/${encodeURIComponent(wsId)}/training/workers/onboarding/${encodeURIComponent(onboardingId)}/cancel`, training.TrainingWorkerOnboardingSchema, { method: "POST" });
   }

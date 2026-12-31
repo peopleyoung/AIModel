@@ -1890,6 +1890,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/training/workers/onboarding", h.TrainingWorkerOnboardingCreate)
 					r.Get("/training/workers/onboarding", h.TrainingWorkerOnboardingList)
 					r.Get("/training/workers/onboarding/{onboardingId}", h.TrainingWorkerOnboardingGet)
+					r.Delete("/training/workers/onboarding/{onboardingId}", h.TrainingWorkerOnboardingDelete)
 					r.Post("/training/workers/onboarding/{onboardingId}/cancel", h.TrainingWorkerOnboardingCancel)
 					r.Put("/", h.UpdateWorkspace)
 					r.Patch("/", h.UpdateWorkspace)

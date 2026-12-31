@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "./index";
-import { trainingKeys } from "./training-queries";
+import { trainingKeys, trainingWorkerOnboardingsOptions } from "./training-queries";
 import type { TrainingConfirmInput, TrainingProposalInput, TrainingRecipe, TrainingWorkerOnboardingInput, TrainingWorkerRegistration } from "./training-schemas";
 
 export function useTrainingJobAction(wsId: string, jobId: string) {
@@ -63,6 +63,20 @@ export function useCreateTrainingWorkerOnboarding(wsId: string) {
         client.invalidateQueries({ queryKey: trainingKeys.onboardings(wsId), exact: true }),
         client.invalidateQueries({ queryKey: trainingKeys.workers(wsId) }),
       ]);
+    },
+  });
+}
+export function useDeleteTrainingWorkerOnboarding(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteTrainingWorkerOnboarding(wsId, id),
+    onSuccess: (_, id) => {
+      const { queryKey } = trainingWorkerOnboardingsOptions(wsId);
+      client.removeQueries({ queryKey: trainingKeys.onboarding(wsId, id), exact: true });
+      client.setQueryData(queryKey, history => history && ({
+        ...history, items: history.items.filter(item => item.id !== id),
+      }));
+      void client.invalidateQueries({ queryKey, exact: true });
     },
   });
 }
